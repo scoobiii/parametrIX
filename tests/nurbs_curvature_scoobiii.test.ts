@@ -19,6 +19,8 @@ import {
   formatScoobiiiVucCertificateMarkdown,
 } from '../src/kernel/scoobiiiVuc';
 import { evaluateStructuralFea } from '../src/kernel/structuralFea';
+import { parseOBJ } from '../src/kernel/cadFormats';
+import { buildRhinoIaeUgee1000brTurbineObj } from '../src/kernel/rhinoGeometryEngine';
 import { resolvePartEngineeringProfile } from '../src/kernel/componentClassifier';
 import type {
   CadFeatureOperation,
@@ -676,5 +678,23 @@ describe('scoobiiiVuc kernel', () => {
     const mdFail = formatScoobiiiVucCertificateMarkdown(failRep);
     expect(mdFail).toContain('REQUER AJUSTE');
     expect(mdFail).toContain('INVÁLIDO'.length ? '[FALHA]' : '[FALHA]');
+
+    // Real imported turbine UGEE1000BR OBJ uses signed mesh volume & annular moment of inertia
+    const turbineModel = parseOBJ(buildRhinoIaeUgee1000brTurbineObj(), 'IAE_UGEE1000BR_Turbina_Etanol.obj');
+    const turbineProf = resolvePartEngineeringProfile({ filename: turbineModel.filename });
+    const turbineFea = evaluateStructuralFea(surface, mesh, baseParams, 'titanium', baseFeaSettings, 'all', turbineProf, turbineModel);
+    const turbineProof = computeScoobiiiVucProof({
+      surface,
+      meshData: mesh,
+      designParams: baseParams,
+      materialFinish: 'titanium',
+      feaSettings: baseFeaSettings,
+      feaResult: turbineFea,
+      partProfile: turbineProf,
+      featureOps: [],
+      importedModel: turbineModel,
+    });
+    expect(turbineProof.nurbsProof.grossVolumeCm3).toBeGreaterThan(50);
+    expect(turbineProof.physicsProof.effectiveInertiaMm4).toBeGreaterThan(1000);
   });
 });

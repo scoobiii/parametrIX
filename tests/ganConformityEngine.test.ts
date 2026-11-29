@@ -172,4 +172,34 @@ describe('ganConformityEngine (100% Deterministic GAN Solver)', () => {
     });
     expect(runAgain.vucHash).toBe(clampedLow.vucHash);
   });
+
+  it('converges IAE UGEE1000BR Ethanol Turbine preset to 7/7 CONFORME with real importedModel geometry', () => {
+    const ugeePreset = WORKSPACE_PROJECT_PRESETS.find((p) => p.id === 'preset-iae-ugee1000br');
+    expect(ugeePreset).toBeDefined();
+
+    const importedModel = ugeePreset!.buildImportedModel!();
+    const partProfile = importedModel.detectedProfile!;
+    const specs = inferDefaultLayerSpecs({
+      importedModel,
+      components: importedModel.components ?? [],
+      partProfile,
+    });
+
+    const report = runDeterministicGanConformity({
+      designParams: ugeePreset!.designParams,
+      materialFinish: ugeePreset!.materialFinish,
+      feaSettings: ugeePreset!.feaSettings,
+      isolationTarget: 'all',
+      partProfile,
+      specs,
+      importedModel,
+      featureOps: ugeePreset!.initialFeatures ?? [],
+      referenceCode: 'GAN-REF-UGEE1000BR',
+    });
+
+    expect(report.allConformed).toBe(true);
+    expect(report.finalEpoch.conformeCount).toBe(specs.length);
+    expect(report.finalEpoch.overallStatus).toBe('conforme');
+    expect(report.finalEpoch.feaStatus).toBe('seguro');
+  });
 });

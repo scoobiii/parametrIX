@@ -479,6 +479,40 @@ export function resolvePartEngineeringProfile(params: {
     };
   }
 
+  if (/ugee1000br|ugee.*turbina|iaebr/.test(combined)) {
+    const seg = params.segmentOverride ?? 'aeroespacial';
+    return {
+      partName: 'Turbina Nacional IAE UGEE1000BR Ciclo Etanol (7 Módulos)',
+      manufacturer: 'IAE / Comando de Ciência e Tecnologia Aeroespacial',
+      modelCode: filename.replace(/\.[^.]+$/, '') || 'IAE-UGEE1000BR-ETANOL',
+      segment: seg,
+      primaryMaterial: 'titanium',
+      specifications: [
+        'Arquitetura Propulsiva: Bocal Bellmouth + Impeller Centrífugo Ti-6Al-4V + Compressor Axial',
+        'Seção Quente: Câmara Anular Etanol 8 Injetores + NGV Inconel + Rotor Potência + Difusor',
+        'Envelope Nominal: ~300 × Ø114 mm · Balanceamento Dinâmico G2.5',
+      ],
+      certifications: [
+        'AS9100 Rev D',
+        'AMS 4911 (Ti-6Al-4V)',
+        'AMS 5662 (Inconel 718)',
+        'NASA-STD-5019',
+      ],
+      intendedUse:
+        'Turbomáquina propulsiva aeronáutica a etanol em 7 módulos sob esforços centrífugos, flexo-torcionais na raiz das pás e fadiga termomecânica.',
+      safetyCriteria: {
+        recommendedLoadN: 8400,
+        supportMode: 'cantilever-u',
+        loadPattern: 'torsion-tip',
+        minSafetyFactor: 2.3,
+        maxDeflectionMm: 1.4,
+        criticalInspectionNote:
+          'Monitorar tensão centrífuga e flexo-torcional na raiz das pás do Impeller Ti-6Al-4V, NGV Inconel e rotor de potência.',
+      },
+      detectedFrom: filename || 'IAE UGEE1000BR Contexto CAD',
+    };
+  }
+
   if (/flange|furo|chaveta|bucha|eixo|mancal|pinion|gear|engrenagem/.test(combined)) {
     const seg = params.segmentOverride ?? 'industrial-cnc';
     return {

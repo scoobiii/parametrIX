@@ -36,6 +36,11 @@ import {
   parseSVGToCad,
   triggerBlobDownload,
 } from '../kernel/cadFormats';
+import {
+  CERTIFIED_CAD_MODELS,
+  loadCertifiedCadModel,
+  type CertifiedCadModelSpec,
+} from '../kernel/certifiedCadModels';
 import { convertImageToCadModel, isRasterImageFilename } from '../kernel/imageToCad';
 import {
   deleteDriveFile,
@@ -715,6 +720,28 @@ export const CadFilesPanel: React.FC<CadFilesPanelProps> = ({
     }
   };
 
+  const handleLoadCertifiedSample = async (spec: CertifiedCadModelSpec) => {
+    setImportBusy(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const { model } = await loadCertifiedCadModel(spec.id);
+      onSetImportedModel(model);
+      setStatusMsg(
+        `STEP B-Rep certificado "${spec.filename}" (${model.triangleCount.toLocaleString('pt-BR')} tri · ${spec.signedVolumeCm3.toFixed(1)} cm³ · SHA-256 ${spec.sha256.slice(0, 12)}) carregado via OpenCASCADE WASM.`
+      );
+      emitDeliverable(
+        spec.filename,
+        'REPORT',
+        `STEP certificado ${spec.origin} · SHA-256 ${spec.sha256.slice(0, 12)}`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setImportBusy(false);
+    }
+  };
+
   const handleExport = (fmt: 'stl' | 'dxf' | '3dm') => {
     const useIsolated = exportIsolatedOnly && isolationTarget !== 'all';
     const { evaluated, partLabel } = buildIsolatedEvaluatedMesh(
@@ -907,6 +934,26 @@ export const CadFilesPanel: React.FC<CadFilesPanelProps> = ({
                     className="px-3 py-1.5 text-xs bg-[#0c1017] border border-white/10 hover:border-sky-400/50 text-slate-200 rounded-lg transition-colors cursor-pointer"
                   >
                     {s.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-xs font-medium text-sky-300">
+                Modelos STEP B-Rep Certificados (CAx-IF &amp; OpenCASCADE WASM)
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {CERTIFIED_CAD_MODELS.map((spec) => (
+                  <button
+                    key={spec.id}
+                    type="button"
+                    disabled={importBusy}
+                    onClick={() => void handleLoadCertifiedSample(spec)}
+                    className="px-3 py-1.5 text-xs bg-[#0c1017] border border-sky-500/25 hover:border-sky-400/70 text-slate-200 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                    title={`${spec.origin} · SHA-256 ${spec.sha256}`}
+                  >
+                    {spec.filename} ({spec.signedVolumeCm3.toFixed(1)} cm³)
                   </button>
                 ))}
               </div>

@@ -1,3 +1,4 @@
+import { computeImportedModelRealVolumeCm3 } from './certifiedCadModels';
 import { evaluateNurbsPoint } from './nurbs';
 import { MATERIAL_MECHANICAL_SPECS } from './structuralFea';
 import type {
@@ -341,13 +342,16 @@ export function computeScoobiiiVucProof(params: {
     : Math.max(0.8, surface.thicknessMm);
 
   const featureImpact = computeFeatureVolumeAndKt(featureOps, effectiveWidthMm);
+  const measuredVolCm3 = importedModel ? computeImportedModelRealVolumeCm3(importedModel) : 0;
   const grossVolCm3 = importedModel
-    ? Number(
-        Math.max(
-          12,
-          (bboxSize[0] * bboxSize[1] * bboxSize[2] * 0.00018)
-        ).toFixed(2)
-      )
+    ? measuredVolCm3 > 0.01
+      ? measuredVolCm3
+      : Number(
+          Math.max(
+            12,
+            (bboxSize[0] * bboxSize[1] * bboxSize[2] * 0.00018)
+          ).toFixed(2)
+        )
     : meshData.volumeCm3;
   const netVolCm3 = Number(
     Math.max(
@@ -364,7 +368,15 @@ export function computeScoobiiiVucProof(params: {
   const archRatio = Math.abs(designParams.archHeight) / Math.max(40, spanRef);
   const shellActionDivisor = 1 + archRatio * 2.8;
 
-  const baseInertiaMm4 = (effectiveWidthMm * Math.pow(thickness, 3)) / 12;
+  const isTurbine = importedModel
+    ? /ugee1000br|turbina|impeller|rotor/.test(
+        `${importedModel.filename} ${partProfile.partName} ${partProfile.modelCode}`.toLowerCase()
+      )
+    : false;
+  const outerDiaMm = Math.max(20, Math.min(bboxSize[1], bboxSize[2]));
+  const baseInertiaMm4 = isTurbine
+    ? (Math.PI / 64) * (Math.pow(outerDiaMm, 4) - Math.pow(outerDiaMm * 0.56, 4))
+    : (effectiveWidthMm * Math.pow(thickness, 3)) / 12;
   const effectiveInertiaMm4 = Number(
     (baseInertiaMm4 * ribInertiaFactor * shellActionDivisor * featureImpact.netSectionRatio).toFixed(
       1

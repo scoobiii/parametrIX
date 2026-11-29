@@ -11,6 +11,7 @@ import type {
   ParametricDesignParams,
   PartEngineeringProfile,
 } from '../types/cad';
+import { computeClosedMeshSignedVolumeCm3 } from './certifiedCadModels';
 
 export interface StructuralMaterialSpec {
   name: string;
@@ -142,14 +143,37 @@ export function evaluateStructuralFea(
   const archRatio = Math.abs(params.archHeight) / Math.max(40, spanRef);
   const shellActionDivisor = 1 + archRatio * 2.8;
 
+  const profileHint = `${importedModel?.filename ?? ''} ${profile?.partName ?? ''} ${profile?.modelCode ?? ''}`.toLowerCase();
+  const isTurbineRotor = useImportedBox && /ugee1000br|turbina|impeller|rotor/.test(profileHint);
+  const isSpurGear = useImportedBox && /gear|engrenagem|iso\s*53/.test(profileHint);
+
   const effectiveWidthMm = useImportedBox
     ? Math.max(32, Math.min(bboxSize[0], Math.max(bboxSize[2], 35)))
     : Math.max(25, Math.min(params.spanX, params.spanY));
 
-  const baseBendingMpa =
-    ((feaSettings.loadNewtons * spanRef * (useImportedBox ? 0.085 : 0.18)) /
-      (effectiveWidthMm * thickness * thickness)) /
-    (ribInertiaFactor * shellActionDivisor * Math.pow(effectiveGanBoost, 0.35));
+  const outerDiaMm = Math.max(20, Math.min(bboxSize[1], bboxSize[2]));
+  const innerDiaMm = outerDiaMm * 0.56;
+  const bladeWallMm = Math.max(2.6, Math.min(8, outerDiaMm * 0.055));
+
+  let baseBendingMpa: number;
+  if (isTurbineRotor) {
+    const radialArmMm = (outerDiaMm - innerDiaMm) * 0.5;
+    const bladeSectionArea = Math.max(12, outerDiaMm * 0.25) * bladeWallMm * bladeWallMm;
+    const rawRotorMpa = (feaSettings.loadNewtons * radialArmMm) / bladeSectionArea;
+    baseBendingMpa = rawRotorMpa / (shellActionDivisor * Math.pow(effectiveGanBoost, 0.35));
+  } else if (isSpurGear) {
+    const moduleMm = Math.max(1, bboxSize[0] / 26);
+    const faceWidthMm = Math.max(6, Math.min(bboxSize[1], bboxSize[2]));
+    const lewisFormY = 0.34;
+    baseBendingMpa =
+      feaSettings.loadNewtons /
+      (faceWidthMm * moduleMm * lewisFormY * Math.pow(effectiveGanBoost, 0.35));
+  } else {
+    baseBendingMpa =
+      ((feaSettings.loadNewtons * spanRef * (useImportedBox ? 0.085 : 0.18)) /
+        (effectiveWidthMm * thickness * thickness)) /
+      (ribInertiaFactor * shellActionDivisor * Math.pow(effectiveGanBoost, 0.35));
+  }
 
   const minX = meshData.boundingBox.min[0];
   const maxX = meshData.boundingBox.max[0];
@@ -234,14 +258,19 @@ export function evaluateStructuralFea(
   // Per-component / per-BIM-element stress distribution
   let elementStresses: FeaElementStress[] = [];
   if (useImportedBox && importedModel?.components && importedModel.components.length > 0) {
-    elementStresses = importedModel.components.map((comp, idx) => {
+    elementStresses = importedModel.components.map((comp) => {
       const compSpec =
         MATERIAL_MECHANICAL_SPECS[comp.inferredMaterial] ?? MATERIAL_MECHANICAL_SPECS.aluminum;
-      const isCrownOrBrace = /coroa|crown|ponte|brace|espiga|steerer/i.test(
+      const isCrownOrBrace = /coroa|crown|ponte|brace|espiga|steerer|impeller|rotor|ngv|combust/i.test(
         `${comp.name} ${comp.subFamily}`
       );
       const isIsolated = isolationTarget === comp.id;
-      const ktFactor = isCrownOrBrace ? 1.38 : 0.84 + (idx % 4) * 0.11;
+      const compSpan = Math.max(comp.size[0], comp.size[1], comp.size[2], 4);
+      const geomFactor =
+        0.78 +
+        Math.min(0.28, (compSpan / Math.max(20, spanRef)) * 0.25) +
+        Math.min(0.14, (Math.hypot(comp.center[1], comp.center[2]) / Math.max(20, spanRef)) * 0.2);
+      const ktFactor = isCrownOrBrace ? Math.max(1.25, geomFactor + 0.22) : geomFactor;
       const compStress = Math.max(
         1.2,
         maxStress * ktFactor * (isIsolated ? 1.12 : 1.0)
@@ -261,16 +290,17 @@ export function evaluateStructuralFea(
       }
     }
   } else {
-    elementStresses = meshData.bimElements.map((el, idx) => {
+    elementStresses = meshData.bimElements.map((el) => {
       const isIsolatedRib = isolationTarget === el.id;
       const sectionModulus = (el.size[0] * Math.pow(Math.max(4, el.size[1]), 2)) / 6;
       const shareLoad = isIsolatedRib
         ? feaSettings.loadNewtons * 0.72
         : feaSettings.loadNewtons / Math.max(1, meshData.bimElements.length * 0.65);
       const bendingMoment = shareLoad * (el.lengthMm * 0.16);
+      const lengthConc = 1 + Math.min(0.2, (el.lengthMm / Math.max(40, spanRef)) * 0.14);
       const ribStress = Math.max(
         0.5,
-        (bendingMoment / Math.max(10, sectionModulus)) * (1 + (idx % 3) * 0.08)
+        (bendingMoment / Math.max(10, sectionModulus)) * lengthConc
       );
       return {
         elementId: el.id,
@@ -299,7 +329,9 @@ export function evaluateStructuralFea(
   }
 
   const eMpa = spec.youngsModulusGpa * 1000;
-  const shellI = (effectiveWidthMm * Math.pow(thickness, 3)) / 12;
+  const shellI = isTurbineRotor
+    ? (Math.PI / 64) * (Math.pow(outerDiaMm, 4) - Math.pow(innerDiaMm, 4))
+    : (effectiveWidthMm * Math.pow(thickness, 3)) / 12;
   const featureCutRatio = featureOps.reduce((acc, op) => {
     if (op.kind === 'slot-cutout' || op.kind === 'through-hole' || op.kind === 'blender-boolean-mod') {
       return Math.max(0.55, acc - 0.045);
@@ -317,10 +349,9 @@ export function evaluateStructuralFea(
         ? 24
         : 48;
   const maxDeflectionMm = Number(
-    Math.min(
-      95,
+    (
       (feaSettings.loadNewtons * Math.pow(spanRef, 3)) /
-        (supportCoeff * eMpa * Math.max(1, effI))
+      (supportCoeff * eMpa * Math.max(1, effI))
     ).toFixed(3)
   );
 
@@ -332,32 +363,17 @@ export function evaluateStructuralFea(
 
   let importedMassEstKg = 0;
   if (useImportedBox && importedModel) {
-    const computeMeshVolCm3 = (pos: Float32Array): number => {
-      const ox = pos[0], oy = pos[1], oz = pos[2];
-      let signedMm3 = 0;
-      for (let t = 0; t + 8 < pos.length; t += 9) {
-        const ax = pos[t] - ox, ay = pos[t + 1] - oy, az = pos[t + 2] - oz;
-        const bx = pos[t + 3] - ox, by = pos[t + 4] - oy, bz = pos[t + 5] - oz;
-        const cx = pos[t + 6] - ox, cy = pos[t + 7] - oy, cz = pos[t + 8] - oz;
-        const crossX = by * cz - bz * cy;
-        const crossY = bz * cx - bx * cz;
-        const crossZ = bx * cy - by * cx;
-        signedMm3 += (ax * crossX + ay * crossY + az * crossZ) / 6;
-      }
-      return Math.abs(signedMm3) / 1000;
-    };
-
     let volCm3 = 0;
     if (importedModel.components && importedModel.components.length > 0) {
       for (const comp of importedModel.components) {
         if (comp.positions && comp.positions.length >= 9) {
-          const cv = computeMeshVolCm3(comp.positions);
+          const cv = computeClosedMeshSignedVolumeCm3(comp.positions);
           volCm3 += cv > 0.01 ? cv : (Math.max(4, comp.size[0]) * Math.max(4, comp.size[1]) * Math.max(4, comp.size[2]) * 0.18) / 1000;
         }
       }
     }
     if (volCm3 <= 0.01 && importedModel.positions.length >= 9) {
-      volCm3 = computeMeshVolCm3(importedModel.positions);
+      volCm3 = computeClosedMeshSignedVolumeCm3(importedModel.positions);
     }
     if (volCm3 <= 0.01) {
       const sz = importedModel.boundingBox.size;
@@ -370,7 +386,7 @@ export function evaluateStructuralFea(
   );
 
   const safetyFactor = Number(
-    Math.min(99, spec.yieldStrengthMpa / Math.max(0.1, maxStress)).toFixed(2)
+    (spec.yieldStrengthMpa / Math.max(0.1, maxStress)).toFixed(2)
   );
   const meanStressMpa = Number((sumStress / Math.max(1, vertexCount)).toFixed(2));
   const stiffnessToMass = Number(

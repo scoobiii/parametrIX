@@ -26,6 +26,8 @@ import {
   type McpRuntimeContext,
 } from '../src/kernel/mcpServer';
 import { buildNurbsSurfaceFromParams, tessellateNurbsSurface } from '../src/kernel/nurbs';
+import { parseOBJ } from '../src/kernel/cadFormats';
+import { buildRhinoIaeUgee1000brTurbineObj } from '../src/kernel/rhinoGeometryEngine';
 import { computeScoobiiiVucProof } from '../src/kernel/scoobiiiVuc';
 import type {
   ApplicationSegment,
@@ -91,6 +93,11 @@ describe('componentClassifier kernel', () => {
 
     expect(resolvePartEngineeringProfile({ filename: 'flange_chaveta.dxf' }).segment).toBe('industrial-cnc');
     expect(resolvePartEngineeringProfile({ rawText: 'engrenagem' }).partName).toContain('Flange / Eixo');
+
+    const ugeeByFile = resolvePartEngineeringProfile({ filename: 'turbina_ugee1000br.obj' });
+    expect(ugeeByFile.partName).toContain('UGEE1000BR');
+    expect(ugeeByFile.modelCode.toLowerCase()).toContain('ugee1000br');
+    expect(resolvePartEngineeringProfile({ rawText: 'ugee1000br' }).segment).toBe('aeroespacial');
 
     expect(resolvePartEngineeringProfile({ filename: 'turbine_blade.stp' }).segment).toBe('aeroespacial');
     expect(resolvePartEngineeringProfile({ rawText: 'impeller_test' }).partName).toContain('Rotor');
@@ -237,7 +244,7 @@ describe('structuralFea kernel', () => {
       mesh,
       baseParams,
       'aluminum',
-      { loadNewtons: 1800, supportMode: 'cantilever-u', loadPattern: 'uniform-pressure', targetSafetyFactor: 20 },
+      { loadNewtons: 1500, supportMode: 'cantilever-u', loadPattern: 'uniform-pressure', targetSafetyFactor: 20 },
       'BIM-U-1',
       { ...profile, primaryMaterial: 'aluminum', safetyCriteria: { ...profile.safetyCriteria, minSafetyFactor: 95, maxDeflectionMm: 50 } },
       null,
@@ -357,6 +364,41 @@ describe('structuralFea kernel', () => {
     const resGanBoosted = evaluateStructuralFea(surface, mesh, baseParams, 'aluminum', baseFeaSettings, 'imported', profile, impRootVol, [], 4.0);
     expect(resGanBoosted.maxDeflectionMm).toBeLessThan(resRootVol.maxDeflectionMm);
     expect(resGanBoosted.safetyFactor).toBeGreaterThan(resRootVol.safetyFactor);
+
+    // 6. Turbine rotor & spur gear realistic physics without 95mm/99x clamps
+    const turbineObj = buildRhinoIaeUgee1000brTurbineObj();
+    const turbineImp = parseOBJ(turbineObj, 'IAE_UGEE1000BR_Turbina_Etanol.obj');
+    const turbineProf = resolvePartEngineeringProfile({ filename: turbineImp.filename });
+    const turbineFea = evaluateStructuralFea(
+      surface,
+      mesh,
+      baseParams,
+      'titanium',
+      { loadNewtons: 18500, supportMode: 'edge-clamped', loadPattern: 'torsion-tip', targetSafetyFactor: 2.2 },
+      'all',
+      turbineProf,
+      turbineImp
+    );
+    expect(turbineFea.maxStressMpa).toBeGreaterThan(10);
+    expect(turbineFea.safetyFactor).toBeLessThan(99);
+
+    const gearImp: ImportedCadModel = {
+      ...impRootVol,
+      filename: 'engrenagem_z24_gear.stp',
+      boundingBox: { min: [-26, 0, -26], max: [26, 16, 26], size: [52, 16, 52] },
+    };
+    const gearProf = resolvePartEngineeringProfile({ filename: gearImp.filename });
+    const gearFea = evaluateStructuralFea(
+      surface,
+      mesh,
+      baseParams,
+      'aluminum',
+      { loadNewtons: 4200, supportMode: 'edge-clamped', loadPattern: 'center-point', targetSafetyFactor: 2.0 },
+      'imported',
+      gearProf,
+      gearImp
+    );
+    expect(gearFea.maxStressMpa).toBeGreaterThan(5);
   });
 
   it('synthesizes optimizations for all 3 objectives and builds before/after comparison reports', () => {
@@ -540,6 +582,64 @@ describe('camRobotics kernel', () => {
 
     const rLaser = generateCamToolpath(surface, compactMesh, { ...cam5x, machineType: 'laser-cut', strategy: 'raster', stepoverPct: 60, postFormat: 'laser-g' });
     expect(rLaser.postCode).toContain('FIBER LASER 4KW');
+
+    // Imported geometry CAM toolpaths: horizontal cylindrical rotor (with sparse bins) & prismatic heightmap
+    const turbineImp = parseOBJ(buildRhinoIaeUgee1000brTurbineObj(), 'IAE_UGEE1000BR_Turbina_Etanol.obj');
+    const rRotor5x = generateCamToolpath(surface, mesh, { ...cam5x, stepoverPct: 45 }, turbineImp);
+    expect(rRotor5x.points.length).toBeGreaterThan(60);
+
+    const sparseRotorImp: ImportedCadModel = {
+      id: 'sparse-rotor',
+      filename: 'sparse_rotor.obj',
+      format: 'OBJ',
+      positions: new Float32Array([
+        0, 30, 0, 10, -25, 15, 200, 30, -15,
+      ]),
+      normals: new Float32Array([0, 1, 0, 0, -1, 0, 0, 1, 0]),
+      triangleCount: 1,
+      entityCount: 1,
+      layers: [],
+      boundingBox: { min: [0, -30, -30], max: [200, 30, 30], size: [200, 60, 60] },
+      notes: '',
+    };
+    const rSparseContour = generateCamToolpath(
+      surface,
+      compactMesh,
+      { ...cam5x, machineType: 'cnc-3axis', strategy: 'contour', stepoverPct: 60 },
+      sparseRotorImp
+    );
+    expect(rSparseContour.points.length).toBeGreaterThan(40);
+
+    const prismaticImp: ImportedCadModel = {
+      id: 'prismatic-imp',
+      filename: 'bracket_block.stp',
+      format: 'STEP',
+      positions: new Float32Array([
+        0, 12, 0, 40, 18, 0, 0, 12, 40,
+        40, 18, 40, 20, 24, 20, 10, 14, 10,
+      ]),
+      normals: new Float32Array(0),
+      triangleCount: 2,
+      entityCount: 1,
+      layers: ['BLOCK'],
+      boundingBox: { min: [0, 0, 0], max: [40, 24, 40], size: [40, 24, 40] },
+      notes: '',
+    };
+    const rPrismSlm = generateCamToolpath(
+      surface,
+      { ...compactMesh, normals: new Float32Array(0) },
+      { ...cam5x, machineType: 'powder-metal', strategy: 'raster', stepoverPct: 60, postFormat: 'slm-powder' },
+      prismaticImp
+    );
+    expect(rPrismSlm.additiveSummary?.overhangAreaRatioPct).toBe(12);
+
+    const rPrismSlmNormals = generateCamToolpath(
+      surface,
+      compactMesh,
+      { ...cam5x, machineType: 'powder-metal', strategy: 'contour', stepoverPct: 60, postFormat: 'slm-powder' },
+      { ...prismaticImp, normals: new Float32Array([0, -1, 0, 0, 1, 0]) }
+    );
+    expect(rPrismSlmNormals.additiveSummary?.overhangAreaRatioPct).toBeGreaterThanOrEqual(8);
   });
 
   it('solves 6-axis robot inverse kinematics for reachable and unreachable targets', () => {

@@ -374,6 +374,7 @@ export function executeQwenSimpleToolHarness(params: {
   projects: HarnessProjectDescriptor[];
   context: HarnessLiveWorkspaceContext;
 }): HarnessRunResult {
+  const runStartMs = performance.now();
   const engineId = params.engineId ?? 'local-llm';
   const providerMeta =
     HARNESS_OPTIONAL_API_PROVIDERS.find((p) => p.id === engineId) ?? HARNESS_OPTIONAL_API_PROVIDERS[0];
@@ -397,6 +398,7 @@ export function executeQwenSimpleToolHarness(params: {
   let nextProject = currentProject;
   const actionsToApply: HarnessClientAction[] = [];
   const trajectory: HarnessTrajectoryStep[] = [];
+  const elapsedMs = () => Number(Math.max(0.01, performance.now() - runStartMs).toFixed(2));
 
   trajectory.push({
     stepIndex: 1,
@@ -408,7 +410,7 @@ export function executeQwenSimpleToolHarness(params: {
       engine: providerMeta.id,
     },
     resultSummary: `Camada ${params.layer.toUpperCase()} conectada ao projeto "${currentProject.title}".`,
-    durationMs: 6,
+    durationMs: elapsedMs(),
     status: 'ok',
   });
 
@@ -457,7 +459,7 @@ export function executeQwenSimpleToolHarness(params: {
         machineType: matchedProj.machineType,
       },
       resultSummary: `Projeto dinâmico trocado no backend para "${matchedProj.title}".`,
-      durationMs: 19,
+      durationMs: elapsedMs(),
       status: 'ok',
     });
     replyParts.push(
@@ -496,7 +498,7 @@ export function executeQwenSimpleToolHarness(params: {
         repoTarget: 'scoobiii/parametrIX',
       },
       resultSummary: `Engrenagem M2 Z24 carregada no Editor 3D IX (d=${gearMetrics.pitchDiameterMm}mm, massa=${gearMassGrams.toFixed(2)}g).`,
-      durationMs: 28,
+      durationMs: elapsedMs(),
       status: 'ok',
     });
     replyParts.push(
@@ -527,7 +529,7 @@ export function executeQwenSimpleToolHarness(params: {
         targetSf: 1.5,
       },
       resultSummary: `Ação FEA solicitada para "${nextProject.title}"; métricas serão recalculadas pelo kernel cliente.`,
-      durationMs: 22,
+      durationMs: elapsedMs(),
       status: 'ok',
     });
     replyParts.push(
@@ -566,7 +568,7 @@ export function executeQwenSimpleToolHarness(params: {
         postFormat: targetMachine === 'robot-6axis' ? 'kuka-krl' : 'fanuc-nc',
       },
       resultSummary: `CAM configurado para ${targetMachine}${shouldRestart ? ' e simulação reiniciada (0%)' : '; nenhum G-code foi gerado nesta etapa'}.`,
-      durationMs: 18,
+      durationMs: elapsedMs(),
       status: 'ok',
     });
     replyParts.push(
@@ -611,8 +613,9 @@ export function executeQwenSimpleToolHarness(params: {
     }
 
     const shouldRecordOrder = /(registrar|gravar|salvar|criar)\s*(pedido|ordem|cotacao)/.test(q);
-    if (shouldRecordOrder) {
-      const unitBrl = params.context.parametrixPriceUnitBrl ?? 420;
+    const unitBrl = params.context.parametrixPriceUnitBrl ?? 0;
+    const canRecordOrder = shouldRecordOrder && unitBrl > 0;
+    if (canRecordOrder) {
       const qtyUsed = batchQty ?? params.context.batchQty;
       actionsToApply.push({
         type: 'record-erp-order',
@@ -629,14 +632,19 @@ export function executeQwenSimpleToolHarness(params: {
         batchQty: batchQty ?? params.context.batchQty,
         marginPct: marginPct ?? params.context.marginPct,
         taxRegime: taxRegime ?? params.context.taxRegime,
-        recordOrder: shouldRecordOrder,
+        recordOrder: canRecordOrder,
       },
-      resultSummary: `ERP Open atualizado (Lote ${batchQty ?? params.context.batchQty} un · Margem ${marginPct ?? params.context.marginPct}% · Preço ref. R$ ${(params.context.parametrixPriceUnitBrl ?? 0).toLocaleString('pt-BR')}).`,
-      durationMs: 15,
-      status: 'ok',
+      resultSummary:
+        shouldRecordOrder && !canRecordOrder
+          ? 'Cotação unitária indisponível (unitBrl nulo/zero): execute cálculo ERP antes de gravar pedido.'
+          : `ERP Open atualizado (Lote ${batchQty ?? params.context.batchQty} un · Margem ${marginPct ?? params.context.marginPct}% · Preço ref. R$ ${unitBrl.toLocaleString('pt-BR')}).`,
+      durationMs: elapsedMs(),
+      status: shouldRecordOrder && !canRecordOrder ? 'info' : 'ok',
     });
     replyParts.push(
-      `ERP/BI/CRM sincronizado para "${nextProject.title}": lote ${batchQty ?? params.context.batchQty} un, margem ${marginPct ?? params.context.marginPct}%, regime ${taxRegime ?? params.context.taxRegime}${shouldRecordOrder ? ' e ordem gravada no SQLite' : ''}.`
+      shouldRecordOrder && !canRecordOrder
+        ? `ERP/BI/CRM sincronizado para "${nextProject.title}" (lote ${batchQty ?? params.context.batchQty} un, margem ${marginPct ?? params.context.marginPct}%, regime ${taxRegime ?? params.context.taxRegime}); pedido não gravado porque o preço unitário real ainda não foi calculado.`
+        : `ERP/BI/CRM sincronizado para "${nextProject.title}": lote ${batchQty ?? params.context.batchQty} un, margem ${marginPct ?? params.context.marginPct}%, regime ${taxRegime ?? params.context.taxRegime}${canRecordOrder ? ' e ordem gravada no SQLite' : ''}.`
     );
   }
 
@@ -661,7 +669,7 @@ export function executeQwenSimpleToolHarness(params: {
         vucSeal: true,
       },
       resultSummary: `Media Studio 1.0 sincronizado sobre "${nextProject.title}" com GAN determinística e selo VUC.`,
-      durationMs: 14,
+      durationMs: elapsedMs(),
       status: 'ok',
     });
     replyParts.push(
@@ -680,7 +688,7 @@ export function executeQwenSimpleToolHarness(params: {
         partName: params.context.partName,
       },
       resultSummary: `Inspeção determinística em ${params.layer.toUpperCase()} (${params.context.triangleCount} triângulos, ${params.context.volumeCm3} cm³).`,
-      durationMs: 14,
+      durationMs: elapsedMs(),
       status: 'ok',
     });
     replyParts.push(
@@ -689,7 +697,6 @@ export function executeQwenSimpleToolHarness(params: {
   }
 
   const ratio = Number((selectedSchema.rawSchemaChars / selectedSchema.compressedSchemaChars).toFixed(2));
-  const totalLatencyMs = trajectory.reduce((acc, s) => acc + s.durationMs, 0);
   const geometryValidation = validateGeometryWithVuc({
     layer: params.layer,
     projectId: nextProject.id,
@@ -705,6 +712,7 @@ export function executeQwenSimpleToolHarness(params: {
     trajectoryCount: trajectory.length,
     geoSig: geometryValidation.vucSignatureTag,
   });
+  const totalLatencyMs = elapsedMs();
 
   trajectory.push({
     stepIndex: trajectory.length + 1,
@@ -718,8 +726,8 @@ export function executeQwenSimpleToolHarness(params: {
       grasshopperDagValid: geometryValidation.grasshopperDagValid,
       geoVuc: geometryValidation.vucSignatureTag,
     },
-    resultSummary: `Contrato VUC + Geometria NURBS/BIM/Grasshopper (${geometryValidation.toleranceIsoClass}) selado (${vucHash.slice(0, 18)}...) em ${totalLatencyMs} ms.`,
-    durationMs: 4,
+    resultSummary: `Check topológico cliente (${geometryValidation.toleranceIsoClass}) selado (${vucHash.slice(0, 18)}...) em ${totalLatencyMs} ms; prova Ed25519 formal via /api/vuc/formal-verify.`,
+    durationMs: totalLatencyMs,
     status: 'ok',
   });
 
@@ -733,7 +741,7 @@ export function executeQwenSimpleToolHarness(params: {
       compressedChars: selectedSchema.compressedSchemaChars,
       compressionRatio: ratio,
       parallelHeadsDecoded: selectedSchema.argSlots.length,
-      decodedHeadLatencyMs: Math.min(51, Math.max(18, totalLatencyMs)),
+      decodedHeadLatencyMs: totalLatencyMs,
     },
     trajectory,
     actionsToApply,

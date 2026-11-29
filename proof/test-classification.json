@@ -1,6 +1,6 @@
 {
   "schema": "parametrix.test-classification.v1",
-  "files": 38,
+  "files": 39,
   "rows": [
     {
       "file": "tests/agentProvenanceHeader.test.ts",
@@ -21,6 +21,13 @@
       "file": "tests/carbonFootprint.test.ts",
       "classification": [
         "fixture-determinística"
+      ],
+      "productionMockRisk": false
+    },
+    {
+      "file": "tests/certifiedCadModels.test.ts",
+      "classification": [
+        "mock"
       ],
       "productionMockRisk": false
     },

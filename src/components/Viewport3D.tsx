@@ -419,23 +419,24 @@ function applyPbrFinishToMaterial(
   mat.sheenRoughness = 1.0;
   mat.sheenColor.setHex(0x000000);
   mat.anisotropy = 0;
-  mat.envMapIntensity = 1.4;
+  mat.envMapIntensity = 1.6;
   mat.emissive.setHex(0x000000);
   mat.emissiveIntensity = 0;
 
   switch (finish) {
     case 'aluminum':
-      mat.color.setHex(0xd1d5db);
-      mat.metalness = 0.9;
-      mat.roughness = 0.2;
-      mat.anisotropy = 0.7;
-      mat.clearcoat = 0.15;
+      mat.color.setHex(0xd8e0ea);
+      mat.metalness = 0.84;
+      mat.roughness = 0.22;
+      mat.anisotropy = 0.65;
+      mat.clearcoat = 0.14;
       break;
     case 'titanium':
-      mat.color.setHex(0x64748b);
-      mat.metalness = 0.94;
+      mat.color.setHex(0x94a3b8);
+      mat.metalness = 0.84;
       mat.roughness = 0.26;
-      mat.anisotropy = 0.8;
+      mat.anisotropy = 0.72;
+      mat.envMapIntensity = 1.65;
       break;
     case 'clay':
       mat.color.setHex(0xd6cfc7);
@@ -1287,7 +1288,24 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     scene.fog = new THREE.FogExp2('#0c1017', 0.00045);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
-    const defaultEnv = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    const envScene = new RoomEnvironment();
+    const studioBounceFloor = new THREE.Mesh(
+      new THREE.PlaneGeometry(18, 18),
+      new THREE.MeshBasicMaterial({ color: 0x64748b, side: THREE.DoubleSide })
+    );
+    studioBounceFloor.rotation.x = -Math.PI / 2;
+    studioBounceFloor.position.set(0, -4.2, 0);
+    envScene.add(studioBounceFloor);
+    for (const sx of [-6, 6]) {
+      const lowerRimPanel = new THREE.Mesh(
+        new THREE.PlaneGeometry(8, 4),
+        new THREE.MeshBasicMaterial({ color: 0x94a3b8, side: THREE.DoubleSide })
+      );
+      lowerRimPanel.position.set(sx, -2.1, sx > 0 ? 5 : -5);
+      lowerRimPanel.lookAt(0, 0, 0);
+      envScene.add(lowerRimPanel);
+    }
+    const defaultEnv = pmrem.fromScene(envScene, 0.04).texture;
     scene.environment = defaultEnv;
     pmrem.dispose();
 
@@ -1318,10 +1336,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     transformHelper.visible = false;
     scene.add(transformHelper);
 
-    const hemi = new THREE.HemisphereLight(0xe2e8f0, 0x475569, 0.95);
+    const hemi = new THREE.HemisphereLight(0xf1f5f9, 0x64748b, 1.18);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xfff4e6, 2.2);
+    const keyLight = new THREE.DirectionalLight(0xfff4e6, 2.15);
     keyLight.position.set(280, 440, 260);
     keyLight.castShadow = !isSoftwareGl;
     keyLight.shadow.mapSize.width = 1024;
@@ -1333,17 +1351,21 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     keyLight.shadow.camera.right = d;
     keyLight.shadow.camera.top = d;
     keyLight.shadow.camera.bottom = -d;
-    keyLight.shadow.bias = -0.0005;
-    keyLight.shadow.normalBias = 0.02;
+    keyLight.shadow.bias = -0.001;
+    keyLight.shadow.normalBias = 1.2;
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.95);
+    const rimLight = new THREE.DirectionalLight(0x7dd3fc, 1.0);
     rimLight.position.set(-280, 240, -240);
     scene.add(rimLight);
 
-    const fillLight = new THREE.DirectionalLight(0xcbd5e1, 0.95);
+    const fillLight = new THREE.DirectionalLight(0xcbd5e1, 1.15);
     fillLight.position.set(-160, -260, 200);
     scene.add(fillLight);
+
+    const underBounceLight = new THREE.DirectionalLight(0xdbeafe, 0.95);
+    underBounceLight.position.set(160, -280, -160);
+    scene.add(underBounceLight);
 
     const gridTex = createCadGridTexture();
     gridTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
@@ -2624,7 +2646,48 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       mMat.opacity = display.mode === 'xray' ? 0.36 : 1.0;
       mMat.depthWrite = display.mode !== 'xray';
 
-      if (isStressMode) {
+      if (isStressMode && activeFea) {
+        const posAttr = m.geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
+        const colorAttr = m.geometry.getAttribute('color') as THREE.BufferAttribute | undefined;
+        if (posAttr && colorAttr && importedModel) {
+          const elStress = activeFea.elementStresses.find((e) => e.elementId === componentId);
+          const compPeakRatio = elStress
+            ? Math.min(1, elStress.maxStressMpa / Math.max(0.5, activeFea.maxStressMpa))
+            : 0.45;
+          const ib = importedModel.boundingBox;
+          const spanX = Math.max(10, ib.size[0]);
+          const spanY = Math.max(10, ib.size[1]);
+          const spanZ = Math.max(10, ib.size[2]);
+          const cx = m.position.x;
+          const cy = m.position.y;
+          const cz = m.position.z;
+          const arr = colorAttr.array as Float32Array;
+          for (let vi = 0; vi < posAttr.count; vi++) {
+            const wx = posAttr.getX(vi) + cx;
+            const wy = posAttr.getY(vi) + cy;
+            const wz = posAttr.getZ(vi) + cz;
+            const nx = Math.abs(wx - refs.assemblyCenter.x) / (spanX * 0.5);
+            const ny = (wy - ib.min[1]) / spanY;
+            const nz = Math.abs(wz - refs.assemblyCenter.z) / (spanZ * 0.5);
+            const radial = Math.min(1.2, Math.hypot(wy - refs.assemblyCenter.y, wz - refs.assemblyCenter.z) / (Math.max(spanY, spanZ) * 0.5));
+            const patternMod =
+              activeFea.loadPattern === 'torsion-tip'
+                ? 0.62 + 0.38 * radial
+                : activeFea.loadPattern === 'center-point'
+                  ? 0.55 + 0.45 * Math.exp(-nx * nx * 2.2)
+                  : 0.72 + 0.28 * (1 - ny * 0.4 + nz * 0.15);
+            let opBoost = 0;
+            for (const op of featureOps) {
+              const dist = Math.hypot(wx - op.point[0], wy - op.point[1], wz - op.point[2]);
+              if (dist < 28) opBoost = Math.max(opBoost, 0.25 * (1 - dist / 28));
+            }
+            const [sr, sg, sb] = stressRatioToRgb(Math.min(1, compPeakRatio * patternMod + opBoost));
+            arr[vi * 3] = sr;
+            arr[vi * 3 + 1] = sg;
+            arr[vi * 3 + 2] = sb;
+          }
+          colorAttr.needsUpdate = true;
+        }
         mMat.vertexColors = true;
         mMat.map = null;
         mMat.color.setHex(0xffffff);

@@ -86,8 +86,9 @@ export function evaluateLayerToleranceCompliance(params: {
   specs: LayerToleranceSpec[];
   feaResult: FeaResult;
   partProfile: PartEngineeringProfile;
+  importedModel?: ImportedCadModel | null;
 }): LayerToleranceComplianceReport {
-  const { surface, specs, feaResult, partProfile } = params;
+  const { surface, specs, feaResult, partProfile, importedModel } = params;
 
   const diff = sampleNurbsDifferentialGeometry(surface, 7);
   const spanX = Math.max(40, Math.abs(surface.controlPoints[surface.uCount - 1][0].x - surface.controlPoints[0][0].x));
@@ -116,8 +117,15 @@ export function evaluateLayerToleranceCompliance(params: {
           ? baseChordalMm * 0.85
           : baseChordalMm;
 
-      // Elastic contribution from FEA (normalized to 10% working deflection stability)
-      const feaElastic = feaResult.maxDeflectionMm * (isBoreOrMating ? 0.045 : 0.085) * (1 + (idx % 3) * 0.05);
+      const matchedComp = importedModel?.components?.find(
+        (c) => (c.sourceLayer || c.name) === spec.layerName
+      );
+      const zoneSpanRatio = matchedComp
+        ? 0.92 + Math.min(0.24, (Math.max(...matchedComp.size) / Math.max(40, spanX)) * 0.18)
+        : 1.0;
+
+      // Elastic contribution from FEA weighted by physical zone span
+      const feaElastic = feaResult.maxDeflectionMm * (isBoreOrMating ? 0.045 : 0.085) * zoneSpanRatio;
       const totalDeviation = Number((chordalErr + feaElastic).toFixed(4));
       const allowed = Math.max(0.01, spec.profileToleranceMm);
       const utilPct = (totalDeviation / allowed) * 100;
@@ -130,7 +138,7 @@ export function evaluateLayerToleranceCompliance(params: {
       let recommendation = `Dentro da banda ${spec.toleranceClass.toUpperCase()} (${totalDeviation.toFixed(3)} ≤ ${allowed.toFixed(3)} mm).`;
       if (status === 'nao-conforme') {
         const neededDiv = Math.min(
-          84,
+          144,
           Math.ceil(
             Math.max(surface.uDivisions, surface.vDivisions) *
               Math.sqrt(totalDeviation / Math.max(0.01, allowed))
@@ -167,7 +175,7 @@ export function evaluateLayerToleranceCompliance(params: {
   const reqStepH = Math.sqrt((8 * Math.max(0.02, tightestProfile * 0.7)) / Math.max(1e-4, diff.maxPrincipalKappa));
   const suggestedMinDivisions = Math.max(
     surface.uDivisions,
-    Math.min(72, Math.ceil(Math.max(spanX, spanZ) / Math.max(2.5, reqStepH)))
+    Math.min(144, Math.ceil(Math.max(spanX, spanZ) / Math.max(1.2, reqStepH)))
   );
 
   return {

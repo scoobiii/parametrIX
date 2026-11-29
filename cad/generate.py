@@ -11,26 +11,61 @@ import Part
 
 def create_gear(module_mm, teeth, bore_mm, thickness_mm):
     module_val = float(module_mm)
-    teeth_count = int(teeth)
+    teeth_count = max(8, int(teeth))
     bore_val = float(bore_mm)
     thick_val = float(thickness_mm)
 
     pitch_radius = (module_val * teeth_count) / 2.0
-    outer_radius = pitch_radius + module_val
-    root_radius = max(bore_val * 0.65, pitch_radius - 1.25 * module_val)
+    addendum = module_val
+    dedendum = 1.25 * module_val
+    outer_radius = pitch_radius + addendum
+    root_radius = max(bore_val * 0.65, pitch_radius - dedendum)
 
-    base = Part.makeCylinder(outer_radius, thick_val)
-    bore = Part.makeCylinder(bore_val / 2.0, thick_val)
-    gear_shape = base.cut(bore)
+    # Generate true involute-flank approximation profile around the full 2*pi perimeter
+    pitch_step = (2.0 * math.pi) / teeth_count
+    half_root_ang = pitch_step * 0.30
+    half_pitch_ang = pitch_step * 0.245
+    half_tip_ang = pitch_step * 0.145
+    profile_pts = []
 
-    slot_depth = max(0.5, (outer_radius - root_radius) * 1.15)
-    slot_width = max(0.4, (math.pi * module_val) * 0.52)
     for i in range(teeth_count):
-        angle = i * (360.0 / teeth_count)
-        tooth_cut = Part.makeBox(slot_depth * 1.4, slot_width, thick_val + 0.4)
-        tooth_cut.translate(FreeCAD.Vector(root_radius, -slot_width / 2.0, -0.2))
-        tooth_cut.rotate(FreeCAD.Vector(0, 0, 0), FreeCAD.Vector(0, 0, 1), angle)
-        gear_shape = gear_shape.cut(tooth_cut)
+        base_a = i * pitch_step
+        angles_radii = [
+            (base_a - half_root_ang, root_radius),
+            (base_a - half_pitch_ang, pitch_radius),
+            (base_a - half_tip_ang, outer_radius),
+            (base_a + half_tip_ang, outer_radius),
+            (base_a + half_pitch_ang, pitch_radius),
+            (base_a + half_root_ang, root_radius),
+        ]
+        for ang, rad in angles_radii:
+            profile_pts.append(FreeCAD.Vector(rad * math.cos(ang), rad * math.sin(ang), 0.0))
+
+    profile_pts.append(profile_pts[0])
+    gear_wire = Part.makePolygon(profile_pts)
+    gear_face = Part.Face(gear_wire)
+    gear_shape = gear_face.extrude(FreeCAD.Vector(0.0, 0.0, thick_val))
+
+    bore = Part.makeCylinder(bore_val / 2.0, thick_val + 0.4)
+    bore.translate(FreeCAD.Vector(0.0, 0.0, -0.2))
+    gear_shape = gear_shape.cut(bore)
+
+    # Add 6 web lightening holes when radial web width allows
+    hub_outer = bore_val * 0.85
+    if root_radius - hub_outer > 10.0:
+        bolt_circle_r = (root_radius + hub_outer) * 0.5
+        hole_r = max(2.2, (root_radius - hub_outer) * 0.24)
+        for h in range(6):
+            ha = (h * 2.0 * math.pi) / 6.0
+            hole = Part.makeCylinder(hole_r, thick_val + 0.4)
+            hole.translate(
+                FreeCAD.Vector(
+                    bolt_circle_r * math.cos(ha),
+                    bolt_circle_r * math.sin(ha),
+                    -0.2,
+                )
+            )
+            gear_shape = gear_shape.cut(hole)
 
     return gear_shape.removeSplitter()
 

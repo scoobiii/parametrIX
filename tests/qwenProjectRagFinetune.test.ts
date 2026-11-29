@@ -66,6 +66,7 @@ describe('qwenProjectRagFinetune kernel', () => {
     expect(baseCorpus.some((e) => e.domain === 'MCP')).toBe(true);
     expect(baseCorpus.some((e) => e.domain === 'DATACENTER')).toBe(true);
     expect(baseCorpus.some((e) => e.domain === 'HERMES_CLAW')).toBe(true);
+    expect(baseCorpus.some((e) => e.domain === 'CERTIFIED_CAD')).toBe(true);
 
     const partialLiveCorpus = buildFullProjectKnowledgeCorpus([], {});
     const partialLiveEntry = partialLiveCorpus.find((e) => e.id === 'live-workspace-state');
@@ -99,6 +100,7 @@ describe('qwenProjectRagFinetune kernel', () => {
     const defaultDataset = buildQwenChatMlFinetuneDataset();
     expect(defaultDataset.length).toBeGreaterThanOrEqual(8);
     expect(defaultDataset.some((ex) => ex.id === 'ft-hermes-claw-cad-drive')).toBe(true);
+    expect(defaultDataset.some((ex) => ex.id === 'ft-certified-cax-if-assemblies')).toBe(true);
 
     const enrichedDataset = buildQwenChatMlFinetuneDataset([SAMPLE_DOC], {
       partName: 'Torso Humanoide',

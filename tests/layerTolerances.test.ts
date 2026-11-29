@@ -202,7 +202,45 @@ describe('layerTolerances kernel', () => {
     });
     expect(warnReport.overallStatus).toBe('atencao');
 
-    // 3. Trigger conforme across loose tolerance
+    const importedCompMatch: ImportedCadModel = {
+      id: 'imp-tol-comp',
+      filename: 'gear.stp',
+      format: 'STEP',
+      positions: new Float32Array(9),
+      normals: new Float32Array(9),
+      triangleCount: 1,
+      entityCount: 2,
+      layers: ['CASCA_GERAL'],
+      boundingBox: { min: [0, 0, 0], max: [120, 40, 120], size: [120, 40, 120] },
+      notes: '',
+      components: [
+        {
+          id: 'c1',
+          name: 'SemLayerNome',
+          family: 'Estrutura',
+          subFamily: 'Corpo',
+          maskColorHex: '#fff',
+          inferredMaterial: 'aluminum',
+          center: [0, 0, 0],
+          size: [140, 40, 40],
+          triangleCount: 1,
+          sourceLayer: '',
+        },
+        {
+          id: 'c2',
+          name: 'Casca',
+          family: 'Estrutura',
+          subFamily: 'Casca',
+          maskColorHex: '#aaa',
+          inferredMaterial: 'aluminum',
+          center: [0, 0, 0],
+          size: [60, 20, 20],
+          triangleCount: 1,
+          sourceLayer: 'CASCA_GERAL',
+        },
+      ],
+    };
+
     const passReport = evaluateLayerToleranceCompliance({
       surface,
       specs: [
@@ -215,12 +253,22 @@ describe('layerTolerances kernel', () => {
           criticalGdtSymbol: 'flatness',
           enabled: true,
         },
+        {
+          layerName: 'SemLayerNome',
+          toleranceClass: 'v',
+          linearToleranceMm: 2,
+          profileToleranceMm: 20,
+          flatnessMm: 2,
+          criticalGdtSymbol: 'flatness',
+          enabled: true,
+        },
       ],
       feaResult: fea,
       partProfile: { ...profile, certifications: [''] },
+      importedModel: importedCompMatch,
     });
     expect(passReport.overallStatus).toBe('conforme');
     expect(passReport.results[0].normReference).toBe('ISO 2768-2');
-    expect(passReport.passCount).toBe(1);
+    expect(passReport.passCount).toBe(2);
   });
 });

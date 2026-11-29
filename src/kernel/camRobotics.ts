@@ -7,12 +7,14 @@ import type {
   CamSettings,
   CamTool,
   EvaluatedMesh,
+  ImportedCadModel,
   ManualOperationStep,
   NurbsSurfaceData,
   RobotJointState,
   ToolpathPoint,
   ToolpathResult,
 } from '../types/cad';
+import { computeImportedModelRealVolumeCm3 } from './certifiedCadModels';
 import { evaluateNurbsPointAndNormal } from './nurbs';
 
 export const CAM_TOOLS: CamTool[] = [
@@ -155,29 +157,36 @@ export function computeAdditiveSummary(
   mesh: EvaluatedMesh,
   cuttingLengthMm: number,
   settings: CamSettings,
-  processKind: AdditiveProcessKind
+  processKind: AdditiveProcessKind,
+  importedModel?: ImportedCadModel | null
 ): AdditiveCamSummary {
   const cfg = resolveAdditiveSettings(settings);
-  const bbox = mesh.boundingBox;
+  const useImp = Boolean(importedModel && importedModel.positions.length >= 9);
+  const bbox = useImp && importedModel ? importedModel.boundingBox : mesh.boundingBox;
   const heightMm = Math.max(4, bbox.size[1]);
   const layerCount = Math.max(10, Math.round((heightMm * 1000) / cfg.layerThicknessUm));
 
   // Estimate overhang area fraction from mesh surface normals (downward faces exceeding overhang angle)
   const cosThreshold = -Math.cos((cfg.overhangAngleDeg * Math.PI) / 180);
+  const activeNormals =
+    useImp && importedModel && importedModel.normals.length >= 9
+      ? importedModel.normals
+      : mesh.normals;
   let overhangVerts = 0;
-  const totalNormals = Math.floor(mesh.normals.length / 3);
+  const totalNormals = Math.floor(activeNormals.length / 3);
   for (let i = 0; i < totalNormals; i++) {
-    if (mesh.normals[i * 3 + 1] < cosThreshold) {
+    if (activeNormals[i * 3 + 1] < cosThreshold) {
       overhangVerts++;
     }
   }
   const rawOverhangPct = totalNormals > 0 ? (overhangVerts / totalNormals) * 100 : 0;
   const overhangAreaRatioPct = Number(Math.max(12, Math.min(85, rawOverhangPct)).toFixed(1));
 
-  const partVolumeCm3 = Number(Math.max(4, mesh.volumeCm3).toFixed(2));
-  const envelopeCm3 = Math.max(
-    10,
-    (bbox.size[0] * bbox.size[1] * bbox.size[2]) / 1000
+  const realVol =
+    useImp && importedModel ? computeImportedModelRealVolumeCm3(importedModel) : mesh.volumeCm3;
+  const partVolumeCm3 = Number(Math.max(4, realVol).toFixed(2));
+  const envelopeCm3 = Number(
+    Math.max(10, (bbox.size[0] * bbox.size[1] * bbox.size[2]) / 1000).toFixed(2)
   );
   const patternFactor = SUPPORT_PATTERN_FACTORS[cfg.supportPattern];
   const supportVolumeCm3 = Number(
@@ -242,14 +251,104 @@ export function computeCuttingParameters(tool: CamTool, speedMultiplier: number)
   return { spindleRpm, feedRateMmMin };
 }
 
+function createImportedSurfaceSampler(
+  importedModel: ImportedCadModel
+): (u: number, v: number) => { point: [number, number, number]; normal: [number, number, number] } {
+  const bbox = importedModel.boundingBox;
+  const pos = importedModel.positions;
+  const xMin = bbox.min[0];
+  const zMin = bbox.min[2];
+  const xSpan = Math.max(1e-3, bbox.size[0]);
+  const zSpan = Math.max(1e-3, bbox.size[2]);
+
+  const isHorizontalRotor =
+    bbox.size[0] > Math.max(bbox.size[1], bbox.size[2]) * 1.4 &&
+    bbox.min[1] < -bbox.size[1] * 0.2 &&
+    bbox.max[1] > bbox.size[1] * 0.2;
+
+  if (isHorizontalRotor) {
+    const bins = 48;
+    const radii = new Float32Array(bins);
+    const hasData = new Uint8Array(bins);
+    const cy = (bbox.min[1] + bbox.max[1]) * 0.5;
+    const cz = (bbox.min[2] + bbox.max[2]) * 0.5;
+    const fallbackR = Math.max(6, Math.max(bbox.size[1], bbox.size[2]) * 0.45);
+
+    for (let i = 0; i + 2 < pos.length; i += 3) {
+      const bin = Math.min(bins - 1, Math.max(0, Math.floor(((pos[i] - xMin) / xSpan) * (bins - 1))));
+      const rad = Math.hypot(pos[i + 1] - cy, pos[i + 2] - cz);
+      if (rad > radii[bin]) radii[bin] = rad;
+      hasData[bin] = 1;
+    }
+
+    let lastR = fallbackR;
+    for (let b = 0; b < bins; b++) {
+      if (hasData[b]) lastR = radii[b];
+      else radii[b] = lastR;
+    }
+
+    return (u: number, v: number) => {
+      const wx = xMin + u * xSpan;
+      const binF = Math.max(0, Math.min(bins - 1, u * (bins - 1)));
+      const b0 = Math.floor(binF);
+      const b1 = Math.min(bins - 1, b0 + 1);
+      const r = radii[b0] + (radii[b1] - radii[b0]) * (binF - b0);
+      const theta = (v - 0.5) * Math.PI * 0.8;
+      const ny = Math.cos(theta);
+      const nz = Math.sin(theta);
+      return {
+        point: [wx, cy + r * ny, cz + r * nz],
+        normal: [0, ny, nz],
+      };
+    };
+  }
+
+  const grid = 20;
+  const topY = new Float32Array(grid * grid).fill(-Infinity);
+  for (let i = 0; i + 2 < pos.length; i += 3) {
+    const ix = Math.min(grid - 1, Math.max(0, Math.floor(((pos[i] - xMin) / xSpan) * (grid - 1))));
+    const iz = Math.min(grid - 1, Math.max(0, Math.floor(((pos[i + 2] - zMin) / zSpan) * (grid - 1))));
+    const idx = ix * grid + iz;
+    if (pos[i + 1] > topY[idx]) topY[idx] = pos[i + 1];
+  }
+  let fillY = bbox.min[1] + bbox.size[1] * 0.35;
+  for (let k = 0; k < topY.length; k++) {
+    if (topY[k] > -Infinity) fillY = topY[k];
+    else topY[k] = fillY;
+  }
+
+  return (u: number, v: number) => {
+    const wx = xMin + u * xSpan;
+    const wz = zMin + v * zSpan;
+    const ix = Math.min(grid - 1, Math.max(0, Math.round(u * (grid - 1))));
+    const iz = Math.min(grid - 1, Math.max(0, Math.round(v * (grid - 1))));
+    const wy = topY[ix * grid + iz];
+    const hL = topY[Math.max(0, ix - 1) * grid + iz];
+    const hR = topY[Math.min(grid - 1, ix + 1) * grid + iz];
+    const hD = topY[ix * grid + Math.max(0, iz - 1)];
+    const hU = topY[ix * grid + Math.min(grid - 1, iz + 1)];
+    const dx = (2 * xSpan) / (grid - 1);
+    const dz = (2 * zSpan) / (grid - 1);
+    const nx = -(hR - hL) / dx;
+    const nz = -(hU - hD) / dz;
+    const len = Math.hypot(nx, 1, nz);
+    return {
+      point: [wx, wy, wz],
+      normal: [nx / len, 1 / len, nz / len],
+    };
+  };
+}
+
 /**
- * Generates real 3D/5-Axis/6-Axis & Additive CAM Toolpaths directly from the evaluated NURBS surface.
+ * Generates real 3D/5-Axis/6-Axis & Additive CAM Toolpaths directly from the active imported CAD mesh
+ * (cylindrical radial envelope or 2D heightmap) or the evaluated NURBS surface.
  * Output coordinates are in CNC/Robot frame: X = worldX, Y = -worldZ, Z = worldY_up
  */
 export function generateCamToolpath(
   surface: NurbsSurfaceData,
   mesh: EvaluatedMesh,
-  settings: CamSettings
+  settings: CamSettings,
+  importedModel?: ImportedCadModel | null
 ): ToolpathResult {
   const tool = CAM_TOOLS.find((t) => t.id === settings.toolId) ?? CAM_TOOLS[0];
   const isAdditive =
@@ -264,8 +363,13 @@ export function generateCamToolpath(
     ? Math.round(Math.min(120000, Math.max(600, additiveCfg.sinterScanSpeedMmS * 60)))
     : baseCutting.feedRateMmMin;
 
-  const bbox = mesh.boundingBox;
+  const hasImportedGeo = Boolean(importedModel && importedModel.positions.length >= 9);
+  const bbox = hasImportedGeo && importedModel ? importedModel.boundingBox : mesh.boundingBox;
   const safeZ = bbox.max[1] + settings.safeZMm;
+  const sampleGeom = hasImportedGeo && importedModel ? createImportedSurfaceSampler(importedModel) : null;
+  const evalCamSurface = (u: number, v: number) =>
+    sampleGeom ? sampleGeom(u, v) : evaluateNurbsPointAndNormal(surface, u, v);
+
   const points: ToolpathPoint[] = [];
   const stepoverMm = additiveCfg
     ? Math.max(1.5, additiveCfg.hatchSpacingMm * 40)
@@ -309,7 +413,7 @@ export function generateCamToolpath(
 
       // Rapid move above start of pass
       const uStart = reverse ? 1 : 0;
-      const startEval = evaluateNurbsPointAndNormal(surface, uStart, v);
+      const startEval = evalCamSurface(uStart, v);
       const startNorm = isMultiAxis ? startEval.normal : ([0, 1, 0] as [number, number, number]);
 
       pushPt(
@@ -324,7 +428,7 @@ export function generateCamToolpath(
 
       for (let s = 0; s <= uSamples; s++) {
         const u = reverse ? 1 - s / uSamples : s / uSamples;
-        const { point, normal } = evaluateNurbsPointAndNormal(surface, u, v);
+        const { point, normal } = evalCamSurface(u, v);
         const effNorm: [number, number, number] = isMultiAxis ? normal : [0, 1, 0];
 
         // Offset tip by stock margin along normal (or Z for 3-axis)
@@ -337,7 +441,7 @@ export function generateCamToolpath(
 
       // Retract at end of pass
       const uEnd = reverse ? 0 : 1;
-      const endEval = evaluateNurbsPointAndNormal(surface, uEnd, v);
+      const endEval = evalCamSurface(uEnd, v);
       const endNorm = isMultiAxis ? endEval.normal : ([0, 1, 0] as [number, number, number]);
       pushPt(
         endEval.point[0],
@@ -374,11 +478,11 @@ export function generateCamToolpath(
         loopUVs.push([minU, maxV - (i / perimSteps) * (maxV - minV)]);
       }
 
-      const firstEval = evaluateNurbsPointAndNormal(surface, loopUVs[0][0], loopUVs[0][1]);
+      const firstEval = evalCamSurface(loopUVs[0][0], loopUVs[0][1]);
       pushPt(firstEval.point[0], safeZ, firstEval.point[2], 0, 1, 0, true);
 
       for (const [u, v] of loopUVs) {
-        const { point, normal } = evaluateNurbsPointAndNormal(surface, u, v);
+        const { point, normal } = evalCamSurface(u, v);
         const effNorm: [number, number, number] = isMultiAxis ? normal : [0, 1, 0];
         pushPt(
           point[0] + effNorm[0] * settings.stockMarginMm,
@@ -391,7 +495,7 @@ export function generateCamToolpath(
         );
       }
 
-      const lastEval = evaluateNurbsPointAndNormal(surface, loopUVs[0][0], loopUVs[0][1]);
+      const lastEval = evalCamSurface(loopUVs[0][0], loopUVs[0][1]);
       pushPt(lastEval.point[0], safeZ, lastEval.point[2], 0, 1, 0, true);
     }
   }
@@ -402,8 +506,8 @@ export function generateCamToolpath(
     const baseZ = bbox.min[1];
     for (let c = 0; c < anchorCols; c++) {
       const u = (c + 0.5) / anchorCols;
-      const e0 = evaluateNurbsPointAndNormal(surface, u, 0.25);
-      const e1 = evaluateNurbsPointAndNormal(surface, u, 0.75);
+      const e0 = evalCamSurface(u, 0.25);
+      const e1 = evalCamSurface(u, 0.75);
       pushPt(e0.point[0], baseZ, e0.point[2], 0, 1, 0, true);
       pushPt(e0.point[0], e0.point[1], e0.point[2], 0, 1, 0, false);
       pushPt(e1.point[0], e1.point[1], e1.point[2], 0, 1, 0, false);
@@ -423,7 +527,7 @@ export function generateCamToolpath(
   }
 
   const additiveSummary = isAdditive
-    ? computeAdditiveSummary(mesh, cuttingLengthMm, settings, additiveKind)
+    ? computeAdditiveSummary(mesh, cuttingLengthMm, settings, additiveKind, importedModel)
     : undefined;
 
   const estimatedMinutes = additiveSummary
@@ -441,7 +545,8 @@ export function generateCamToolpath(
     feedRateMmMin,
     settings,
     additiveCfg,
-    additiveSummary
+    additiveSummary,
+    importedModel
   );
   const postCode = generatePostProcessorCode(
     points,
@@ -476,9 +581,14 @@ function buildManualProcessSheet(
   feed: number,
   settings: CamSettings,
   additiveCfg: AdditiveManufacturingSettings | null,
-  additiveSummary?: AdditiveCamSummary
+  additiveSummary?: AdditiveCamSummary,
+  importedModel?: ImportedCadModel | null
 ): ManualOperationStep[] {
-  const b = mesh.boundingBox;
+  const b =
+    importedModel && importedModel.positions.length >= 9
+      ? importedModel.boundingBox
+      : mesh.boundingBox;
+  const partLabel = importedModel?.filename || surface.name;
   const cx = (b.min[0] + b.max[0]) / 2;
   const cy = -(b.min[2] + b.max[2]) / 2;
   const zTop = b.max[1];
@@ -516,8 +626,8 @@ function buildManualProcessSheet(
       {
         step: 3,
         operation: isSlm
-          ? `Fusão Seletiva / Sinterização (${surface.name})`
-          : `Fotopolimerização UV SLA (${surface.name})`,
+          ? `Fusão Seletiva / Sinterização (${partLabel})`
+          : `Fotopolimerização UV SLA (${partLabel})`,
         toolName: isSlm
           ? `Laser ${additiveCfg.sinterLaserPowerW}W`
           : `Laser UV ${additiveCfg.sinterLaserPowerW}W`,
@@ -573,7 +683,7 @@ function buildManualProcessSheet(
     },
     {
       step: 3,
-      operation: `Perfilamento Contorno (${surface.name})`,
+      operation: `Perfilamento Contorno (${partLabel})`,
       toolName: tool.name,
       rpm,
       feedMmMin: feed,

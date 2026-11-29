@@ -27,6 +27,11 @@ import {
   type LibraryCatalogItem,
   type LibraryCategoryId,
 } from '../kernel/libraryCatalog';
+import {
+  CERTIFIED_CAD_MODELS,
+  loadCertifiedCadModel,
+  type CertifiedCadModelSpec,
+} from '../kernel/certifiedCadModels';
 import { parseUploadedCadOrImageFile, type FullWorkspacePreset } from '../kernel/workspacePresets';
 import {
   downloadDriveFileContent,
@@ -440,6 +445,8 @@ export const LibraryCatalogPanel: React.FC<LibraryCatalogPanelProps> = ({
   const [driveFiles, setDriveFiles] = useState<GoogleDriveFolderFile[]>([]);
   const [driveBusy, setDriveBusy] = useState(false);
   const [selectedDriveId, setSelectedDriveId] = useState<string | null>(null);
+  const [showCertifiedStep, setShowCertifiedStep] = useState(false);
+  const [selectedCertifiedId, setSelectedCertifiedId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -692,6 +699,30 @@ export const LibraryCatalogPanel: React.FC<LibraryCatalogPanelProps> = ({
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Não foi possível importar este arquivo do Google Drive.'
+      );
+    } finally {
+      setImportBusy(false);
+    }
+  };
+
+  const handleLoadCertifiedStep = async (
+    spec: CertifiedCadModelSpec,
+    target: EngineeringArea | 'erp' = 'cad'
+  ) => {
+    setImportBusy(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const { model } = await loadCertifiedCadModel(spec.id);
+      onLoadImportedCad(model, target);
+      setStatusMsg(
+        `STEP certificado "${spec.filename}" (${model.triangleCount.toLocaleString('pt-BR')} tri · SHA-256 ${spec.sha256.slice(0, 12)}) aberto em ${target.toUpperCase()}.`
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível carregar o modelo STEP certificado.'
       );
     } finally {
       setImportBusy(false);
@@ -1313,6 +1344,88 @@ export const LibraryCatalogPanel: React.FC<LibraryCatalogPanelProps> = ({
             })}
           </div>
         )}
+
+        {/* Certified Open-Source CAx-IF & OpenCASCADE STEP Models (Layer 1 clean collapsible) */}
+        <section className="pt-4 border-t border-white/10 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs">
+              <span className="font-semibold text-slate-200 inline-flex items-center gap-2">
+                <Box className="w-4 h-4 text-sky-400" />
+                Modelos STEP B-Rep Certificados (CAx-IF &amp; OpenCASCADE · {CERTIFIED_CAD_MODELS.length})
+              </span>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Montagens AP214 e sólidos B-Rep reais verificados por OpenCASCADE WASM com SHA-256 e volume exato.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowCertifiedStep((prev) => !prev)}
+              className="min-h-[34px] px-3 py-1.5 text-[11px] font-medium bg-[#111620] border border-white/12 hover:border-sky-400/50 text-slate-200 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <span>{showCertifiedStep ? 'Ocultar STEP Certificados' : 'Explorar STEP Certificados'}</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 transition-transform ${showCertifiedStep ? 'rotate-180' : ''}`}
+              />
+            </button>
+          </div>
+
+          {showCertifiedStep && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {CERTIFIED_CAD_MODELS.map((spec) => {
+                const isCertOpen = selectedCertifiedId === spec.id;
+                return (
+                  <div
+                    key={spec.id}
+                    className="p-3.5 bg-[#111620] border border-white/10 rounded-xl space-y-2.5 text-xs"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCertifiedId(isCertOpen ? null : spec.id)}
+                      className="w-full text-left space-y-1 cursor-pointer"
+                    >
+                      <div className="text-[10px] font-mono-tabular text-sky-300 truncate">
+                        {spec.filename} · {spec.solidsCount} sólido(s)
+                      </div>
+                      <div className="font-medium text-slate-100 leading-snug">{spec.title}</div>
+                      <div className="text-[11px] text-slate-400 truncate">
+                        {spec.origin} · {spec.signedVolumeCm3.toFixed(1)} cm³
+                      </div>
+                    </button>
+
+                    {isCertOpen && (
+                      <div className="space-y-2 pt-2 border-t border-white/8">
+                        <div className="text-[10px] font-mono-tabular text-slate-400 space-y-0.5">
+                          <div>
+                            BBox: {spec.bboxMm[0]}×{spec.bboxMm[1]}×{spec.bboxMm[2]} mm · {spec.triangleCount.toLocaleString('pt-BR')} tri
+                          </div>
+                          <div>SHA-256: {spec.sha256.slice(0, 16)}…</div>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            disabled={importBusy}
+                            onClick={() => void handleLoadCertifiedStep(spec, 'cad')}
+                            className="min-h-[34px] px-2.5 py-1 text-[11px] font-medium bg-sky-500 text-slate-950 rounded-md cursor-pointer disabled:opacity-50"
+                          >
+                            Abrir no Editor 3D
+                          </button>
+                          <button
+                            type="button"
+                            disabled={importBusy}
+                            onClick={() => void handleLoadCertifiedStep(spec, 'cam')}
+                            className="min-h-[34px] px-2.5 py-1 text-[11px] font-medium bg-[#182030] border border-white/15 text-slate-200 rounded-md cursor-pointer disabled:opacity-50"
+                          >
+                            CAM
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
 
         {/* Active Google Drive CAD Files (Compact cards, actions expand on select) */}
         {googleAccessToken && driveFiles.length > 0 && (

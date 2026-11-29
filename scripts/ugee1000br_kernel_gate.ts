@@ -53,7 +53,7 @@ const optimized = analyzeCurvatureAndOptimizeWeight({
   importedModel,
   featureOps: preset.initialFeatures ?? [],
 });
-const cam = generateCamToolpath(surface, mesh, preset.camSettings);
+const cam = generateCamToolpath(surface, mesh, preset.camSettings, importedModel);
 const carbon = calculateCarbonFootprint({
   meshData: mesh,
   importedModel,
@@ -67,7 +67,7 @@ const layers = inferDefaultLayerSpecs({
   components: importedModel?.components ?? [],
   partProfile: profile,
 });
-const tolerance = evaluateLayerToleranceCompliance({ surface, specs: layers, feaResult: fea, partProfile: profile });
+const tolerance = evaluateLayerToleranceCompliance({ surface, specs: layers, feaResult: fea, partProfile: profile, importedModel });
 const vuc = computeScoobiiiVucProof({
   surface,
   meshData: mesh,

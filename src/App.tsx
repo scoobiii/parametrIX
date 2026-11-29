@@ -704,8 +704,8 @@ export default function App() {
 
   // 5. Generate CAM Toolpath & Tool-Change Visual FX State
   const toolpath = useMemo(
-    () => generateCamToolpath(surface, meshData, effectiveCamSettings),
-    [surface, meshData, effectiveCamSettings]
+    () => generateCamToolpath(surface, meshData, effectiveCamSettings, importedModel),
+    [surface, meshData, effectiveCamSettings, importedModel]
   );
 
   const camVisualState = useMemo(
@@ -923,8 +923,9 @@ export default function App() {
         specs: layerToleranceSpecs,
         feaResult,
         partProfile,
+        importedModel,
       }),
-    [surface, layerToleranceSpecs, feaResult, partProfile]
+    [surface, layerToleranceSpecs, feaResult, partProfile, importedModel]
   );
 
   // 8b. Controlled Deterministic GAN Conformity Engine (Epoch 0..8 -> 100% Conforme)

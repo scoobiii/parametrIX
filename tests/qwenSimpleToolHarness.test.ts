@@ -308,11 +308,28 @@ describe('Qwen 0.5B + SimpleTool Harness Kernel', () => {
         taxRegime: 'real',
         logisticsModal: 'air',
       },
-      expect.objectContaining({
-        type: 'record-erp-order',
-        amountBrl: 5040,
-      }),
     ]);
+    expect(erpRealAir.trajectory.some((t) => t.status === 'info' && t.resultSummary.includes('Cotação unitária'))).toBe(true);
+
+    const erpDefaultQtyOrder = executeQwenSimpleToolHarness({
+      layer: 'erp',
+      prompt: 'registrar pedido',
+      projects,
+      context: baseContext,
+    });
+    expect(erpDefaultQtyOrder.actionsToApply[0]).toMatchObject({
+      type: 'record-erp-order',
+      amountBrl: Number((baseContext.parametrixPriceUnitBrl! * baseContext.batchQty).toFixed(2)),
+    });
+
+    const erpZeroPriceWithQty = executeQwenSimpleToolHarness({
+      layer: 'erp',
+      prompt: 'lote 10 un margem 22 registrar cotacao',
+      projects,
+      context: { ...baseContext, parametrixPriceUnitBrl: 0 },
+    });
+    expect(erpZeroPriceWithQty.actionsToApply).toHaveLength(1);
+    expect(erpZeroPriceWithQty.reply).toContain('lote 10 un, margem 22%');
 
     const erpPresumidoRiver = executeQwenSimpleToolHarness({
       layer: 'erp',

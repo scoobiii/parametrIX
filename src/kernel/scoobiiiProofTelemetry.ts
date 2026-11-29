@@ -404,8 +404,9 @@ function evaluateSingleConfigurationPoint(params: {
     specs: layerSpecs,
     feaResult,
     partProfile,
+    importedModel,
   });
-  const toolpath = generateCamToolpath(surface, meshData, camSettings);
+  const toolpath = generateCamToolpath(surface, meshData, camSettings, importedModel);
   const carbon = calculateCarbonFootprint({
     meshData,
     importedModel: importedModel ?? null,

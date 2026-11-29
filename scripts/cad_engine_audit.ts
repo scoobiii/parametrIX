@@ -386,7 +386,7 @@ async function runAudit() {
       featureOps: preset.initialFeatures ?? [],
       importedModel: pImp,
     });
-    const pCam = generateCamToolpath(pSurf, pMesh, preset.camSettings);
+    const pCam = generateCamToolpath(pSurf, pMesh, preset.camSettings, pImp);
     const pCo2 = calculateCarbonFootprint({
       meshData: pMesh,
       importedModel: pImp,
@@ -405,6 +405,7 @@ async function runAudit() {
       specs: pLayers,
       feaResult: pFea,
       partProfile: pProfile,
+      importedModel: pImp,
     });
 
     const okImported = !pImp || (pImp.triangleCount > 0 && (pImp.components?.length ?? 0) > 0);

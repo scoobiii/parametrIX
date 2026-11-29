@@ -410,7 +410,11 @@ class ObjMeshBuilder {
         const i01 = baseIdx + s * ringCount + r + 1;
         const i10 = baseIdx + nextS * ringCount + r;
         const i11 = baseIdx + nextS * ringCount + r + 1;
-        this.lines.push(`f ${i00} ${i10} ${i11} ${i01}`);
+        if (axis === 'y') {
+          this.lines.push(`f ${i00} ${i01} ${i11} ${i10}`);
+        } else {
+          this.lines.push(`f ${i00} ${i10} ${i11} ${i01}`);
+        }
       }
     }
 
@@ -429,11 +433,15 @@ class ObjMeshBuilder {
       const nextS = (s + 1) % radialSegs;
       const b0 = baseIdx + s * ringCount;
       const b1 = baseIdx + nextS * ringCount;
-      this.lines.push(`f ${botCapIdx} ${b1} ${b0}`);
-
       const t0 = baseIdx + s * ringCount + ringCount - 1;
       const t1 = baseIdx + nextS * ringCount + ringCount - 1;
-      this.lines.push(`f ${topCapIdx} ${t0} ${t1}`);
+      if (axis === 'y') {
+        this.lines.push(`f ${botCapIdx} ${b0} ${b1}`);
+        this.lines.push(`f ${topCapIdx} ${t1} ${t0}`);
+      } else {
+        this.lines.push(`f ${botCapIdx} ${b1} ${b0}`);
+        this.lines.push(`f ${topCapIdx} ${t0} ${t1}`);
+      }
     }
   }
 
@@ -549,15 +557,18 @@ class ObjMeshBuilder {
     tipTwistRad: number,
     leanXMm: number
   ): void {
-    const stations = 4;
+    const stations = 7;
     const foilPts: Array<[number, number]> = [
       [-0.5, 0.0],
-      [-0.25, 0.45],
-      [0.1, 0.52],
-      [0.5, 0.06],
-      [0.5, -0.06],
-      [0.1, -0.22],
-      [-0.25, -0.26],
+      [-0.38, 0.34],
+      [-0.14, 0.50],
+      [0.14, 0.44],
+      [0.36, 0.24],
+      [0.5, 0.04],
+      [0.5, -0.04],
+      [0.24, -0.18],
+      [-0.10, -0.26],
+      [-0.36, -0.22],
     ];
     const pCount = foilPts.length;
 
@@ -566,6 +577,12 @@ class ObjMeshBuilder {
       const cosT = Math.cos(theta);
       const sinT = Math.sin(theta);
       const baseIdx = this.verts.length + 1;
+      let rootSumX = 0;
+      let rootSumY = 0;
+      let rootSumZ = 0;
+      let tipSumX = 0;
+      let tipSumY = 0;
+      let tipSumZ = 0;
 
       for (let st = 0; st < stations; st++) {
         const t = st / (stations - 1);
@@ -585,6 +602,15 @@ class ObjMeshBuilder {
           const py = cosT * r - sinT * tang;
           const pz = sinT * r + cosT * tang;
           this.addVertex(ax, py, pz);
+          if (st === 0) {
+            rootSumX += ax;
+            rootSumY += py;
+            rootSumZ += pz;
+          } else if (st === stations - 1) {
+            tipSumX += ax;
+            tipSumY += py;
+            tipSumZ += pz;
+          }
         }
       }
 
@@ -599,8 +625,14 @@ class ObjMeshBuilder {
         }
       }
 
+      const rootCenter = this.addVertex(rootSumX / pCount, rootSumY / pCount, rootSumZ / pCount);
+      const tipCenter = this.addVertex(tipSumX / pCount, tipSumY / pCount, tipSumZ / pCount);
       const tipOff = baseIdx + (stations - 1) * pCount;
-      this.lines.push(`f ${tipOff} ${tipOff + 1} ${tipOff + 2} ${tipOff + 3} ${tipOff + 4} ${tipOff + 5} ${tipOff + 6}`);
+      for (let p = 0; p < pCount; p++) {
+        const np = (p + 1) % pCount;
+        this.lines.push(`f ${rootCenter} ${baseIdx + np} ${baseIdx + p}`);
+        this.lines.push(`f ${tipCenter} ${tipOff + p} ${tipOff + np}`);
+      }
     }
   }
 
@@ -924,14 +956,14 @@ export function buildRhinoIaeUgee1000brTurbineObj(): string {
       [32, 39],
       [48, 38],
     ],
-    32
+    48
   );
   b.addLatheSegment('x', -144, 0, 0, [
     [0, 3],
     [16, 13],
     [36, 20],
     [48, 22],
-  ], 24);
+  ], 32);
 
   // 02: Centrifugal Titanium Impeller Hub + 12 Main Curved Blades + 12 Splitter Blades
   b.beginObject('02_Impeller_Centrifugo_Ti6Al4V');
@@ -940,7 +972,7 @@ export function buildRhinoIaeUgee1000brTurbineObj(): string {
     [16, 28],
     [30, 38],
     [40, 44],
-  ], 32);
+  ], 48);
   b.addAirfoilBladeRingX(-82, 22, 50, 22, 3.6, 12, 0.35, 0.95, 14);
   b.addAirfoilBladeRingX(-72, 30, 50, 14, 2.8, 12, 0.55, 0.95, 8);
 
@@ -951,7 +983,7 @@ export function buildRhinoIaeUgee1000brTurbineObj(): string {
     [14, 30],
     [28, 30],
     [42, 28],
-  ], 28);
+  ], 40);
   b.addAirfoilBladeRingX(-48, 27, 48, 14, 2.8, 18, 0.42, 0.88, 2);
   b.addAirfoilBladeRingX(-28, 27, 46, 13, 2.6, 18, -0.35, -0.78, -2);
 
@@ -975,7 +1007,7 @@ export function buildRhinoIaeUgee1000brTurbineObj(): string {
       [42, 44],
       [60, 40],
     ],
-    32
+    48
   );
   b.addRadialBoltsX(-18, 51, 12, 2.4, 4);
   b.addRadialBoltsX(38, 51, 12, 2.4, 4);
@@ -995,12 +1027,12 @@ export function buildRhinoIaeUgee1000brTurbineObj(): string {
       [0, 41],
       [24, 40],
     ],
-    32
+    48
   );
   b.addLatheSegment('x', 42, 0, 0, [
     [0, 24],
     [24, 24],
-  ], 24);
+  ], 32);
   b.addAirfoilBladeRingX(54, 24, 42, 15, 3.0, 18, -0.45, -0.82, 0);
 
   // 06: Power Turbine Rotor Disk + 20 Twisted High-Expansion Airfoil Blades
@@ -1009,7 +1041,7 @@ export function buildRhinoIaeUgee1000brTurbineObj(): string {
     [0, 25],
     [15, 29],
     [30, 26],
-  ], 28);
+  ], 40);
   b.addAirfoilBladeRingX(81, 26, 50, 16, 3.2, 20, 0.48, 0.92, 0);
 
   // 07: Hollow Convergent Thermal Exhaust Diffuser + Inner Exhaust Tailcone Plug
@@ -1028,14 +1060,14 @@ export function buildRhinoIaeUgee1000brTurbineObj(): string {
       [26, 37],
       [52, 31],
     ],
-    32
+    48
   );
   b.addLatheSegment('x', 96, 0, 0, [
     [0, 23],
     [22, 17],
     [46, 7],
     [54, 2],
-  ], 24);
+  ], 32);
 
   return b.toObjString();
 }

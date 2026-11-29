@@ -1,0 +1,70 @@
+{
+  "schema": "parametrix-certified-cad-manifest/1.0",
+  "source": "CAx-IF STEP Test Suite & OpenCASCADE LGPL Official Samples",
+  "models": [
+    {
+      "id": "cax-as1-oc-214",
+      "filename": "as1-oc-214.stp",
+      "publicPath": "/samples/certified-cad/as1-oc-214.stp",
+      "title": "CAx-IF AS1 Assembly (Bracket + Rod + Nut)",
+      "origin": "CAx-IF Recommended Practices (AP214)",
+      "license": "CAx-IF Open Test Case",
+      "segment": "industrial-cnc",
+      "standards": ["ISO 10303-21 AP214", "ASME Y14.5", "ISO 2768-fH"],
+      "byteSize": 433606,
+      "sha256": "BC7964773FA00C1DDEDC80B58930AE531F91CFC5F1F42D693F903B4DC88C21CA",
+      "solidsCount": 18,
+      "triangleCount": 5972,
+      "bboxMm": [200.0, 84.0, 150.0],
+      "signedVolumeCm3": 764.456
+    },
+    {
+      "id": "cax-dm1-oc-214",
+      "filename": "dm1-oc-214.stp",
+      "publicPath": "/samples/certified-cad/dm1-oc-214.stp",
+      "title": "CAx-IF DM1 Nut-Bolt + L-Bracket Assembly",
+      "origin": "CAx-IF Recommended Practices (AP214)",
+      "license": "CAx-IF Open Test Case",
+      "segment": "industrial-cnc",
+      "standards": ["ISO 10303-21 AP214", "ISO 965-1", "ISO 2768-mK"],
+      "byteSize": 221913,
+      "sha256": "AE08C9BAFCF8939875AA5E09D02C7CC40E6F70C26A06ACA7B9E3135EEC24E2B5",
+      "solidsCount": 7,
+      "triangleCount": 2176,
+      "bboxMm": [52.5, 84.0, 100.0],
+      "signedVolumeCm3": 108.431
+    },
+    {
+      "id": "cax-io1-cm-214",
+      "filename": "io1-cm-214.stp",
+      "publicPath": "/samples/certified-cad/io1-cm-214.stp",
+      "title": "CAx-IF IO1 B-Rep Benchmark Solid",
+      "origin": "CAx-IF Recommended Practices (AP214)",
+      "license": "CAx-IF Open Test Case",
+      "segment": "aeroespacial",
+      "standards": ["ISO 10303-21 AP214", "AS9100 Rev D"],
+      "byteSize": 41720,
+      "sha256": "EB234E26BCA411A6DA39C311E74D5A47B5E7A1248AE589A3A86CD2DEE1F91F9B",
+      "solidsCount": 1,
+      "triangleCount": 2476,
+      "bboxMm": [31.0, 88.0, 88.0],
+      "signedVolumeCm3": 78.065
+    },
+    {
+      "id": "occt-screw-step",
+      "filename": "screw.step",
+      "publicPath": "/samples/certified-cad/screw.step",
+      "title": "OpenCASCADE Official Helical Screw B-Rep",
+      "origin": "OpenCASCADE Technology Official Samples",
+      "license": "LGPL-2.1 (OpenCASCADE Sample)",
+      "segment": "industrial-cnc",
+      "standards": ["ISO 10303-21 STEP", "ISO 68-1", "ISO 2768-f"],
+      "byteSize": 88552,
+      "sha256": "4B3649A4F5C4F05C7A06A402A91FE2FD7E3CBA1615520FBD8C62A62610AD3E69",
+      "solidsCount": 1,
+      "triangleCount": 804,
+      "bboxMm": [19.84, 42.3, 19.95],
+      "signedVolumeCm3": 3.758
+    }
+  ]
+}

@@ -2,6 +2,7 @@ import { MCP_TOOLS_CATALOG } from './mcpServer';
 import { CAM_PRODUCTION_PROGRAMS } from './camProcessEngine';
 import { WORKSPACE_PROJECT_PRESETS } from './workspacePresets';
 import { computeDeterministicVucHash } from './vucHash';
+import { CERTIFIED_CAD_MODELS } from './certifiedCadModels';
 import type { RagSourceDocument } from '../types/cad';
 import type { CamAgentContextSummary } from './camAgentSystemInstruction';
 
@@ -89,7 +90,7 @@ export const QWEN_SPECIALIST_PROFILES: Record<QwenSpecialistFunctionId, QwenSpec
     title: 'RT-CAD · Geometria B-Rep / NURBS / Rhino / GAN',
     modelVariant: 'qwen2.5-coder-0.5b-instruct-q4',
     ggufRelPath: QWEN_CODER_GGUF_REL_PATH,
-    targetDomains: ['CAD', 'PRESETS', 'MCP', 'LIVE_STATE', 'USER_RAG'],
+    targetDomains: ['CAD', 'CERTIFIED_CAD', 'PRESETS', 'MCP', 'LIVE_STATE', 'USER_RAG'],
     maxPromptTokensBudget: 540,
     rtDirective:
       'Especialista RT CAD: valide dimensões reais em mm, formatos (.STEP/.IPT/.DXF/.3DM/.STL/.SVG), Caneta Mágica 3D e comandos Rhino sem inventar geometria.',
@@ -129,7 +130,7 @@ export const QWEN_SPECIALIST_PROFILES: Record<QwenSpecialistFunctionId, QwenSpec
     title: 'RT-VUC · SHA-256 + Ed25519 Formal Proof & 100% CI',
     modelVariant: 'qwen2.5-coder-0.5b-instruct-q4',
     ggufRelPath: QWEN_CODER_GGUF_REL_PATH,
-    targetDomains: ['ECOSYSTEM_VUC', 'MCP', 'LIVE_STATE'],
+    targetDomains: ['ECOSYSTEM_VUC', 'CERTIFIED_CAD', 'MCP', 'LIVE_STATE'],
     maxPromptTokensBudget: 500,
     rtDirective:
       'Especialista RT VUC: exija hash_input, hash_output, hash_processo e assinatura Ed25519 (/api/vuc/formal-verify), audit:cad 27/27 e cobertura V8 100%.',
@@ -292,6 +293,15 @@ export function buildFullProjectKnowledgeCorpus(
       content:
         'IAE UGEE1000BR Turbina Nacional a Etanol é entregue por lotes atômicos via Buffer Circular Prevayler (7 subconjuntos: bellmouth, impeller centrífugo Ti-6Al-4V, compressor axial, câmara anular etanol, estator NGV Inconel, rotor potência e difusor exaustão) com retomada crash-proof no SQLite e validador VUC nativo de geometria NURBS/BIM/Grasshopper. O chat produção CAD/CAE/CAM/Studio usa PersonaPlex (scoobiii/personaplex) com full-duplex voz+vídeo+texto roteando GCloud GPU (conta Google) -> GPU Local -> WASM/WebGPU navegador e flags do inference-optimization-playbook (--ctx-size 2048 -ctk q8_0 -ctv q8_0 --flash-attn).',
     },
+    {
+      id: 'core-certified-step-library',
+      title: `Modelos STEP B-Rep Certificados (${CERTIFIED_CAD_MODELS.length} CAx-IF & OpenCASCADE)`,
+      domain: 'CERTIFIED_CAD',
+      content: CERTIFIED_CAD_MODELS.map(
+        (m) =>
+          `${m.filename} (${m.origin}): ${m.solidsCount} sólidos, ${m.triangleCount} triângulos, envelope ${m.bboxMm.join('x')} mm, volume real ${m.signedVolumeCm3} cm³, SHA-256 ${m.sha256.slice(0, 12)}`
+      ).join(' | '),
+    },
   ];
 
   const dynamicEntries: ProjectKnowledgeEntry[] = [];
@@ -403,6 +413,22 @@ export function buildQwenChatMlFinetuneDataset(
       user: 'Como fracionar a Turbina IAE UGEE1000BR no buffer Prevayler para o Qwen 0.5B validar NURBS, BIM e Grasshopper com VUC nativo?',
       assistant:
         'Acione o modo Lote Prevayler no Chat Oficial ParametrIX: a tarefa UGEE1000BR é fracionada em 7 subconjuntos no Ring Buffer SQLite para entrega peça a peça com otimização KV q8_0 (--flash-attn). Cada módulo passa pelo validador nativo VUC (NURBS Cox-de Boor, classe IFC/BIM e nó Grasshopper) antes do commit.',
+    },
+    {
+      id: 'ft-certified-cax-if-assemblies',
+      domain: 'CERTIFIED_CAD',
+      specialistId: 'cad-geometry',
+      user: 'Quais modelos STEP B-Rep certificados CAx-IF estão disponíveis localmente e quais suas dimensões medidas via OpenCASCADE?',
+      assistant:
+        'Estão embarcados em /samples/certified-cad/ e validados via occt-import-js: as1-oc-214.stp (18 sólidos, 5972 triângulos, 200x84x150 mm, 764.456 cm³), dm1-oc-214.stp (7 sólidos, 2176 triângulos, 52.5x84x100 mm, 108.431 cm³) e io1-cm-214.stp (1 sólido, 2476 triângulos, 31x88x88 mm, 78.065 cm³).',
+    },
+    {
+      id: 'ft-certified-occt-screw',
+      domain: 'CERTIFIED_CAD',
+      specialistId: 'vuc-proofs',
+      user: 'Como validar o parafuso helicoidal oficial OpenCASCADE screw.step sem mocks?',
+      assistant:
+        'Carregue /samples/certified-cad/screw.step via parseSTEPAsync ou loadCertifiedCadModel("screw.step"): o kernel OCCT extrai 1 sólido B-Rep com 804 triângulos, envelope 19.84x42.3x19.95 mm e volume exato 3.758 cm³ pelo teorema da divergência antes da assinatura VUC.',
     },
   ];
 

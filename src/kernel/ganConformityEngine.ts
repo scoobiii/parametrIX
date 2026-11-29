@@ -119,6 +119,7 @@ export function runDeterministicGanConformity(
     specs,
     feaResult: baseFea,
     partProfile,
+    importedModel,
   });
 
   // Compute deterministic target GAN parameters & closed-section stiffness factor needed
@@ -134,11 +135,21 @@ export function runDeterministicGanConformity(
   const neededStiffnessRatio =
     baseFea.maxDeflectionMm / Math.max(0.05, targetMaxDeflection);
   const targetGanStiffnessFactor = Number(
-    Math.max(2.4, Math.min(48, neededStiffnessRatio * 1.25)).toFixed(2)
+    Math.max(2.4, neededStiffnessRatio * 1.25).toFixed(2)
   );
+
+  const curvSurf = buildNurbsSurfaceFromParams(curvOpt.suggestedParams);
+  const curvComp = evaluateLayerToleranceCompliance({
+    surface: curvSurf,
+    specs,
+    feaResult: baseFea,
+    partProfile,
+    importedModel,
+  });
 
   const targetDivisions = Math.max(
     baseComp.suggestedMinDivisions,
+    curvComp.suggestedMinDivisions,
     designParams.uDivisions,
     designParams.vDivisions,
     68
@@ -149,8 +160,8 @@ export function runDeterministicGanConformity(
     thicknessMm: Number(
       Math.max(curvOpt.suggestedParams.thicknessMm, designParams.thicknessMm).toFixed(1)
     ),
-    uDivisions: Math.min(84, targetDivisions),
-    vDivisions: Math.min(84, targetDivisions),
+    uDivisions: Math.min(144, targetDivisions),
+    vDivisions: Math.min(144, targetDivisions),
     ribCountU: Math.max(curvOpt.recommendedRibCountU, designParams.ribCountU + 2),
     ribCountV: Math.max(curvOpt.recommendedRibCountV, designParams.ribCountV + 2),
   };
@@ -220,6 +231,7 @@ export function runDeterministicGanConformity(
             specs,
             feaResult: fea,
             partProfile,
+            importedModel,
           });
 
     const layers = toLayerMetrics(comp);
