@@ -46,6 +46,7 @@ import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallBanne
 const PluginsSdkPanel = lazy(() => import('./components/PluginsSdkPanel').then(m => ({ default: m.PluginsSdkPanel })));
 import { type AreaWizardSubmission, ProjectWizardModal } from './components/ProjectWizardModal';
 import { ScoobiiiVucModal } from './components/ScoobiiiVucModal';
+import { VucCertificateToast } from './components/VucCertificateToast';
 const Viewport3D = lazy(() => import('./components/Viewport3D').then(m => ({ default: m.Viewport3D })));
 const SustainabilityDashboard = lazy(() => import('./components/SustainabilityDashboard').then(m => ({ default: m.SustainabilityDashboard })));
 import { useAuth } from './contexts/AuthContext';
@@ -152,6 +153,8 @@ import {
   type GitHubWorkflowBuildBadge,
   type GitHubWorkflowRunInput,
 } from './kernel/githubActionsStatus';
+import { verifyFormalVucAndNotify } from './kernel/vucToastNotifier';
+import { uploadRawCadFileToWorkspace } from './services/projectFolderUpload';
 import {
   downloadDriveFileContent,
   ensureUserDriveProjectFolder,
@@ -188,6 +191,7 @@ import type {
   FeaComparisonReport,
   FeaResult,
   FeaSettings,
+  FormalVucCertificate,
   GoogleDriveFolderFile,
   GraphNode,
   GraphWire,
@@ -1192,6 +1196,7 @@ export default function App() {
       kind: 'REPORT',
       summary: `Importado (${model.format}) · ${model.triangleCount.toLocaleString('pt-BR')} triângulos · ${model.components?.length ?? 1} peças`,
     });
+    void uploadRawCadFileToWorkspace(file, sessionToken);
   };
 
   const handleApplyFullPreset = (preset: FullWorkspacePreset, openEditor = true) => {
@@ -3107,8 +3112,12 @@ export default function App() {
       if (resp.ok) {
         const data = (await resp.json()) as HarnessRunResult & {
           projects?: HarnessProjectDescriptor[];
+          formalVuc?: FormalVucCertificate;
         };
         if (data.projects) setHarnessProjects(data.projects);
+        if (data.formalVuc) {
+          void verifyFormalVucAndNotify(data.formalVuc);
+        }
         result = data;
       }
     } catch {
@@ -3218,8 +3227,12 @@ export default function App() {
         const data = (await resp.json()) as {
           batch: PrevaylerBatchQueueState;
           stepResult?: HarnessRunResult | null;
+          formalVuc?: FormalVucCertificate;
         };
         setPrevaylerBatch(data.batch);
+        if (data.formalVuc) {
+          void verifyFormalVucAndNotify(data.formalVuc);
+        }
         if (data.stepResult) {
           applyHarnessActions(data.stepResult.actionsToApply);
           const entryId = `pv-${Date.now().toString(36)}`;
@@ -3360,10 +3373,13 @@ export default function App() {
       const data = (await resp.json()) as {
         reply?: string;
         vucHash?: string;
-        formalVuc?: { vuc_id?: string };
+        formalVuc?: FormalVucCertificate;
         error?: string;
       };
       const text = data.reply || data.error || 'Resposta registrada pelo agente.';
+      if (data.formalVuc) {
+        void verifyFormalVucAndNotify(data.formalVuc);
+      }
       pushMcpEyeEvent('agent-feedback', `Agent.${activeAgent}`, text, {
         vucHash: data.vucHash,
         formalVucId: data.formalVuc?.vuc_id,
@@ -3407,11 +3423,16 @@ export default function App() {
         }),
       })
         .then((r) => (r.ok ? r.json() : null))
-        .then((resData: { certificate?: { vuc_id?: string; hash_processo?: string } } | null) => {
+        .then(async (resData: { certificate?: FormalVucCertificate } | null) => {
           if (resData?.certificate?.vuc_id) {
+            const verified = await verifyFormalVucAndNotify(resData.certificate, {
+              domain: 'VOICE_CAM_VERIFICATION',
+            });
             setLastServerVucHex(resData.certificate.vuc_id);
             setLastVoiceStatus(
-              `Certificado VUC Ed25519 emitido: ${resData.certificate.vuc_id}`
+              verified.valid
+                ? `Certificado VUC Ed25519 emitido e verificado: ${resData.certificate.vuc_id}`
+                : `Certificado VUC emitido (${resData.certificate.vuc_id}): ${verified.reason}`
             );
           }
         })
@@ -3452,16 +3473,38 @@ export default function App() {
     summary: string,
     payload: unknown
   ) => {
-    const resp = await fetch('/api/vuc/verify', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ domain, summary, payload }),
-    });
+    const [resp, formalResp] = await Promise.all([
+      fetch('/api/vuc/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ domain, summary, payload }),
+      }),
+      fetch('/api/vuc/formal-proof', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          domain,
+          inputPayload: { domain, summary },
+          outputPayload: payload,
+        }),
+      }).catch(() => null),
+    ]);
+
     if (resp.ok) {
       const data = (await resp.json()) as { entry?: { vucHash?: string } };
       if (data.entry?.vucHash) {
         setLastServerVucHex(data.entry.vucHash);
         pushMcpEyeEvent('agent-feedback', `VUC.${domain}`, summary, data.entry);
+      }
+    }
+
+    if (formalResp && formalResp.ok) {
+      const formalData = (await formalResp.json()) as { certificate?: FormalVucCertificate };
+      if (formalData.certificate?.vuc_id) {
+        const verified = await verifyFormalVucAndNotify(formalData.certificate, { domain });
+        if (verified.valid) {
+          setLastServerVucHex(formalData.certificate.vuc_id);
+        }
       }
     }
   };
@@ -5387,9 +5430,12 @@ export default function App() {
                 }),
               });
               if (resp.ok) {
-                const payload = (await resp.json()) as { certificate?: { vuc_id?: string } };
+                const payload = (await resp.json()) as { certificate?: FormalVucCertificate };
                 if (payload.certificate?.vuc_id) {
                   setLastServerVucHex(payload.certificate.vuc_id);
+                  await verifyFormalVucAndNotify(payload.certificate, {
+                    domain: 'SCOOBIII_100PCT_MATRIX',
+                  });
                 }
                 const stateResp = await fetch('/api/sqlite/state');
                 if (stateResp.ok) {
@@ -5554,6 +5600,9 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* Top-right Toast notifications for verified Ed25519 VUC certificates */}
+      <VucCertificateToast />
     </div>
   );
 }

@@ -20,6 +20,9 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
+import type { FormalVucCertificate } from '../types/cad';
+import { verifyFormalVucAndNotify } from '../kernel/vucToastNotifier';
+import { uploadRawCadFileToWorkspace } from '../services/projectFolderUpload';
 import {
   SAMPLE_CAD_FILES,
   buildIsolatedEvaluatedMesh,
@@ -106,7 +109,7 @@ interface UrlImportInspection {
   previewImageUrl?: string;
   directCadUrl?: string;
   diagnosticNote: string;
-  vucCertificate?: { vuc_id?: string };
+  vucCertificate?: FormalVucCertificate;
 }
 
 type ConfirmActionState =
@@ -534,6 +537,9 @@ export const CadFilesPanel: React.FC<CadFilesPanelProps> = ({
       };
       if (data.inspection) {
         setUrlInspection(data.inspection);
+        if (data.inspection.vucCertificate) {
+          void verifyFormalVucAndNotify(data.inspection.vucCertificate);
+        }
       }
       if (!resp.ok) {
         throw new Error(data.error || 'Falha ao consultar URL CAD pública.');
@@ -694,6 +700,13 @@ export const CadFilesPanel: React.FC<CadFilesPanelProps> = ({
           deliverableKind,
           `Importado (${importedModelResult.format}) · ${importedModelResult.triangleCount} triângulos${googleUserEmail ? ` · Google: ${googleUserEmail}` : ''}`
         );
+        const uploaded = await uploadRawCadFileToWorkspace(file, sessionToken);
+        if (uploaded.ok && uploaded.file) {
+          await refreshLocalFolder();
+          setStatusMsg(
+            `${importedModelResult.notes} · Gravado no servidor em data/projects/${uploaded.userSlug}/${uploaded.file.name}`
+          );
+        }
       }
     } catch (err) {
       setStatusMsg(null);

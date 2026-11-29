@@ -57,6 +57,7 @@ export default defineConfig({
         'src/kernel/prevaylerRingBufferQueue.ts',
         'src/kernel/githubActionsStatus.ts',
         'src/kernel/certifiedCadModels.ts',
+        'src/kernel/vucToastNotifier.ts',
         'src/server/hermesBridge.ts',
         'src/server/oauthAuthHandler.ts',
         'src/server/projectWorkspaceManager.ts',

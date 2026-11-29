@@ -1,6 +1,6 @@
 {
   "schema": "parametrix.test-classification.v1",
-  "files": 39,
+  "files": 40,
   "rows": [
     {
       "file": "tests/agentProvenanceHeader.test.ts",
@@ -270,6 +270,13 @@
     },
     {
       "file": "tests/structuralFea_classifier_cam_mcp.test.ts",
+      "classification": [
+        "mock"
+      ],
+      "productionMockRisk": false
+    },
+    {
+      "file": "tests/vucToastNotifier.test.ts",
       "classification": [
         "mock"
       ],

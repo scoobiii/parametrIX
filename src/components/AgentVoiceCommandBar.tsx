@@ -17,11 +17,13 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { AGENT_PROVIDER_CATALOG } from '../kernel/llmBootstrap';
+import { verifyFormalVucAndNotify } from '../kernel/vucToastNotifier';
 import { listDriveCadFiles } from '../services/googleDriveProjects';
 import { AgentHarnessDock, type AgentHarnessDockProps } from './AgentHarnessDock';
 import type {
   AgentProviderId,
   EngineeringArea,
+  FormalVucCertificate,
   GoogleDriveFolderFile,
   LocalLlmRecommendation,
   McpEyeEvent,
@@ -248,10 +250,13 @@ export const AgentVoiceCommandBar: React.FC<AgentVoiceCommandBarProps> = ({
       const data = (await resp.json()) as {
         compactSummaryText?: string;
         specialistProfile?: { title?: string; modelVariant?: string };
-        vucCertificate?: { vuc_id?: string };
+        vucCertificate?: FormalVucCertificate;
         sessionContext?: { email?: string | null; googleDriveActive?: boolean };
         error?: string;
       };
+      if (data.vucCertificate) {
+        void verifyFormalVucAndNotify(data.vucCertificate);
+      }
       const sessionSuffix = data.sessionContext?.email
         ? ` · Sessão: ${data.sessionContext.email}`
         : '';

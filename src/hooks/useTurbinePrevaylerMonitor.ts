@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { verifyFormalVucAndNotify } from '../kernel/vucToastNotifier';
 
 export interface TurbineStageMonitorItem {
   stageIndex: number;
@@ -89,6 +90,11 @@ export function useTurbinePrevaylerMonitor(
         throw new Error(
           data?.error || 'FreeCAD não disponível neste host — execute via CLI após apt install freecad.'
         );
+      }
+      if (data?.formalVuc) {
+        void verifyFormalVucAndNotify(data.formalVuc, {
+          domain: 'UGEE1000BR_FREECAD_PREVAYLER',
+        });
       }
       await refresh();
     } catch (err) {

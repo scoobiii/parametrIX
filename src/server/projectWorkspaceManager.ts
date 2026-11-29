@@ -96,13 +96,15 @@ export function writeUserProjectFile(
   userSlug: string,
   filename: string,
   content: string,
-  baseRoot = process.cwd()
+  baseRoot = process.cwd(),
+  encoding: 'utf8' | 'base64' = 'utf8'
 ): LocalProjectFolderFile {
   const { filePath, safeName } = resolveConfinedFilePath(userSlug, filename, baseRoot);
-  const payload = String(content);
-  fs.writeFileSync(filePath, payload, 'utf8');
+  const rawString = String(content);
+  const buffer = encoding === 'base64' ? Buffer.from(rawString, 'base64') : Buffer.from(rawString, 'utf8');
+  fs.writeFileSync(filePath, buffer);
   const stat = fs.statSync(filePath);
-  const sha256 = crypto.createHash('sha256').update(payload, 'utf8').digest('hex');
+  const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
   return {
     name: safeName,
     sizeBytes: stat.size,

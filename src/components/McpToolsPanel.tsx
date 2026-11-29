@@ -18,6 +18,8 @@ import {
   Wrench,
 } from 'lucide-react';
 import { SEGMENT_CATALOG } from '../kernel/componentClassifier';
+import { verifyFormalVucAndNotify } from '../kernel/vucToastNotifier';
+import type { FormalVucCertificate } from '../types/cad';
 import {
   MCP_TOOLS_CATALOG,
   type McpRuntimeContext,
@@ -644,8 +646,11 @@ export const McpToolsPanel: React.FC<McpToolsPanelProps> = ({
         const data = (await resp.json()) as {
           compactSummaryText: string;
           approxTokens: number;
-          vucCertificate?: { vuc_id?: string };
+          vucCertificate?: FormalVucCertificate;
         };
+        if (data.vucCertificate) {
+          void verifyFormalVucAndNotify(data.vucCertificate);
+        }
         setHermesSearchPreview({
           compactSummaryText: data.compactSummaryText,
           approxTokens: data.approxTokens,

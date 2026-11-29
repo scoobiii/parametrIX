@@ -489,11 +489,15 @@ describe('projectWorkspaceManager per-login isolation & path confinement', () =>
 
       const f1 = writeUserProjectFile(slug, 'peca_a.json', '{"v":1}', baseRoot);
       const f2 = writeUserProjectFile(slug, 'peca_b.json', '{"v":2}', baseRoot);
+      const b64Step = Buffer.from('ISO-10303-21;\nEND-ISO-10303-21;\n', 'utf8').toString('base64');
+      const f3 = writeUserProjectFile(slug, 'garfo_real.stp', b64Step, baseRoot, 'base64');
       expect(f1.sha256).toHaveLength(64);
       expect(f2.sizeBytes).toBe(7);
+      expect(f3.name).toBe('garfo_real.stp');
+      expect(fs.readFileSync(path.join(folder.folderPath, 'garfo_real.stp'), 'utf8')).toContain('ISO-10303-21');
 
       const list = listUserProjectFiles(slug, baseRoot);
-      expect(list.map((f) => f.name).sort()).toEqual(['peca_a.json', 'peca_b.json']);
+      expect(list.map((f) => f.name).sort()).toEqual(['garfo_real.stp', 'peca_a.json', 'peca_b.json']);
 
       expect(deleteUserProjectFile(slug, 'peca_a.json', baseRoot)).toBe(true);
       expect(deleteUserProjectFile(slug, 'nao_existe.json', baseRoot)).toBe(false);

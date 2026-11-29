@@ -3617,10 +3617,11 @@ ${ragBlock}`;
       const userSlug = resolveUserSlugForRequest(req);
       const filename = String(req.body?.filename || '').trim();
       const content = String(req.body?.content ?? '');
+      const encoding = req.body?.encoding === 'base64' ? 'base64' : 'utf8';
       if (!filename) {
         return res.status(400).json({ error: 'Campo "filename" é obrigatório.' });
       }
-      const savedFile = writeUserProjectFile(userSlug, filename, content);
+      const savedFile = writeUserProjectFile(userSlug, filename, content, undefined, encoding);
       const cert = createFormalVucCertificate({
         domain: 'PROJECT_FOLDER_WRITE',
         status: 'PASS',
@@ -4690,13 +4691,17 @@ ${ragBlock}`;
   }
 
   if (process.env.NODE_ENV !== 'production') {
+    const enableHmr = process.env.ENABLE_VITE_HMR === 'true' && process.env.DISABLE_HMR !== 'true';
+    if (!enableHmr) {
+      process.env.DISABLE_HMR = 'true';
+    }
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
-        hmr:
-          process.env.DISABLE_HMR === 'true'
-            ? false
-            : { server: httpServer, path: '/vite-hmr' },
+        hmr: enableHmr
+          ? { server: httpServer, path: '/vite-hmr', clientPort: Number(PORT) }
+          : false,
+        watch: enableHmr ? {} : null,
       },
       appType: 'spa',
     });
