@@ -18,6 +18,7 @@ import {
   Pencil,
   PhoneOff,
   Radio,
+  RefreshCw,
   Save,
   Send,
   Server,
@@ -30,6 +31,7 @@ import {
   Wifi,
 } from 'lucide-react';
 import { usePublicChatRtc } from '../hooks/usePublicChatRtc';
+import { useTurbinePrevaylerMonitor } from '../hooks/useTurbinePrevaylerMonitor';
 import { CAM_PRODUCTION_PROGRAMS } from '../kernel/camProcessEngine';
 import {
   ECOSYSTEM_ROLE_DEFINITIONS,
@@ -175,7 +177,7 @@ interface EcosystemHubPanelProps {
   harnessDockProps?: Omit<AgentHarnessDockProps, 'layer' | 'title'>;
 }
 
-type EcosystemSubTab = 'chat' | 'session' | 'logistics' | 'erp' | 'compute' | 'remote';
+type EcosystemSubTab = 'chat' | 'session' | 'logistics' | 'erp' | 'compute' | 'remote' | 'turbine';
 type ErpInternalSection = 'overview' | 'bom' | 'finance' | 'crm' | 'ledger';
 
 export const EcosystemHubPanel: React.FC<EcosystemHubPanelProps> = ({
@@ -231,6 +233,7 @@ export const EcosystemHubPanel: React.FC<EcosystemHubPanelProps> = ({
   harnessDockProps,
 }) => {
   const [subTab, setSubTab] = useState<EcosystemSubTab>(initialSubTab);
+  const turbineMonitor = useTurbinePrevaylerMonitor(3500, true);
   const [erpSection, setErpSection] = useState<ErpInternalSection>('overview');
   const [erpDriveBusy, setErpDriveBusy] = useState(false);
   const [erpActionStatus, setErpActionStatus] = useState<string | null>(null);
@@ -277,6 +280,72 @@ export const EcosystemHubPanel: React.FC<EcosystemHubPanelProps> = ({
   const [rmBusy, setRmBusy] = useState(false);
   const [rmFeedback, setRmFeedback] = useState<string | null>(null);
   const [rmError, setRmError] = useState<string | null>(null);
+
+  const [qwenDiag, setQwenDiag] = useState<{
+    hostPlatform: string;
+    nodeVersion: string;
+    nodeValid: boolean;
+    isTermuxEnv: boolean;
+    isProotDebian: boolean;
+    cpuCores: number;
+    totalRamGb: number;
+    freeRamGb: number;
+    binaries: {
+      llamaCompletion: string | null;
+      llamaCli: string | null;
+      llamaServer: string | null;
+      ollamaPath: string | null;
+    };
+    weights: {
+      coderPath: string | null;
+      coderBytes: number;
+      instructPath: string | null;
+      instructBytes: number;
+    };
+    ragDataset: { path: string; examplesCount: number; sha256: string };
+    optimizationPlaybook: {
+      threads: number;
+      contextWindow: number;
+      kvCacheQuant: string;
+      flashAttn: boolean;
+      mlock: boolean;
+      commandPreview: string;
+    };
+    readiness: string;
+    statusSummary: string;
+    setupInstructions: {
+      termuxProotDebian: string;
+      linuxDocker: string;
+      windowsMacOs: string;
+    };
+    vucCertificate?: { vuc_id: string };
+  } | null>(null);
+  const [qwenDiagBusy, setQwenDiagBusy] = useState(false);
+  const [qwenDiagCopied, setQwenDiagCopied] = useState<string | null>(null);
+  const [browserWebGpuAvailable, setBrowserWebGpuAvailable] = useState<boolean>(false);
+  const [browserWasmSimd, setBrowserWasmSimd] = useState<boolean>(false);
+
+  const runQwenHostDiagnostic = async () => {
+    setQwenDiagBusy(true);
+    try {
+      setBrowserWebGpuAvailable(Boolean((navigator as { gpu?: unknown }).gpu));
+      setBrowserWasmSimd(typeof WebAssembly === 'object');
+      const resp = await fetch('/api/local-llm/diagnostics');
+      if (resp.ok) {
+        setQwenDiag(await resp.json());
+      }
+    } catch {
+      // ignore offline
+    } finally {
+      setQwenDiagBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (subTab === 'compute' && !qwenDiag) {
+      void runQwenHostDiagnostic();
+    }
+  }, [subTab, qwenDiag]);
 
   const rtc = usePublicChatRtc({
     wsRef: effectiveWsRef,
@@ -573,6 +642,11 @@ export const EcosystemHubPanel: React.FC<EcosystemHubPanelProps> = ({
               { id: 'erp', label: 'ERP / CRM Open Free', icon: Briefcase },
               { id: 'compute', label: 'Malha Compute 20%', icon: Cpu },
               { id: 'remote', label: 'Máquinas Remotas Reais', icon: Server },
+              {
+                id: 'turbine',
+                label: `Turbina UGEE1000BR Prevayler (${turbineMonitor.snapshot?.progressPct ?? 0}%)`,
+                icon: ShieldCheck,
+              },
             ] as const
           ).map((t) => {
             const Icon = t.icon;
@@ -1838,6 +1912,174 @@ export const EcosystemHubPanel: React.FC<EcosystemHubPanelProps> = ({
                 </div>
               ))}
             </div>
+
+            {/* Automatic Host Qwen 0.5B Runtime Diagnostic Tool */}
+            <div className="p-4 bg-[#0c1017] border border-sky-400/35 rounded-xl space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+                <div>
+                  <div className="flex items-center gap-2 text-xs font-bold text-slate-100">
+                    <Cpu className="w-4 h-4 text-sky-400" />
+                    Diagnóstico Automático Runtime Local Qwen 0.5B + Playbook GPU/WASM
+                  </div>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    Detecta automaticamente SO/arquitetura, Node &gt;=22 vs Termux/proot-Debian, binários llama.cpp/Ollama, pesos GGUF e aceleração WebGPU/WASM no navegador.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={qwenDiagBusy}
+                  onClick={() => void runQwenHostDiagnostic()}
+                  className="px-3 py-1.5 text-xs font-semibold bg-sky-500 text-slate-950 rounded-lg hover:bg-sky-400 cursor-pointer disabled:opacity-50"
+                >
+                  {qwenDiagBusy ? 'Detectando...' : 'Re-diagnosticar Host'}
+                </button>
+              </div>
+
+              {qwenDiag ? (
+                <div className="space-y-3 text-xs">
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    <div className="p-2.5 bg-[#111620] border border-white/10 rounded-lg">
+                      <div className="text-[10px] text-slate-400">Host &amp; Runtime</div>
+                      <div className="font-mono-tabular font-semibold text-slate-100 mt-0.5">
+                        {qwenDiag.hostPlatform}
+                      </div>
+                      <div className="text-[10px] font-mono-tabular text-slate-400">
+                        {qwenDiag.isProotDebian
+                          ? 'Proot Debian (Android)'
+                          : qwenDiag.isTermuxEnv
+                            ? 'Termux Nativo'
+                            : 'Linux/Desktop Host'}
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 bg-[#111620] border border-white/10 rounded-lg">
+                      <div className="text-[10px] text-slate-400">Node Engine</div>
+                      <div
+                        className={`font-mono-tabular font-semibold mt-0.5 ${
+                          qwenDiag.nodeValid ? 'text-emerald-300' : 'text-rose-400'
+                        }`}
+                      >
+                        {qwenDiag.nodeVersion} ({qwenDiag.nodeValid ? 'OK >=22' : 'UPDATE'})
+                      </div>
+                      <div className="text-[10px] font-mono-tabular text-slate-400">
+                        {qwenDiag.cpuCores} cores · {qwenDiag.freeRamGb}/{qwenDiag.totalRamGb} GB RAM
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 bg-[#111620] border border-white/10 rounded-lg">
+                      <div className="text-[10px] text-slate-400">Binário &amp; Pesos GGUF</div>
+                      <div
+                        className={`font-mono-tabular font-semibold mt-0.5 ${
+                          qwenDiag.readiness === 'ready' ? 'text-emerald-300' : 'text-amber-300'
+                        }`}
+                      >
+                        {qwenDiag.binaries.llamaCompletion || qwenDiag.binaries.llamaCli
+                          ? 'llama.cpp OK'
+                          : qwenDiag.binaries.ollamaPath
+                            ? 'Ollama OK'
+                            : 'Não instalado'}
+                      </div>
+                      <div className="text-[10px] font-mono-tabular text-slate-400 truncate">
+                        {qwenDiag.weights.coderPath || qwenDiag.weights.instructPath
+                          ? `${((qwenDiag.weights.coderBytes || qwenDiag.weights.instructBytes) / (1024 * 1024)).toFixed(0)} MB GGUF`
+                          : 'Pesos GGUF pendentes'}
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 bg-[#111620] border border-white/10 rounded-lg">
+                      <div className="text-[10px] text-slate-400">Navegador &amp; RAG SFT</div>
+                      <div className="font-mono-tabular font-semibold text-cyan-300 mt-0.5">
+                        {browserWebGpuAvailable ? 'WebGPU Ativo' : browserWasmSimd ? 'WASM SIMD' : 'CPU JS'}
+                      </div>
+                      <div className="text-[10px] font-mono-tabular text-slate-400">
+                        {qwenDiag.ragDataset.examplesCount} exemplos ChatML
+                      </div>
+                    </div>
+                  </div>
+
+                  <div
+                    className={`p-2.5 rounded-lg border text-[11px] font-mono-tabular flex flex-wrap items-center justify-between gap-2 ${
+                      qwenDiag.readiness === 'ready'
+                        ? 'bg-emerald-500/10 border-emerald-400/35 text-emerald-200'
+                        : 'bg-amber-500/10 border-amber-400/35 text-amber-200'
+                    }`}
+                  >
+                    <span>{qwenDiag.statusSummary}</span>
+                    {qwenDiag.vucCertificate?.vuc_id && (
+                      <span className="text-[10px] text-slate-300">
+                        VUC {qwenDiag.vucCertificate.vuc_id}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="p-2.5 bg-[#090d14] border border-white/10 rounded-lg space-y-1.5">
+                    <div className="text-[11px] font-semibold text-sky-300">
+                      Inference Playbook Otimizado (KV Cache {qwenDiag.optimizationPlaybook.kvCacheQuant.toUpperCase()} · FlashAttn · {qwenDiag.optimizationPlaybook.threads} threads)
+                    </div>
+                    <div className="text-[11px] font-mono-tabular text-slate-300 break-all">
+                      {qwenDiag.optimizationPlaybook.commandPreview}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                    {(
+                      [
+                        {
+                          key: 'termux',
+                          label: 'Termux + Proot Debian (Android)',
+                          cmd: qwenDiag.setupInstructions.termuxProotDebian,
+                        },
+                        {
+                          key: 'linux',
+                          label: 'Linux x64 / Docker',
+                          cmd: qwenDiag.setupInstructions.linuxDocker,
+                        },
+                        {
+                          key: 'desktop',
+                          label: 'macOS / Windows (Ollama)',
+                          cmd: qwenDiag.setupInstructions.windowsMacOs,
+                        },
+                      ] as const
+                    ).map((item) => (
+                      <div
+                        key={item.key}
+                        className="p-2.5 bg-[#111620] border border-white/10 rounded-lg flex flex-col justify-between gap-2"
+                      >
+                        <div className="space-y-1">
+                          <div className="text-[11px] font-semibold text-slate-200">{item.label}</div>
+                          <pre className="text-[10px] font-mono-tabular text-slate-400 whitespace-pre-wrap break-all">
+                            {item.cmd}
+                          </pre>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await navigator.clipboard?.writeText(item.cmd);
+                            setQwenDiagCopied(item.key);
+                            setTimeout(() => setQwenDiagCopied(null), 1800);
+                          }}
+                          className="self-start px-2.5 py-1 text-[10px] font-semibold bg-[#18202f] border border-white/15 hover:border-sky-400 text-sky-200 rounded flex items-center gap-1 cursor-pointer"
+                        >
+                          {qwenDiagCopied === item.key ? (
+                            <>
+                              <Check className="w-3 h-3 text-emerald-400" /> Copiado
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3 h-3" /> Copiar Setup
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="text-xs text-slate-400">
+                  Carregando diagnóstico automático do runtime Qwen 0.5B...
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -2179,6 +2421,146 @@ export const EcosystemHubPanel: React.FC<EcosystemHubPanelProps> = ({
                   ))}
                 </div>
               )}
+            </div>
+          </div>
+        )}
+
+        {/* 7. UGEE1000BR Prevayler (.parametrix_turbine.jsonl) + VUC Health Monitor */}
+        {subTab === 'turbine' && (
+          <div className="bg-[#111620] border border-white/10 rounded-xl p-4 space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-white/10 pb-3">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                  Orquestrador Prevayler — Turbina Nacional IAE UGEE1000BR (7 Estágios)
+                </h3>
+                <p className="text-[11px] font-mono-tabular text-slate-400 mt-1 break-all">
+                  Journal: {turbineMonitor.snapshot?.journalPath ?? '~/.parametrix_turbine.jsonl'} ·{' '}
+                  {turbineMonitor.snapshot?.journalExists ? 'Arquivo ativo' : 'Aguardando 1º commit'}
+                  {turbineMonitor.lastUpdatedAt ? ` · Atualizado ${turbineMonitor.lastUpdatedAt}` : ''}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={turbineMonitor.loading}
+                  onClick={() => void turbineMonitor.refresh()}
+                  className="px-3 py-1.5 text-xs font-medium bg-[#0c1017] border border-white/15 text-slate-200 hover:border-sky-400 rounded-lg flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 text-sky-400 ${turbineMonitor.loading ? 'animate-spin' : ''}`} />
+                  Atualizar .jsonl
+                </button>
+                <button
+                  type="button"
+                  disabled={turbineMonitor.triggering}
+                  onClick={() => void turbineMonitor.runFreeCadBatch()}
+                  className="px-3 py-1.5 text-xs font-semibold bg-emerald-500 text-slate-950 hover:bg-emerald-400 disabled:opacity-60 rounded-lg cursor-pointer"
+                >
+                  {turbineMonitor.triggering ? 'Executando FreeCAD...' : 'Executar Lote FreeCAD'}
+                </button>
+                {onNavigateTab && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('viewport')}
+                    className="px-3 py-1.5 text-xs font-medium bg-sky-500/15 border border-sky-400/40 text-sky-200 hover:bg-sky-500/25 rounded-lg cursor-pointer"
+                  >
+                    Abrir Viewport CAD 3D
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {turbineMonitor.error && (
+              <div className="p-3 bg-rose-500/10 border border-rose-400/35 rounded-lg text-xs text-rose-200">
+                {turbineMonitor.error}
+              </div>
+            )}
+
+            {/* Progress + Overall VUC Health */}
+            <div className="p-3.5 bg-[#0c1017] border border-white/10 rounded-lg space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="text-slate-300 font-medium">
+                    Progresso do Ring Buffer Prevayler:
+                  </span>
+                  <strong className="font-mono-tabular text-sky-300">
+                    {turbineMonitor.snapshot?.completedStages ?? 0} / {turbineMonitor.snapshot?.totalStages ?? 7} estágios ({turbineMonitor.snapshot?.progressPct ?? 0}%)
+                  </strong>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded font-mono-tabular text-[11px] font-semibold border ${
+                    turbineMonitor.snapshot?.overallVucHealth === 'PASS'
+                      ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                      : turbineMonitor.snapshot?.overallVucHealth === 'IN_PROGRESS'
+                        ? 'bg-amber-500/15 border-amber-400/40 text-amber-200'
+                        : 'bg-slate-800 border-white/15 text-slate-300'
+                  }`}
+                >
+                  VUC: {turbineMonitor.snapshot?.overallVucHealth ?? 'PENDING'}
+                </span>
+              </div>
+              <div className="w-full h-2.5 bg-[#111620] rounded-full overflow-hidden border border-white/10">
+                <div
+                  className="h-full bg-gradient-to-r from-sky-500 to-emerald-400 transition-all duration-300"
+                  style={{ width: `${turbineMonitor.snapshot?.progressPct ?? 0}%` }}
+                />
+              </div>
+              {turbineMonitor.snapshot?.formalVuc && (
+                <div className="text-[11px] font-mono-tabular text-slate-400 flex flex-wrap items-center justify-between gap-2">
+                  <span>Certificado VUC: {turbineMonitor.snapshot.formalVuc.vuc_id}</span>
+                  <span>Processo SHA-256: {turbineMonitor.snapshot.formalVuc.hash_processo.slice(0, 18)}...</span>
+                </div>
+              )}
+            </div>
+
+            {/* 7 Stages Grid */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {(turbineMonitor.snapshot?.stages ?? []).map((st) => {
+                const isPass = st.vucHealth === 'PASS';
+                return (
+                  <div
+                    key={st.id}
+                    className={`p-3 bg-[#0c1017] rounded-lg border space-y-1.5 ${
+                      isPass ? 'border-emerald-400/35' : 'border-white/10'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-slate-100 truncate">
+                        {st.label}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded font-mono-tabular text-[10px] font-semibold border shrink-0 ${
+                          isPass
+                            ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                            : 'bg-slate-800 border-white/15 text-slate-400'
+                        }`}
+                      >
+                        {st.vucHealth} · {st.source}
+                      </span>
+                    </div>
+                    <div className="text-[11px] font-mono-tabular text-slate-400 flex flex-wrap gap-x-3 gap-y-1">
+                      <span>Tipo: {st.type}</span>
+                      <span>Espessura alvo: {st.expectedThicknessMm} mm</span>
+                    </div>
+                    {st.volumeMm3 !== null && st.bbox ? (
+                      <div className="text-[11px] font-mono-tabular text-emerald-300 space-y-0.5">
+                        <div>
+                          Volume medido: {st.volumeMm3.toFixed(2)} mm³ · BBox: {st.bbox.x.toFixed(1)}×{st.bbox.y.toFixed(1)}×{st.bbox.z.toFixed(1)} mm
+                        </div>
+                        {st.sha256 && (
+                          <div className="text-slate-400 truncate">STEP SHA-256: {st.sha256}</div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="text-[11px] text-slate-500">
+                        {isPass
+                          ? `Validado no lote SQLite Prevayler (${st.sha256?.slice(0, 16) ?? 'VUC'})`
+                          : 'Pendente de geração e validação B-Rep no FreeCAD (.step)'}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}

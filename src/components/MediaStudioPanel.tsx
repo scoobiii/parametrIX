@@ -48,6 +48,7 @@ import {
 } from '../kernel/mediaStudioEngine';
 import type { OpenErpWorkspaceSnapshot } from '../kernel/openErpEngine';
 import type { ErpCrmRecord, SessionDeliverable, WorkspaceTab } from '../types/cad';
+import { AgentHarnessDock, type AgentHarnessDockProps } from './AgentHarnessDock';
 
 export type MediaStudioSubTab = 'studio' | 'manual' | 'foundation' | 'business-plan';
 
@@ -58,6 +59,7 @@ interface MediaStudioPanelProps {
   onRecordDeliverable: (d: Omit<SessionDeliverable, 'id' | 'timestamp'>) => void;
   onAddErpRecord?: (rec: Omit<ErpCrmRecord, 'id' | 'vucHash' | 'updatedAt'>) => Promise<void>;
   initialSubTab?: MediaStudioSubTab;
+  harnessDockProps?: Omit<AgentHarnessDockProps, 'layer' | 'title'>;
 }
 
 const SEVEN_PIPELINE_STEPS = [
@@ -112,6 +114,7 @@ export const MediaStudioPanel: React.FC<MediaStudioPanelProps> = ({
   onRecordDeliverable,
   onAddErpRecord,
   initialSubTab = 'studio',
+  harnessDockProps,
 }) => {
   const [subTab, setSubTab] = useState<MediaStudioSubTab>(initialSubTab);
   const [activeStep, setActiveStep] = useState<number>(0);
@@ -375,6 +378,14 @@ export const MediaStudioPanel: React.FC<MediaStudioPanelProps> = ({
             })}
           </div>
         </header>
+
+        {harnessDockProps && (
+          <AgentHarnessDock
+            layer="studio"
+            title="Studio 1.0 · Chat Produção & GAN"
+            {...harnessDockProps}
+          />
+        )}
 
         {/* SUBTAB 1: 7-STEP MEDIA STUDIO (GAN CREATIVE + CONSTRUCTIVE ENGINEERING) */}
         {subTab === 'studio' && (

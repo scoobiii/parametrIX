@@ -17,6 +17,7 @@ import {
   Eye,
   EyeOff,
   FileUp,
+  Gem,
   HelpCircle,
   List,
   Loader2,
@@ -418,6 +419,7 @@ function applyPbrFinishToMaterial(
   mat.sheenRoughness = 1.0;
   mat.sheenColor.setHex(0x000000);
   mat.anisotropy = 0;
+  mat.envMapIntensity = 1.4;
   mat.emissive.setHex(0x000000);
   mat.emissiveIntensity = 0;
 
@@ -482,6 +484,50 @@ function applyPbrFinishToMaterial(
       mat.sheenRoughness = 0.78;
       mat.sheenColor.setHex(0x94a3b8);
       break;
+  }
+}
+
+function applyCadSolidShaderToMaterial(
+  mat: THREE.MeshPhysicalMaterial,
+  baseFinish: MaterialFinish,
+  xrayOrGhosted: boolean
+) {
+  mat.wireframe = false;
+  mat.vertexColors = false;
+  mat.map = null;
+  mat.roughnessMap = null;
+  mat.bumpMap = null;
+  mat.bumpScale = 0;
+  mat.transmission = 0;
+  mat.ior = 1.45;
+  mat.thickness = 0;
+  mat.attenuationDistance = Infinity;
+  mat.attenuationColor.setHex(0xffffff);
+  mat.clearcoat = 0;
+  mat.clearcoatRoughness = 0.4;
+  mat.sheen = 0;
+  mat.sheenRoughness = 1.0;
+  mat.sheenColor.setHex(0x000000);
+  mat.anisotropy = 0;
+  mat.envMapIntensity = 0.28;
+  mat.emissive.setHex(0x000000);
+  mat.emissiveIntensity = 0;
+
+  const solidPalette: Record<MaterialFinish, number> = {
+    aluminum: 0x94a3b8,
+    titanium: 0x6b7c93,
+    'carbon-fiber': 0x334155,
+    'matte-plastic': 0x64748b,
+    glass: 0xbae6fd,
+    clay: 0xd6cfc7,
+    oak: 0xb68a5a,
+  };
+
+  mat.color.setHex(solidPalette[baseFinish] ?? 0x94a3b8);
+  mat.metalness = 0.08;
+  mat.roughness = 0.72;
+  if (xrayOrGhosted) {
+    mat.depthWrite = false;
   }
 }
 
@@ -1272,7 +1318,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     transformHelper.visible = false;
     scene.add(transformHelper);
 
-    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.78);
+    const hemi = new THREE.HemisphereLight(0xe2e8f0, 0x475569, 0.95);
     scene.add(hemi);
 
     const keyLight = new THREE.DirectionalLight(0xfff4e6, 2.2);
@@ -1294,6 +1340,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     const rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.95);
     rimLight.position.set(-280, 240, -240);
     scene.add(rimLight);
+
+    const fillLight = new THREE.DirectionalLight(0xcbd5e1, 0.95);
+    fillLight.position.set(-160, -260, 200);
+    scene.add(fillLight);
 
     const gridTex = createCadGridTexture();
     gridTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
@@ -2397,10 +2447,13 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       mat.roughness = 0.58;
       mat.clearcoat = 0;
       refs.scene.environment = refs.defaultEnv;
+    } else if (display.mode === 'solid') {
+      refs.scene.environment = refs.defaultEnv;
+      applyCadSolidShaderToMaterial(mat, display.materialFinish, xrayOrGhost);
     } else {
       refs.scene.environment = refs.defaultEnv;
       const shellFinish = isComponentPbrMode
-        ? display.componentMaterials['shell'] ?? partProfile?.primaryMaterial ?? display.materialFinish
+        ? display.componentMaterials['shell'] ?? display.materialFinish ?? partProfile?.primaryMaterial
         : display.materialFinish;
       applyPbrFinishToMaterial(
         mat,
@@ -2503,6 +2556,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         boxMat.metalness = 0.1;
         boxMat.roughness = 0.6;
         boxMat.map = null;
+      } else if (display.mode === 'solid') {
+        applyCadSolidShaderToMaterial(boxMat, display.materialFinish, false);
       } else if (isComponentPbrMode || display.componentMaterials[componentId]) {
         const compMat = display.componentMaterials[componentId] ?? inferredMaterial;
         applyPbrFinishToMaterial(
@@ -2589,6 +2644,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         mMat.color.setHex(0xffffff);
         mMat.metalness = 1.0;
         mMat.roughness = 0.04;
+      } else if (display.mode === 'solid') {
+        applyCadSolidShaderToMaterial(mMat, display.materialFinish, false);
       } else {
         const compFinish =
           display.componentMaterials[componentId] ??
@@ -3448,7 +3505,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   };
 
   const modes: { id: DisplayMode; label: string }[] = [
-    { id: 'component-pbr', label: 'PBR p/ Peça' },
+    { id: 'component-pbr', label: 'Material PBR' },
     { id: 'object-mask', label: 'Máscara Obj' },
     { id: 'solid', label: 'Sólido' },
     { id: 'stress-heatmap', label: 'Estresse FEA' },
@@ -4527,7 +4584,107 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </span>
         </div>
 
-        {/* Quick Structural FEA Simulation Shortcut & Floating Safety Factor Badge */}
+        {/* Quick Render Mode Toggle (Solid vs PBR Material) + Structural FEA, Curvature & GAN Bar */}
+        <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 w-fit">
+          <div
+            role="group"
+            aria-label="Alternar renderização Sólido e Material PBR"
+            className="inline-flex items-center p-0.5 rounded-lg bg-[#0e131c]/95 border border-white/15 shadow-lg"
+          >
+            <button
+              type="button"
+              aria-pressed={display.mode === 'solid'}
+              title="Visualização Sólido CAD (sombreamento uniforme sem reflexo metálico)"
+              onClick={() =>
+                onUpdateDisplay({
+                  mode: 'solid',
+                  perComponentPbr: false,
+                })
+              }
+              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
+                display.mode === 'solid'
+                  ? 'bg-slate-100 text-slate-950 shadow-sm'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Box className="w-3.5 h-3.5 shrink-0" />
+              <span>Sólido</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={display.mode === 'component-pbr'}
+              title="Visualização Material PBR realista por peça (metais, carbono, vidro, textura)"
+              onClick={() =>
+                onUpdateDisplay({
+                  mode: 'component-pbr',
+                  perComponentPbr: true,
+                })
+              }
+              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
+                display.mode === 'component-pbr'
+                  ? 'bg-sky-500 text-slate-950 shadow-sm'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Gem className="w-3.5 h-3.5 shrink-0" />
+              <span>Material PBR</span>
+            </button>
+          </div>
+
+          {display.mode === 'component-pbr' && (
+            <select
+              aria-label="Acabamento Material PBR ativo"
+              title="Trocar material PBR ativo"
+              value={
+                display.selectedComponentId
+                  ? display.componentMaterials[display.selectedComponentId] ?? 'auto'
+                  : Object.keys(display.componentMaterials).length === 0
+                    ? 'auto'
+                    : display.materialFinish
+              }
+              onChange={(e) => {
+                const rawVal = e.target.value;
+                if (rawVal === 'auto') {
+                  onUpdateDisplay({
+                    mode: 'component-pbr',
+                    perComponentPbr: true,
+                    componentMaterials: {},
+                  });
+                  return;
+                }
+                const nextFinish = rawVal as MaterialFinish;
+                if (display.selectedComponentId) {
+                  onUpdateDisplay({
+                    mode: 'component-pbr',
+                    perComponentPbr: true,
+                    materialFinish: nextFinish,
+                    componentMaterials: {
+                      ...display.componentMaterials,
+                      [display.selectedComponentId]: nextFinish,
+                    },
+                  });
+                } else {
+                  const allMap = Object.fromEntries(components.map((c) => [c.id, nextFinish]));
+                  onUpdateDisplay({
+                    mode: 'component-pbr',
+                    perComponentPbr: true,
+                    materialFinish: nextFinish,
+                    componentMaterials: { ...allMap, shell: nextFinish },
+                  });
+                }
+              }}
+              className="h-7 px-2 rounded-lg bg-[#0e131c]/95 border border-sky-400/40 text-[11px] font-medium text-sky-200 shadow-lg cursor-pointer focus:outline-none focus:border-sky-300"
+            >
+              <option value="auto">Auto p/ Peça (PBR)</option>
+              {FINISH_OPTIONS.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.label}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
         {(activeFea || onRunQuickFea) && (
           <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 w-fit">
             <button
@@ -5128,12 +5285,16 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                                 [display.selectedComponentId]: f.id,
                               },
                             })
-                          : onUpdateDisplay({ materialFinish: f.id, mode: 'solid' })
+                          : onUpdateDisplay({
+                              materialFinish: f.id,
+                              mode: 'component-pbr',
+                              perComponentPbr: true,
+                            })
                       }
                       className={`flex items-center gap-1 px-2 py-1 text-[11px] rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         (display.selectedComponentId
                           ? display.componentMaterials[display.selectedComponentId] === f.id
-                          : display.materialFinish === f.id && display.mode === 'solid')
+                          : display.materialFinish === f.id && display.mode === 'component-pbr')
                           ? 'border-sky-400 bg-sky-500/15 text-slate-100'
                           : 'border-white/10 text-slate-400 hover:text-slate-200'
                       }`}

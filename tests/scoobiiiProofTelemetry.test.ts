@@ -388,8 +388,8 @@ describe('SCOOBIII/VUC Multi-Domain Proof Telemetry & D3 Correlation Kernel', ()
       lastServerVucHex: 'VUC-ED25519-TEST',
     });
 
-    // 12 sweep points + 1 distinct 34x34 active point + 10 presets + 2 ERP points = 25
-    expect(customTelemetry.scatterPoints.length).toBe(25);
+    // 12 sweep points + 1 distinct 34x34 active point + 11 presets + 2 ERP points = 26
+    expect(customTelemetry.scatterPoints.length).toBe(26);
     expect(customTelemetry.domainOverviews.length).toBe(5);
     expect(customTelemetry.cadSummary.subdivisionsLabel).toBe('34×34');
     expect(customTelemetry.financialSummary.totalPipelineBrl).toBe(24000);
@@ -420,7 +420,7 @@ describe('SCOOBIII/VUC Multi-Domain Proof Telemetry & D3 Correlation Kernel', ()
         },
       },
     });
-    expect(sweepTelemetry.scatterPoints.length).toBe(22);
+    expect(sweepTelemetry.scatterPoints.length).toBe(23);
     expect(sweepTelemetry.domainOverviews.some((d) => d.status === 'ALERTA')).toBe(true);
     expect(sweepTelemetry.cadSummary.importedFormat).toBe('OBJ');
 

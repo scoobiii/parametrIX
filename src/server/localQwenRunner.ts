@@ -183,6 +183,238 @@ export function getLocalQwenStatus(rootDir = process.cwd()): LocalQwenRuntimeSta
   };
 }
 
+export interface LocalQwenDiagnosticsReport {
+  hostPlatform: string;
+  arch: string;
+  nodeVersion: string;
+  nodeMajor: number;
+  nodeValid: boolean;
+  isTermuxEnv: boolean;
+  isProotDebian: boolean;
+  cpuCores: number;
+  totalRamGb: number;
+  freeRamGb: number;
+  binaries: {
+    llamaCompletion: string | null;
+    llamaCli: string | null;
+    llamaServer: string | null;
+    ollamaPath: string | null;
+  };
+  weights: {
+    coderPath: string | null;
+    coderBytes: number;
+    instructPath: string | null;
+    instructBytes: number;
+  };
+  ragDataset: {
+    path: string;
+    examplesCount: number;
+    sha256: string;
+  };
+  optimizationPlaybook: {
+    threads: number;
+    contextWindow: number;
+    kvCacheQuant: 'q8_0';
+    flashAttn: boolean;
+    mlock: boolean;
+    recommendedFlags: string[];
+    commandPreview: string;
+  };
+  readiness: 'ready' | 'missing-binary' | 'missing-weights' | 'unsupported-node';
+  statusSummary: string;
+  setupInstructions: {
+    termuxProotDebian: string;
+    linuxDocker: string;
+    windowsMacOs: string;
+  };
+  vucCertificate: FormalVucCertificate;
+}
+
+export interface LocalQwenDiagnosticsProbes {
+  platform?: NodeJS.Platform;
+  arch?: string;
+  nodeVersion?: string;
+  env?: NodeJS.ProcessEnv;
+  cpuCount?: number;
+  totalMemBytes?: number;
+  freeMemBytes?: number;
+  existsSync?: (target: string) => boolean;
+  statSizeSync?: (target: string) => number;
+  readTextSync?: (target: string) => string;
+  isProotDebian?: boolean;
+  ollamaPath?: string | null;
+}
+
+export function inspectLocalQwenDiagnostics(
+  rootDir = process.cwd(),
+  probes: LocalQwenDiagnosticsProbes = {}
+): LocalQwenDiagnosticsReport {
+  const startedAt = Date.now();
+  const platform = probes.platform ?? os.platform();
+  const arch = probes.arch ?? os.arch();
+  const nodeVersion = probes.nodeVersion ?? process.version;
+  const nodeMajor = Number.parseInt(nodeVersion.replace(/^v/i, '').split('.')[0] || '0', 10);
+  const nodeValid = nodeMajor >= 22;
+  const env = probes.env ?? process.env;
+  const exists = probes.existsSync ?? fs.existsSync;
+  const statSize =
+    probes.statSizeSync ??
+    ((target: string) => {
+      try {
+        return fs.statSync(target).size;
+      } catch {
+        return 0;
+      }
+    });
+  const readText =
+    probes.readTextSync ??
+    ((target: string) => (exists(target) ? fs.readFileSync(target, 'utf8') : ''));
+
+  const isTermuxEnv = Boolean(
+    env.ANDROID_ROOT ||
+      (env.PREFIX && env.PREFIX.includes('com.termux')) ||
+      nodeVersion.includes('termux')
+  );
+  const isProotDebian =
+    probes.isProotDebian ??
+    (platform === 'linux' && exists('/etc/debian_version') && exists('/data/data/com.termux'));
+
+  const cpuCores = Math.max(1, probes.cpuCount ?? os.cpus().length);
+  const totalRamGb = Number(((probes.totalMemBytes ?? os.totalmem()) / 1024 ** 3).toFixed(2));
+  const freeRamGb = Number(((probes.freeMemBytes ?? os.freemem()) / 1024 ** 3).toFixed(2));
+
+  const binDir = path.resolve(rootDir, 'models', 'llama-bin');
+  const completionCandidate = path.join(binDir, 'llama-completion');
+  const cliCandidate = path.join(binDir, 'llama-cli');
+  const serverCandidate = path.join(binDir, 'llama-server');
+
+  const llamaCompletion = exists(completionCandidate)
+    ? path.relative(rootDir, completionCandidate)
+    : null;
+  const llamaCli = exists(cliCandidate) ? path.relative(rootDir, cliCandidate) : null;
+  const llamaServer = exists(serverCandidate) ? path.relative(rootDir, serverCandidate) : null;
+
+  let ollamaPath: string | null = null;
+  if (probes.ollamaPath !== undefined) {
+    ollamaPath = probes.ollamaPath;
+  } else {
+    const pathCandidates = ['/usr/local/bin/ollama', '/usr/bin/ollama'];
+    ollamaPath = pathCandidates.find((p) => exists(p)) ?? null;
+  }
+
+  const coderFull = path.resolve(rootDir, QWEN_CODER_GGUF_REL_PATH);
+  const instructFull = path.resolve(rootDir, QWEN_CORE_GGUF_REL_PATH);
+  const coderBytes = exists(coderFull) ? statSize(coderFull) : 0;
+  const instructBytes = exists(instructFull) ? statSize(instructFull) : 0;
+  const coderPath = coderBytes > 100_000_000 ? QWEN_CODER_GGUF_REL_PATH : null;
+  const instructPath = instructBytes > 100_000_000 ? QWEN_CORE_GGUF_REL_PATH : null;
+
+  const ragDatasetPath = path.resolve(rootDir, 'models', 'qwen', 'parametrix-finetune-rag.jsonl');
+  const datasetRaw = exists(ragDatasetPath) ? readText(ragDatasetPath) : '';
+  const examplesCount = datasetRaw ? datasetRaw.trim().split('\n').filter(Boolean).length : 0;
+  const datasetSha256 = crypto
+    .createHash('sha256')
+    .update(datasetRaw)
+    .digest('hex')
+    .toUpperCase();
+
+  const threads = Math.max(1, Math.min(4, cpuCores));
+  const mlock = freeRamGb > 1.8;
+  const recommendedFlags = [
+    '-c',
+    '2048',
+    '-t',
+    String(threads),
+    '-ctk',
+    'q8_0',
+    '-ctv',
+    'q8_0',
+    '--flash-attn',
+    ...(mlock ? ['--mlock'] : []),
+  ];
+  const activeBin = llamaCompletion || llamaCli || 'models/llama-bin/llama-cli';
+  const activeModel = coderPath || instructPath || QWEN_CORE_GGUF_REL_PATH;
+  const commandPreview = `${activeBin} -m ${activeModel} ${recommendedFlags.join(' ')}`;
+
+  const hasBin = Boolean(llamaCompletion || llamaCli || ollamaPath);
+  const hasWeights = Boolean(coderPath || instructPath);
+  const readiness: LocalQwenDiagnosticsReport['readiness'] = !nodeValid
+    ? 'unsupported-node'
+    : !hasBin
+      ? 'missing-binary'
+      : !hasWeights
+        ? 'missing-weights'
+        : 'ready';
+
+  const statusSummary =
+    readiness === 'ready'
+      ? `Runtime Qwen 0.5B operacional (${activeBin}) com KV cache Q8_0 e ${threads} threads.`
+      : readiness === 'unsupported-node'
+        ? `Node ${nodeVersion} abaixo de v22. Exporte /usr/local/node22/bin no proot Debian antes de rodar.`
+        : readiness === 'missing-binary'
+          ? 'Binário llama.cpp/Ollama não encontrado no host; use o script de instalação abaixo ou fallback WASM/SimpleTool.'
+          : 'Binário detectado, porém pesos .gguf (>=100 MB) ainda não baixados no diretório models/qwen.';
+
+  const setupInstructions = {
+    termuxProotDebian:
+      'export PATH=/usr/local/node22/bin:/usr/bin:/usr/local/bin:$PATH && bash scripts/onboard_anticagada.sh && bash scripts/install_qwen_local.sh',
+    linuxDocker: 'npm run llm:install-qwen && npm run dev',
+    windowsMacOs:
+      'ollama pull qwen2.5-coder:0.5b && OLLAMA_HOST=127.0.0.1:11434 ollama serve',
+  };
+
+  const vucCertificate = createFormalVucCertificate({
+    domain: 'QWEN_HOST_DIAGNOSTICS',
+    status: readiness === 'ready' ? 'PASS' : 'FAIL',
+    inputPayload: { platform, arch, nodeVersion, cpuCores, freeRamGb, isTermuxEnv, isProotDebian },
+    outputPayload: { readiness, activeBin, activeModel, examplesCount },
+    durationMs: Math.max(1, Date.now() - startedAt),
+  });
+
+  return {
+    hostPlatform: `${platform} (${arch})`,
+    arch,
+    nodeVersion,
+    nodeMajor,
+    nodeValid,
+    isTermuxEnv,
+    isProotDebian,
+    cpuCores,
+    totalRamGb,
+    freeRamGb,
+    binaries: {
+      llamaCompletion,
+      llamaCli,
+      llamaServer,
+      ollamaPath,
+    },
+    weights: {
+      coderPath,
+      coderBytes,
+      instructPath,
+      instructBytes,
+    },
+    ragDataset: {
+      path: path.relative(rootDir, ragDatasetPath),
+      examplesCount,
+      sha256: datasetSha256,
+    },
+    optimizationPlaybook: {
+      threads,
+      contextWindow: 2048,
+      kvCacheQuant: 'q8_0',
+      flashAttn: true,
+      mlock,
+      recommendedFlags,
+      commandPreview,
+    },
+    readiness,
+    statusSummary,
+    setupInstructions,
+    vucCertificate,
+  };
+}
+
 export async function runLocalQwenInference(params: {
   query: string;
   cadSummary?: CamAgentContextSummary;
@@ -214,6 +446,7 @@ export async function runLocalQwenInference(params: {
   const syncInfo = syncQwenProjectRagDataset(docs, params.cadSummary, rootDir);
   const threads = String(Math.max(1, Math.min(4, os.cpus().length)));
   const maxTokens = String(Math.max(48, Math.min(320, params.maxTokens ?? 180)));
+  const freeRamGb = os.freemem() / 1024 ** 3;
 
   const args = [
     '-m',
@@ -226,6 +459,12 @@ export async function runLocalQwenInference(params: {
     '2048',
     '-t',
     threads,
+    '-ctk',
+    'q8_0',
+    '-ctv',
+    'q8_0',
+    '--flash-attn',
+    ...(freeRamGb > 1.8 ? ['--mlock'] : []),
     '--temp',
     '0.2',
     '--top-p',
@@ -278,7 +517,7 @@ export async function runLocalQwenInference(params: {
 
   return {
     reply,
-    modelUsed: `${specialistProfile.modelVariant} (${specialistProfile.id} · llama.cpp)`,
+    modelUsed: `${specialistProfile.modelVariant} (${specialistProfile.id} · llama.cpp Q8_0)`,
     specialistId: specialistProfile.id,
     specialistTitle: specialistProfile.title,
     modelVariant: specialistProfile.modelVariant,

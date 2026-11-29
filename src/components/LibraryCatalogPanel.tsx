@@ -1,24 +1,28 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
-  Award,
-  BookOpen,
+  ArrowLeft,
+  ArrowUpRight,
   Box,
   Briefcase,
+  Check,
+  ChevronDown,
   Cloud,
   Cpu,
   FolderOpen,
   Globe,
+  Link2,
   Loader2,
   RefreshCw,
+  RotateCcw,
   Save,
   Search,
   Sparkles,
+  Wrench,
 } from 'lucide-react';
 import {
   LIBRARY_CATEGORIES,
   filterLibraryItems,
-  listLibraryCategoriesWithBest,
   resolveLibraryPreset,
   type LibraryCatalogItem,
   type LibraryCategoryId,
@@ -56,6 +60,359 @@ interface LibraryCatalogPanelProps {
   onSimulateGanPreset?: (preset: FullWorkspacePreset) => void;
 }
 
+type SortMode = 'curated' | 'all' | 'gan';
+type SoftwareFilterId =
+  | 'all'
+  | 'nurbs'
+  | 'step'
+  | 'inventor'
+  | 'rhino'
+  | 'ifc'
+  | 'dxf'
+  | 'stl';
+
+const SOFTWARE_FILTER_OPTIONS: {
+  id: SoftwareFilterId;
+  label: string;
+  tokens: string[];
+}[] = [
+  { id: 'all', label: 'Todos os formatos', tokens: [] },
+  { id: 'nurbs', label: 'ParametrIX NURBS', tokens: ['nurbs', 'parametric', 'paramétrico'] },
+  { id: 'step', label: 'STEP AP214 / AP203', tokens: ['step'] },
+  { id: 'inventor', label: 'Autodesk Inventor (.IPT)', tokens: ['inventor', 'ipt', 'boxxer', 'fork'] },
+  { id: 'rhino', label: 'Rhino (.3DM)', tokens: ['rhino', '3dm', 'shell', 'waffle'] },
+  { id: 'ifc', label: 'IFC BIM', tokens: ['ifc', 'bim'] },
+  { id: 'dxf', label: 'DXF / CNC', tokens: ['dxf', 'cnc', 'flange', 'gear'] },
+  { id: 'stl', label: 'STL / LPBF & SLA', tokens: ['stl', 'lpbf', 'sla'] },
+];
+
+const SORT_OPTIONS: { id: SortMode; label: string }[] = [
+  { id: 'curated', label: 'Destaques' },
+  { id: 'all', label: 'Catálogo completo' },
+  { id: 'gan', label: 'Ref. GAN controlada' },
+];
+
+function formatLibraryCadLine(item: LibraryCatalogItem): string {
+  switch (item.categoryId) {
+    case 'ciclismo-mobilidade':
+      return 'ParametrIX NURBS, STEP AP214, Inventor (.IPT)';
+    case 'aeroespacial':
+      return 'ParametrIX NURBS, STEP AP214, Malha B-Rep';
+    case 'industrial-cnc':
+      return 'ParametrIX NURBS, STEP, DXF 2D/3D';
+    case 'arquitetura-bim':
+      return 'ParametrIX NURBS, Rhino (.3DM), IFC BIM';
+    case 'robotica':
+      return 'ParametrIX NURBS, STEP, KUKA KRL';
+    case 'aditiva':
+      return 'ParametrIX NURBS, STL Binário, LPBF / SLA';
+    case 'datacenter-cmos':
+      return 'ParametrIX NURBS, STEP AP214, Térmico CMOS';
+  }
+}
+
+function formatMaterialLabel(finish: LibraryCatalogItem['materialFinish']): string {
+  switch (finish) {
+    case 'titanium':
+      return 'Titânio Ti-6Al-4V';
+    case 'aluminum':
+      return 'Alumínio 7075-T6';
+    case 'oak':
+      return 'Madeira Lamelada / BIM';
+    case 'clay':
+      return 'Modelo Argila Industrial';
+    case 'carbon-fiber':
+      return 'Fibra de Carbono CFRP';
+    case 'glass':
+      return 'Resina / Vidro Óptico';
+    case 'matte-plastic':
+      return 'Polímero Técnico Fosco';
+    default:
+      return finish;
+  }
+}
+
+const ProductStudioPreview: React.FC<{
+  item: LibraryCatalogItem;
+  size?: 'card' | 'detail';
+}> = ({ item, size = 'card' }) => {
+  const strokeAccent =
+    item.isDeterministicGanReference
+      ? '#34d399'
+      : item.categoryId === 'aeroespacial'
+        ? '#38bdf8'
+        : item.categoryId === 'aditiva'
+          ? '#f59e0b'
+          : '#60a5fa';
+
+  const gradAlloy = `alloy-${item.id}-${size}`;
+  const gradDark = `dark-${item.id}-${size}`;
+  const gradGlow = `glow-${item.id}-${size}`;
+  const gradCopper = `copper-${item.id}-${size}`;
+
+  const renderSchematic = () => {
+    switch (item.presetId) {
+      case 'preset-dh-fork':
+        return (
+          <g strokeLinecap="round" strokeLinejoin="round">
+            {/* Tapered forged steerer + upper & lower CNC crowns */}
+            <path d="M150 18 L170 18 L173 78 L147 78 Z" fill={`url(#${gradAlloy})`} stroke="#cbd5e1" strokeWidth="1.2" />
+            <path d="M94 32 Q160 25 226 32 L226 42 Q160 36 94 42 Z" fill={`url(#${gradDark})`} stroke="#94a3b8" strokeWidth="1.3" />
+            <path d="M94 68 Q160 61 226 68 L226 80 Q160 73 94 80 Z" fill={`url(#${gradDark})`} stroke="#cbd5e1" strokeWidth="1.4" />
+            {/* Fast Black Stanchions with specular highlight */}
+            <rect x="106" y="34" width="14" height="92" rx="3" fill={`url(#${gradDark})`} stroke="#94a3b8" strokeWidth="1.2" />
+            <rect x="200" y="34" width="14" height="92" rx="3" fill={`url(#${gradDark})`} stroke="#94a3b8" strokeWidth="1.2" />
+            <line x1="110" y1="38" x2="110" y2="120" stroke="rgba(248,250,252,0.35)" strokeWidth="1.4" />
+            <line x1="204" y1="38" x2="204" y2="120" stroke="rgba(248,250,252,0.35)" strokeWidth="1.4" />
+            {/* Dust wiper seals */}
+            <rect x="103" y="121" width="20" height="6" rx="2" fill={strokeAccent} opacity="0.85" />
+            <rect x="197" y="121" width="20" height="6" rx="2" fill={strokeAccent} opacity="0.85" />
+            {/* Cast magnesium lowers + parabolic forged brake arch */}
+            <path d="M101 127 L125 127 L122 190 L103 190 Z" fill={`url(#${gradAlloy})`} stroke={strokeAccent} strokeWidth="1.5" />
+            <path d="M195 127 L219 127 L217 190 L198 190 Z" fill={`url(#${gradAlloy})`} stroke={strokeAccent} strokeWidth="1.5" />
+            <path d="M121 136 Q160 112 199 136 L197 148 Q160 125 123 148 Z" fill={`url(#${gradAlloy})`} stroke={strokeAccent} strokeWidth="1.4" />
+            {/* 200mm slotted disc brake rotor hint */}
+            <circle cx="96" cy="176" r="24" fill="none" stroke="rgba(148,163,184,0.45)" strokeWidth="2.4" strokeDasharray="6 3" />
+            {/* Maxle Stealth 20x110 Thru-Axle */}
+            <rect x="92" y="182" width="136" height="9" rx="3.5" fill={`url(#${gradAlloy})`} stroke="#f8fafc" strokeWidth="1.3" />
+            <path d="M92 186 L82 174" stroke={strokeAccent} strokeWidth="3" />
+          </g>
+        );
+      case 'preset-iae-ugee1000br':
+        return (
+          <g strokeLinecap="round" strokeLinejoin="round">
+            {/* Cutaway aerodynamic outer nacelle + bellmouth */}
+            <path d="M40 58 C58 66, 76 74, 98 74 L214 66 L278 86 L278 134 L214 154 L98 146 C76 146, 58 154, 40 162 C47 136, 47 84, 40 58 Z" fill={`url(#${gradDark})`} stroke="#cbd5e1" strokeWidth="1.5" />
+            {/* Inner aerodynamic intake bellmouth & nose spinner cone */}
+            <path d="M44 64 C62 74, 78 80, 96 80 L96 140 C78 140, 62 146, 44 156 Z" fill={`url(#${gradAlloy})`} opacity="0.5" stroke="#94a3b8" strokeWidth="1.1" />
+            <path d="M52 110 L86 92 L86 128 Z" fill={`url(#${gradAlloy})`} stroke="#e2e8f0" strokeWidth="1.3" />
+            {/* Stage 2: Centrifugal Titanium Impeller swept vanes */}
+            <ellipse cx="102" cy="110" rx="11" ry="34" fill={`url(#${gradAlloy})`} stroke={strokeAccent} strokeWidth="1.5" />
+            {[-24, -14, -4, 6, 16, 26].map((dy) => (
+              <path key={dy} d={`M92 ${110 + dy * 0.65} Q104 ${110 + dy * 0.9} 112 ${110 + dy}`} fill="none" stroke={strokeAccent} strokeWidth="1.5" />
+            ))}
+            {/* Stage 3: Axial Compressor 2-stage airfoils */}
+            {[124, 140].map((cx) => (
+              <g key={cx}>
+                <ellipse cx={cx} cy="110" rx="6" ry="30" fill={`url(#${gradDark})`} stroke={strokeAccent} strokeWidth="1.3" />
+                {[-20, -10, 0, 10, 20].map((dy) => (
+                  <line key={dy} x1={cx - 4} y1={110 + dy - 3} x2={cx + 4} y2={110 + dy + 3} stroke="#e2e8f0" strokeWidth="1.3" />
+                ))}
+              </g>
+            ))}
+            {/* Stage 4: Annular Ethanol Combustor + Flame Core + Fuel Injectors */}
+            <path d="M154 74 L198 74 L204 82 L204 138 L198 146 L154 146 L148 138 L148 82 Z" fill={`url(#${gradCopper})`} stroke="#f59e0b" strokeWidth="1.6" />
+            <ellipse cx="176" cy="110" rx="18" ry="18" fill={`url(#${gradGlow})`} opacity="0.45" />
+            <rect x="166" y="64" width="6" height="10" rx="1.5" fill="#cbd5e1" />
+            <rect x="180" y="64" width="6" height="10" rx="1.5" fill="#cbd5e1" />
+            {/* Stage 5 & 6: Inconel NGV Stator + Power Turbine Rotor */}
+            <ellipse cx="216" cy="110" rx="7" ry="30" fill={`url(#${gradDark})`} stroke="#a78bfa" strokeWidth="1.4" />
+            <ellipse cx="232" cy="110" rx="8" ry="32" fill={`url(#${gradAlloy})`} stroke={strokeAccent} strokeWidth="1.5" />
+            {/* Stage 7: Convergent Exhaust Diffuser + Tailcone */}
+            <path d="M242 82 L280 94 L280 126 L242 138 Z" fill={`url(#${gradDark})`} stroke="#cbd5e1" strokeWidth="1.4" />
+            <path d="M246 98 L272 110 L246 122 Z" fill={`url(#${gradAlloy})`} stroke="#94a3b8" strokeWidth="1.1" />
+          </g>
+        );
+      case 'preset-aero-titanium':
+        return (
+          <g transform="translate(160,110)" strokeLinecap="round" strokeLinejoin="round">
+            <circle r="72" fill={`url(#${gradDark})`} stroke="#334155" strokeWidth="1.4" />
+            {Array.from({ length: 14 }).map((_, i) => {
+              const angle = i * (360 / 14);
+              return (
+                <path
+                  key={angle}
+                  d="M0,-16 C16,-32 42,-46 64,-58 C52,-32 32,-16 14,-8 Z"
+                  transform={`rotate(${angle})`}
+                  fill={`url(#${gradAlloy})`}
+                  stroke={strokeAccent}
+                  strokeWidth="1.3"
+                />
+              );
+            })}
+            <circle r="24" fill={`url(#${gradDark})`} stroke="#e2e8f0" strokeWidth="1.8" />
+            <circle r="10" fill="#020617" stroke={strokeAccent} strokeWidth="1.5" />
+          </g>
+        );
+      case 'preset-gear-m2-z24':
+        return (
+          <g transform="translate(160,110)" strokeLinecap="round" strokeLinejoin="round">
+            <circle r="72" fill="none" stroke={strokeAccent} strokeWidth="0.9" strokeDasharray="4 4" opacity="0.7" />
+            {Array.from({ length: 24 }).map((_, i) => (
+              <path
+                key={i}
+                d="M-3.4,-56 L-2.4,-70 L2.4,-70 L3.4,-56 Z"
+                transform={`rotate(${i * 15})`}
+                fill={`url(#${gradAlloy})`}
+                stroke="#cbd5e1"
+                strokeWidth="1"
+              />
+            ))}
+            <circle r="56" fill={`url(#${gradAlloy})`} stroke="#e2e8f0" strokeWidth="1.6" />
+            <circle r="41" fill={`url(#${gradDark})`} stroke="#475569" strokeWidth="1.3" />
+            {[0, 90, 180, 270].map((deg) => (
+              <circle
+                key={deg}
+                cx="0"
+                cy="-29"
+                r="7.5"
+                transform={`rotate(${deg})`}
+                fill="#020617"
+                stroke="#64748b"
+                strokeWidth="1.2"
+              />
+            ))}
+            <circle r="15" fill={`url(#${gradDark})`} stroke={strokeAccent} strokeWidth="1.8" />
+            <circle r="11" fill="#020617" />
+            <rect x="-3.5" y="-17" width="7" height="6" fill="#020617" stroke={strokeAccent} strokeWidth="1.1" />
+          </g>
+        );
+      case 'preset-cnc-flange':
+        return (
+          <g transform="translate(160,110)" strokeLinecap="round" strokeLinejoin="round">
+            <circle r="68" fill={`url(#${gradAlloy})`} stroke="#e2e8f0" strokeWidth="1.7" />
+            <circle r="58" fill={`url(#${gradDark})`} stroke="#475569" strokeWidth="1.1" />
+            <circle r="46" fill="none" stroke={strokeAccent} strokeWidth="1.1" strokeDasharray="5 4" />
+            <circle r="31" fill={`url(#${gradAlloy})`} stroke="#cbd5e1" strokeWidth="1.3" />
+            <circle r="20" fill="#020617" stroke="#94a3b8" strokeWidth="1.6" />
+            <rect x="-4" y="-26" width="8" height="7" fill="#020617" stroke={strokeAccent} strokeWidth="1.2" />
+            {[0, 60, 120, 180, 240, 300].map((deg) => (
+              <g key={deg} transform={`rotate(${deg})`}>
+                <circle cx="0" cy="-46" r="7.5" fill="#020617" stroke={strokeAccent} strokeWidth="1.4" />
+                <circle cx="0" cy="-46" r="4" fill="#334155" />
+              </g>
+            ))}
+          </g>
+        );
+      case 'preset-bim-dome':
+        return (
+          <g strokeLinecap="round" strokeLinejoin="round">
+            <path d="M46 164 Q160 28 274 164 Z" fill={`url(#${gradDark})`} stroke={strokeAccent} strokeWidth="1.8" />
+            <path d="M68 164 Q160 50 252 164" fill="none" stroke="#cbd5e1" strokeWidth="1.3" />
+            <path d="M94 164 Q160 74 226 164" fill="none" stroke="#94a3b8" strokeWidth="1.2" />
+            <path d="M122 164 Q160 100 198 164" fill="none" stroke="#64748b" strokeWidth="1.1" />
+            <line x1="160" y1="96" x2="160" y2="164" stroke={strokeAccent} strokeWidth="1.4" />
+            <line x1="80" y1="132" x2="240" y2="132" stroke={strokeAccent} strokeWidth="1.2" opacity="0.8" />
+            <line x1="106" y1="104" x2="214" y2="104" stroke="#94a3b8" strokeWidth="1.1" />
+          </g>
+        );
+      case 'preset-robot-6axis':
+        return (
+          <g strokeLinecap="round" strokeLinejoin="round">
+            <ellipse cx="160" cy="40" rx="34" ry="11" fill={`url(#${gradAlloy})`} stroke="#e2e8f0" strokeWidth="1.4" />
+            <rect x="132" y="40" width="56" height="24" rx="4" fill={`url(#${gradDark})`} stroke="#94a3b8" strokeWidth="1.3" />
+            <rect x="102" y="66" width="116" height="24" rx="5" fill={`url(#${gradAlloy})`} stroke={strokeAccent} strokeWidth="1.6" />
+            <path d="M114 90 C102 118, 102 142, 120 176 L136 172 C122 142, 122 118, 132 90 Z" fill={`url(#${gradDark})`} stroke="#cbd5e1" strokeWidth="1.5" />
+            <path d="M206 90 C218 118, 218 142, 200 176 L184 172 C198 142, 198 118, 188 90 Z" fill={`url(#${gradDark})`} stroke="#cbd5e1" strokeWidth="1.5" />
+            <circle cx="160" cy="78" r="6" fill={strokeAccent} />
+          </g>
+        );
+      case 'preset-metal-powder':
+        return (
+          <g strokeLinecap="round" strokeLinejoin="round">
+            <path d="M62 168 L62 56 L118 56 L250 132 L250 168 Z" fill={`url(#${gradAlloy})`} stroke="#e2e8f0" strokeWidth="1.6" />
+            <path d="M88 150 L88 80 L156 150 Z" fill="#020617" stroke={strokeAccent} strokeWidth="1.5" />
+            <path d="M174 150 L132 108 L206 150 Z" fill="#020617" stroke={strokeAccent} strokeWidth="1.5" />
+            <circle cx="88" cy="70" r="8" fill="#020617" stroke="#e2e8f0" strokeWidth="1.5" />
+            <circle cx="226" cy="150" r="8" fill="#020617" stroke="#e2e8f0" strokeWidth="1.5" />
+          </g>
+        );
+      case 'preset-resin-sla':
+        return (
+          <g strokeLinecap="round" strokeLinejoin="round">
+            <rect x="62" y="56" width="196" height="108" rx="12" fill={`url(#${gradDark})`} stroke="#cbd5e1" strokeWidth="1.6" />
+            <path d="M88 104 H122 Q132 76 146 76 H174 Q188 76 198 104 H232" fill="none" stroke={strokeAccent} strokeWidth="4.5" />
+            <path d="M88 104 H122 Q132 76 146 76 H174 Q188 76 198 104 H232" fill="none" stroke="#f8fafc" strokeWidth="1.2" opacity="0.7" />
+            <circle cx="88" cy="104" r="9" fill="#020617" stroke={strokeAccent} strokeWidth="1.6" />
+            <circle cx="232" cy="104" r="9" fill="#020617" stroke={strokeAccent} strokeWidth="1.6" />
+            {[82, 238].map((x) =>
+              [74, 146].map((y) => (
+                <circle key={`${x}-${y}`} cx={x} cy={y} r="5.5" fill={`url(#${gradAlloy})`} stroke="#94a3b8" strokeWidth="1.2" />
+              ))
+            )}
+          </g>
+        );
+      case 'preset-frostbite-rack':
+        return (
+          <g strokeLinecap="round" strokeLinejoin="round">
+            {/* Copper 800VDC busbar + twin liquid cooled racks + finned HVAC header */}
+            <rect x="70" y="176" width="180" height="12" rx="3" fill={`url(#${gradCopper})`} stroke="#f59e0b" strokeWidth="1.3" />
+            <rect x="78" y="48" width="76" height="126" rx="4" fill={`url(#${gradDark})`} stroke="#94a3b8" strokeWidth="1.4" />
+            <rect x="166" y="48" width="76" height="126" rx="4" fill={`url(#${gradDark})`} stroke={strokeAccent} strokeWidth="1.5" />
+            {[60, 82, 104, 126, 148].map((y) => (
+              <g key={y}>
+                <rect x="86" y={y} width="60" height="14" rx="2" fill={`url(#${gradAlloy})`} opacity="0.75" />
+                <rect x="174" y={y} width="60" height="14" rx="2" fill={`url(#${gradAlloy})`} />
+                <line x1="178" y1={y + 7} x2="220" y2={y + 7} stroke={strokeAccent} strokeWidth="1.6" />
+              </g>
+            ))}
+            <path d="M104 48 Q160 22 216 48" fill="none" stroke="#38bdf8" strokeWidth="4" />
+          </g>
+        );
+      default:
+        return (
+          <g strokeLinecap="round" strokeLinejoin="round">
+            <rect x="72" y="54" width="176" height="114" rx="9" fill={`url(#${gradDark})`} stroke="#cbd5e1" strokeWidth="1.6" />
+            <rect x="96" y="76" width="48" height="68" rx="4" fill={`url(#${gradAlloy})`} stroke={strokeAccent} strokeWidth="1.5" />
+            <rect x="176" y="76" width="48" height="68" rx="4" fill={`url(#${gradAlloy})`} stroke={strokeAccent} strokeWidth="1.5" />
+            {[86, 98, 110, 122, 134].map((y) => (
+              <line key={y} x1="146" y1={y} x2="174" y2={y} stroke="#f59e0b" strokeWidth="1.8" />
+            ))}
+            <circle cx="236" cy="110" r="6" fill={strokeAccent} />
+          </g>
+        );
+    }
+  };
+
+  return (
+    <div
+      className={`relative w-full overflow-hidden bg-gradient-to-b from-[#1a2230] via-[#131924] to-[#0e131c] border-b border-white/8 ${
+        size === 'detail' ? 'aspect-[4/3] rounded-xl border' : 'aspect-[4/3]'
+      }`}
+    >
+      <svg
+        viewBox="0 0 320 220"
+        className="w-full h-full select-none"
+        role="img"
+        aria-label={`Prévia CAD de ${item.title}`}
+      >
+        <defs>
+          <pattern id={`grid-${item.id}-${size}`} width="24" height="24" patternUnits="userSpaceOnUse">
+            <path d="M 24 0 L 0 0 0 24" fill="none" stroke="rgba(148,163,184,0.08)" strokeWidth="0.8" />
+          </pattern>
+          <linearGradient id={gradAlloy} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#94a3b8" />
+            <stop offset="45%" stopColor="#475569" />
+            <stop offset="100%" stopColor="#1e293b" />
+          </linearGradient>
+          <linearGradient id={gradDark} x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#334155" />
+            <stop offset="55%" stopColor="#1e293b" />
+            <stop offset="100%" stopColor="#0f172a" />
+          </linearGradient>
+          <linearGradient id={gradCopper} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#f59e0b" stopOpacity="0.65" />
+            <stop offset="60%" stopColor="#92400e" stopOpacity="0.7" />
+            <stop offset="100%" stopColor="#451a03" stopOpacity="0.85" />
+          </linearGradient>
+          <radialGradient id={gradGlow} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#fbbf24" stopOpacity="0.9" />
+            <stop offset="100%" stopColor="#f59e0b" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        <rect width="320" height="220" fill={`url(#grid-${item.id}-${size})`} />
+        {renderSchematic()}
+        {/* Clean CAD axis triad bottom-left */}
+        <g transform="translate(22, 194)" strokeWidth="1.6" strokeLinecap="round">
+          <line x1="0" y1="0" x2="15" y2="0" stroke="#f87171" />
+          <line x1="0" y1="0" x2="0" y2="-15" stroke="#4ade80" />
+          <line x1="0" y1="0" x2="-9" y2="7" stroke="#60a5fa" />
+        </g>
+      </svg>
+    </div>
+  );
+};
+
 export const LibraryCatalogPanel: React.FC<LibraryCatalogPanelProps> = ({
   activePresetId,
   googleUserEmail,
@@ -68,7 +425,13 @@ export const LibraryCatalogPanel: React.FC<LibraryCatalogPanelProps> = ({
   onSimulateGanPreset,
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<LibraryCategoryId | 'all'>('all');
+  const [softwareFilter, setSoftwareFilter] = useState<SoftwareFilterId>('all');
+  const [sortMode, setSortMode] = useState<SortMode>('curated');
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  const [openMenu, setOpenMenu] = useState<'sort' | 'category' | 'software' | null>(null);
+  const [showImportDrawer, setShowImportDrawer] = useState(false);
+
   const [cadUrlInput, setCadUrlInput] = useState('');
   const [catalogHits, setCatalogHits] = useState<CatalogSearchHit[]>([]);
   const [searchBusy, setSearchBusy] = useState(false);
@@ -76,30 +439,99 @@ export const LibraryCatalogPanel: React.FC<LibraryCatalogPanelProps> = ({
   const [savingItemId, setSavingItemId] = useState<string | null>(null);
   const [driveFiles, setDriveFiles] = useState<GoogleDriveFolderFile[]>([]);
   const [driveBusy, setDriveBusy] = useState(false);
+  const [selectedDriveId, setSelectedDriveId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const categoryGroups = useMemo(() => listLibraryCategoriesWithBest(), []);
-  const filteredItems = useMemo(
-    () => filterLibraryItems(selectedCategory, searchQuery),
-    [selectedCategory, searchQuery]
+  const filterBarRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const handlePointerDown = (e: MouseEvent) => {
+      if (filterBarRef.current && !filterBarRef.current.contains(e.target as Node)) {
+        setOpenMenu(null);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpenMenu(null);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
+
+  const filteredItems = useMemo(() => {
+    const base = filterLibraryItems(selectedCategory, searchQuery);
+    const activeSoftware = SOFTWARE_FILTER_OPTIONS.find((opt) => opt.id === softwareFilter);
+
+    const bySoftware =
+      !activeSoftware || activeSoftware.id === 'all'
+        ? base
+        : base.filter((item) => {
+            const haystack = [
+              item.title,
+              item.standardBadge,
+              item.summary,
+              item.catalogSearchTags,
+              formatLibraryCadLine(item),
+              ...item.keySpecs,
+            ]
+              .join(' ')
+              .toLowerCase();
+            return activeSoftware.tokens.some((tk) => haystack.includes(tk));
+          });
+
+    if (sortMode === 'gan') {
+      return bySoftware.filter((item) => item.isDeterministicGanReference);
+    }
+    if (sortMode === 'curated' && selectedCategory === 'all' && !searchQuery.trim() && softwareFilter === 'all') {
+      return [...bySoftware].sort(
+        (a, b) =>
+          Number(b.isDeterministicGanReference) - Number(a.isDeterministicGanReference) ||
+          Number(b.isCategoryBest) - Number(a.isCategoryBest)
+      );
+    }
+    return bySoftware;
+  }, [selectedCategory, searchQuery, softwareFilter, sortMode]);
+
+  const selectedItem = useMemo(
+    () => (selectedItemId ? filteredItems.find((it) => it.id === selectedItemId) ?? filterLibraryItems('all', '').find((it) => it.id === selectedItemId) ?? null : null),
+    [filteredItems, selectedItemId]
   );
 
-  // Deduplicate: when viewing all categories without search, the curated Best items
-  // appear exclusively in the top section, while complementary items appear below.
-  const showingAllWithoutSearch = selectedCategory === 'all' && !searchQuery.trim();
-  const secondaryItems = useMemo(
-    () =>
-      showingAllWithoutSearch
-        ? filteredItems.filter((item) => !item.isCategoryBest)
-        : filteredItems,
-    [showingAllWithoutSearch, filteredItems]
+  const selectedPreset = useMemo(
+    () => (selectedItem ? resolveLibraryPreset(selectedItem.presetId) ?? null : null),
+    [selectedItem]
   );
+
+  const relatedItems = useMemo(() => {
+    if (!selectedItem) return [];
+    return filterLibraryItems(selectedItem.categoryId, '').filter((it) => it.id !== selectedItem.id);
+  }, [selectedItem]);
 
   const activeCategoryMeta =
     selectedCategory === 'all'
       ? LIBRARY_CATEGORIES[0]
       : (LIBRARY_CATEGORIES.find((c) => c.id === selectedCategory) ?? LIBRARY_CATEGORIES[0]);
+
+  const activeCategoryLabel =
+    selectedCategory === 'all' ? 'Categoria' : activeCategoryMeta.label;
+  const activeSoftwareLabel =
+    softwareFilter === 'all'
+      ? 'Software'
+      : (SOFTWARE_FILTER_OPTIONS.find((s) => s.id === softwareFilter)?.label ?? 'Software');
+  const activeSortLabel =
+    SORT_OPTIONS.find((s) => s.id === sortMode)?.label ?? 'Destaques';
+
+  const hasActiveFilters =
+    selectedCategory !== 'all' ||
+    softwareFilter !== 'all' ||
+    sortMode !== 'curated' ||
+    searchQuery.trim().length > 0;
 
   const refreshDriveLibrary = useCallback(async () => {
     if (!googleAccessToken) {
@@ -125,6 +557,17 @@ export const LibraryCatalogPanel: React.FC<LibraryCatalogPanelProps> = ({
     }
   }, [googleAccessToken, refreshDriveLibrary]);
 
+  const handleResetFilters = () => {
+    setSelectedCategory('all');
+    setSoftwareFilter('all');
+    setSortMode('curated');
+    setSearchQuery('');
+    setCatalogHits([]);
+    setStatusMsg(null);
+    setErrorMsg(null);
+    setOpenMenu(null);
+  };
+
   const handleCatalogSearch = async (queryOverride?: string) => {
     const q = (queryOverride ?? searchQuery).trim() || activeCategoryMeta.defaultCatalogQuery;
     setSearchBusy(true);
@@ -148,7 +591,6 @@ export const LibraryCatalogPanel: React.FC<LibraryCatalogPanelProps> = ({
       const data = (await resp.json()) as {
         webHits?: CatalogSearchHit[];
         ragHits?: { docTitle?: string; text?: string }[];
-        compactSummaryText?: string;
         error?: string;
       };
       if (!resp.ok) {
@@ -164,10 +606,11 @@ export const LibraryCatalogPanel: React.FC<LibraryCatalogPanelProps> = ({
         })),
       ];
       setCatalogHits(hits);
+      setShowImportDrawer(true);
       setStatusMsg(
         hits.length > 0
-          ? `${hits.length} referência(s) Super-RAG/Drive encontradas para "${q}".`
-          : `Nenhuma prévia externa retornada; utilize o catálogo nativo Parametrix ou seu Google Drive.`
+          ? `${hits.length} referência(s) encontradas para "${q}".`
+          : 'Nenhuma prévia externa retornada; utilize os modelos nativos abaixo ou importe via URL/Drive.'
       );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Falha na busca do catálogo.');
@@ -198,7 +641,6 @@ export const LibraryCatalogPanel: React.FC<LibraryCatalogPanelProps> = ({
         }),
       });
       const data = (await resp.json()) as {
-        status?: string;
         diagnosticNote?: string;
         title?: string;
         textFile?: { filename: string; mimeType: string; content: string };
@@ -218,7 +660,7 @@ export const LibraryCatalogPanel: React.FC<LibraryCatalogPanelProps> = ({
         );
       } else {
         setStatusMsg(
-          `${data.title || 'URL CAD'}: ${data.diagnosticNote || 'Página inspecionada. Baixe o .STEP/.STL e importe direto na aba Arquivos CAD.'}`
+          `${data.title || 'URL CAD'}: ${data.diagnosticNote || 'Página inspecionada. Baixe o .STEP/.STL e importe na aba Arquivos CAD.'}`
         );
       }
     } catch (err) {
@@ -256,424 +698,683 @@ export const LibraryCatalogPanel: React.FC<LibraryCatalogPanelProps> = ({
     }
   };
 
-  const renderExportActions = (item: LibraryCatalogItem) => {
-    const preset = resolveLibraryPreset(item.presetId);
-    if (!preset) return null;
-    const isSaving = savingItemId === item.id;
+  // ===========================================================================
+  // LAYER 2: PRODUCT TOOL EDITOR (Shown ONLY after selecting a product)
+  // ===========================================================================
+  if (selectedItem && selectedPreset) {
+    const isSaving = savingItemId === selectedItem.id;
+    const isActive = activePresetId === selectedItem.presetId;
+
     return (
-      <div className="flex flex-wrap gap-1.5 pt-2 border-t border-white/8">
-        <button
-          type="button"
-          onClick={() => onExportPresetToArea(preset, 'cad')}
-          className="px-2.5 py-1.5 text-[11px] font-medium bg-[#141a24] border border-sky-400/40 text-sky-200 hover:bg-sky-500/20 rounded-md flex items-center gap-1 cursor-pointer"
-        >
-          <Box className="w-3 h-3" />
-          CAD 3D
-        </button>
-        <button
-          type="button"
-          onClick={() => onExportPresetToArea(preset, 'cae')}
-          className="px-2.5 py-1.5 text-[11px] font-medium bg-[#141a24] border border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/20 rounded-md flex items-center gap-1 cursor-pointer"
-        >
-          <Activity className="w-3 h-3" />
-          CAE / Fadiga
-        </button>
-        <button
-          type="button"
-          onClick={() => onExportPresetToArea(preset, 'cam')}
-          className="px-2.5 py-1.5 text-[11px] font-medium bg-[#141a24] border border-amber-400/40 text-amber-200 hover:bg-amber-500/20 rounded-md flex items-center gap-1 cursor-pointer"
-        >
-          <Cpu className="w-3 h-3" />
-          CAM
-        </button>
-        {item.isDeterministicGanReference && onSimulateGanPreset && (
-          <button
-            type="button"
-            onClick={() => onSimulateGanPreset(preset)}
-            className="px-2.5 py-1.5 text-[11px] font-semibold bg-emerald-500/20 border border-emerald-400/60 text-emerald-200 hover:bg-emerald-500/30 rounded-md flex items-center gap-1 cursor-pointer"
-          >
-            <Sparkles className="w-3 h-3 text-emerald-300" />
-            Simular GAN (0/7 → 7/7)
-          </button>
-        )}
-        <button
-          type="button"
-          disabled={isSaving}
-          onClick={async () => {
-            setSavingItemId(item.id);
-            setErrorMsg(null);
-            try {
-              await onSavePresetToProjects(preset);
-              setStatusMsg(`Projeto "${preset.title}" salvo na base de Projetos.`);
-            } catch (err) {
-              setErrorMsg(
-                err instanceof Error ? err.message : 'Falha ao salvar projeto na nuvem/local.'
-              );
-            } finally {
-              setSavingItemId(null);
-            }
-          }}
-          className="px-2.5 py-1.5 text-[11px] font-medium bg-[#141a24] border border-white/15 text-slate-200 hover:border-white/35 rounded-md flex items-center gap-1 disabled:opacity-50 cursor-pointer"
-        >
-          <Save className="w-3 h-3" />
-          {isSaving ? 'Salvando...' : 'Salvar Projeto'}
-        </button>
-        <button
-          type="button"
-          onClick={() => onExportPresetToArea(preset, 'erp')}
-          className="px-2.5 py-1.5 text-[11px] font-semibold bg-sky-500 text-slate-950 hover:bg-sky-400 rounded-md flex items-center gap-1 cursor-pointer"
-        >
-          <Briefcase className="w-3 h-3" />
-          Cotar no ERP &amp; BI
-        </button>
+      <div className="w-full h-full overflow-y-auto bg-[#0b0e14] text-slate-100 p-4 sm:p-6 lg:p-8">
+        <div className="max-w-6xl mx-auto space-y-6">
+          {/* Breadcrumb / Back Navigation */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-white/10">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedItemId(null);
+                setStatusMsg(null);
+                setErrorMsg(null);
+              }}
+              className="min-h-[42px] px-3.5 py-2 text-xs font-medium bg-[#111620] border border-white/12 hover:border-white/30 text-slate-200 rounded-lg inline-flex items-center gap-2 cursor-pointer transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Voltar para Biblioteca
+            </button>
+
+            <div className="text-xs text-slate-400 flex items-center gap-2 truncate">
+              <span>{selectedItem.categoryLabel}</span>
+              <span aria-hidden="true">/</span>
+              <span className="text-slate-200 font-medium truncate">{selectedItem.title}</span>
+            </div>
+          </div>
+
+          {/* Product Overview + Tool Editor Split */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Left Column: Clean Studio Preview & Constructive Specifications */}
+            <div className="lg:col-span-5 space-y-4">
+              <ProductStudioPreview item={selectedItem} size="detail" />
+
+              <div className="p-4 bg-[#111620] border border-white/10 rounded-xl space-y-3">
+                <h2 className="text-xs font-semibold text-slate-300">
+                  Especificações Técnicas do Produto
+                </h2>
+                <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
+                  <div>
+                    <dt className="text-slate-500">Material</dt>
+                    <dd className="text-slate-200 font-medium mt-0.5">
+                      {formatMaterialLabel(selectedItem.materialFinish)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500">Processo CAM</dt>
+                    <dd className="text-slate-200 font-medium mt-0.5 tabular-nums">
+                      {selectedItem.machineType}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500">Norma / Padrão</dt>
+                    <dd className="text-slate-200 font-medium mt-0.5">
+                      {selectedItem.standardBadge}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500">Lote de Produção</dt>
+                    <dd className="text-slate-200 font-medium mt-0.5 tabular-nums">
+                      {selectedItem.defaultBatchQty} unidades
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500">Dimensões Base (mm)</dt>
+                    <dd className="text-slate-200 font-mono-tabular mt-0.5 tabular-nums">
+                      {selectedPreset.designParams.spanX} × {selectedPreset.designParams.spanY} × {selectedPreset.designParams.archHeight}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500">Carga &amp; Segurança</dt>
+                    <dd className="text-slate-200 font-mono-tabular mt-0.5 tabular-nums">
+                      {selectedPreset.feaSettings.loadNewtons} N · SF {selectedPreset.feaSettings.targetSafetyFactor}
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+            </div>
+
+            {/* Right Column: Engineering Tool Editor */}
+            <div className="lg:col-span-7 bg-[#111620] border border-white/10 rounded-xl p-5 sm:p-6 space-y-5">
+              <div className="space-y-2 border-b border-white/10 pb-4">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                  <span>{selectedItem.categoryLabel}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>por ParametrIX Studio</span>
+                  {selectedItem.isDeterministicGanReference && selectedItem.ganReferenceCode && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-emerald-400 font-medium">
+                        Ref. GAN Controlada ({selectedItem.ganReferenceCode})
+                      </span>
+                    </>
+                  )}
+                  {isActive && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-sky-400 font-medium">Ativo no Editor</span>
+                    </>
+                  )}
+                </div>
+
+                <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-100 leading-tight">
+                  {selectedItem.title}
+                </h1>
+                <p className="text-sm text-slate-300 leading-relaxed">{selectedItem.summary}</p>
+                <p className="text-xs text-slate-400 tabular-nums">
+                  {selectedItem.keySpecs.join(' · ')}
+                </p>
+                <p className="text-xs text-slate-500">
+                  Formatos suportados: {formatLibraryCadLine(selectedItem)}
+                </p>
+              </div>
+
+              {/* Tool Editor Actions */}
+              <div className="space-y-3">
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+                  <Wrench className="w-4 h-4 text-sky-400" />
+                  <span>Tool Editor — Camada de Engenharia e Produção</span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => onExportPresetToArea(selectedPreset, 'cad')}
+                    className="min-h-[44px] px-4 py-2.5 text-xs font-semibold bg-sky-500 text-slate-950 hover:bg-sky-400 rounded-lg flex items-center justify-between cursor-pointer transition-colors"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Box className="w-4 h-4" />
+                      Abrir no Editor CAD 3D
+                    </span>
+                    <ArrowUpRight className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onExportPresetToArea(selectedPreset, 'cae')}
+                    className="min-h-[44px] px-4 py-2.5 text-xs font-medium bg-[#151c28] border border-white/15 hover:border-emerald-400/60 text-slate-100 rounded-lg flex items-center justify-between cursor-pointer transition-colors"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Activity className="w-4 h-4 text-emerald-400" />
+                      Simular CAE / Fadiga &amp; LCA
+                    </span>
+                    <ArrowUpRight className="w-4 h-4 text-slate-400" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onExportPresetToArea(selectedPreset, 'cam')}
+                    className="min-h-[44px] px-4 py-2.5 text-xs font-medium bg-[#151c28] border border-white/15 hover:border-amber-400/60 text-slate-100 rounded-lg flex items-center justify-between cursor-pointer transition-colors"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Cpu className="w-4 h-4 text-amber-400" />
+                      Gerar Percurso CAM
+                    </span>
+                    <ArrowUpRight className="w-4 h-4 text-slate-400" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onExportPresetToArea(selectedPreset, 'erp')}
+                    className="min-h-[44px] px-4 py-2.5 text-xs font-medium bg-[#151c28] border border-white/15 hover:border-sky-400/60 text-slate-100 rounded-lg flex items-center justify-between cursor-pointer transition-colors"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Briefcase className="w-4 h-4 text-sky-400" />
+                      Cotar no ERP &amp; BI/CRM
+                    </span>
+                    <ArrowUpRight className="w-4 h-4 text-slate-400" />
+                  </button>
+
+                  {selectedItem.isDeterministicGanReference && onSimulateGanPreset && (
+                    <button
+                      type="button"
+                      onClick={() => onSimulateGanPreset(selectedPreset)}
+                      className="min-h-[44px] px-4 py-2.5 text-xs font-semibold bg-emerald-500/15 border border-emerald-400/50 text-emerald-200 hover:bg-emerald-500/25 rounded-lg flex items-center justify-between cursor-pointer transition-colors"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Sparkles className="w-4 h-4 text-emerald-300" />
+                        Simular GAN (0/7 → 7/7)
+                      </span>
+                      <ArrowUpRight className="w-4 h-4" />
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={async () => {
+                      setSavingItemId(selectedItem.id);
+                      setErrorMsg(null);
+                      try {
+                        await onSavePresetToProjects(selectedPreset);
+                        setStatusMsg(`Projeto "${selectedPreset.title}" salvo na base de Projetos.`);
+                      } catch (err) {
+                        setErrorMsg(
+                          err instanceof Error ? err.message : 'Falha ao salvar projeto na nuvem/local.'
+                        );
+                      } finally {
+                        setSavingItemId(null);
+                      }
+                    }}
+                    className="min-h-[44px] px-4 py-2.5 text-xs font-medium bg-[#151c28] border border-white/15 hover:border-white/35 text-slate-200 rounded-lg flex items-center justify-between disabled:opacity-50 cursor-pointer transition-colors"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Save className="w-4 h-4 text-slate-400" />
+                      {isSaving ? 'Salvando...' : 'Salvar em Meus Projetos'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {statusMsg && (
+                <div className="p-3 bg-emerald-500/10 border border-emerald-400/40 rounded-lg text-xs text-emerald-200">
+                  {statusMsg}
+                </div>
+              )}
+              {errorMsg && (
+                <div className="p-3 bg-rose-500/10 border border-rose-400/40 rounded-lg text-xs text-rose-200">
+                  {errorMsg}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Related Products in Category */}
+          {relatedItems.length > 0 && (
+            <section className="space-y-3 pt-4 border-t border-white/10">
+              <h2 className="text-sm font-semibold text-slate-200">
+                Outros produtos em {selectedItem.categoryLabel}
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {relatedItems.map((rel) => (
+                  <button
+                    key={rel.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedItemId(rel.id);
+                      setStatusMsg(null);
+                      setErrorMsg(null);
+                    }}
+                    className="text-left bg-[#111620] border border-white/10 hover:border-white/25 rounded-xl overflow-hidden transition-transform duration-150 hover:-translate-y-0.5 cursor-pointer"
+                  >
+                    <ProductStudioPreview item={rel} />
+                    <div className="p-3.5 space-y-1">
+                      <div className="text-sm font-semibold text-slate-100 truncate">{rel.title}</div>
+                      <div className="text-xs text-slate-400 truncate">
+                        {rel.standardBadge} · {formatLibraryCadLine(rel)}
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
       </div>
     );
-  };
+  }
 
+  // ===========================================================================
+  // LAYER 1: CLEAN PRESENTATION GALLERY (No button spam on cards)
+  // ===========================================================================
   return (
     <div className="w-full h-full overflow-y-auto bg-[#0b0e14] text-slate-100 p-4 sm:p-6 lg:p-8">
-      <div className="max-w-7xl mx-auto space-y-6">
-        {/* Header + Active Google Session (GAS) + Native CAD & Drive Connector */}
-        <div className="bg-[#111620] border border-white/10 rounded-2xl p-4 sm:p-6 space-y-4">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-white/10 pb-4">
+      <div className="max-w-6xl mx-auto space-y-6">
+        {/* Clean Header + Compact Search & Filter Bar */}
+        <header className="space-y-4 pb-5 border-b border-white/10" ref={filterBarRef}>
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
             <div className="space-y-1">
-              <div className="flex items-center gap-2 text-xs font-medium text-sky-400">
-                <BookOpen className="w-4 h-4" />
-                <span>Lib / Biblioteca Parametrix por Categoria · Ref. GAN Controlada &amp; Google Drive</span>
-              </div>
-              <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-100">
-                Catálogo Industrial por Categoria + Referências GAN &amp; Google Drive
+              <h1 className="font-display text-xl sm:text-2xl font-bold text-slate-100 tracking-tight">
+                Biblioteca ParametrIX
               </h1>
-              <p className="text-xs text-slate-400 max-w-3xl">
-                Cada categoria destaca um único exemplo validado e deduplicado pronto para{' '}
-                <strong className="text-slate-200">CAD, CAE, CAM, Simulação GAN 7/7 e ERP Open</strong>{' '}
-                (com cálculo automático de insumos, impostos, logística, preço Parametrix e BI/CRM).
+              <p className="text-xs sm:text-sm text-slate-400">
+                Selecione um produto para abrir o Tool Editor de engenharia CAD, CAE, CAM e ERP.
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <div className="px-3 py-2 bg-[#0c1017] border border-white/12 rounded-lg text-xs font-mono-tabular flex items-center gap-2">
-                <Cloud
-                  className={`w-4 h-4 ${googleUserEmail ? 'text-emerald-400' : 'text-amber-400'}`}
-                />
-                <span>
-                  {googleUserEmail
-                    ? `Sessão Google: ${googleUserEmail}`
-                    : 'Sem sessão Google ativa'}
-                </span>
-              </div>
+              <button
+                type="button"
+                onClick={() => setShowImportDrawer((prev) => !prev)}
+                className={`min-h-[40px] px-3.5 py-2 text-xs font-medium rounded-lg border inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                  showImportDrawer
+                    ? 'border-sky-400/60 bg-sky-500/15 text-sky-200'
+                    : 'border-white/12 bg-[#111620] text-slate-200 hover:border-white/30'
+                }`}
+              >
+                <Link2 className="w-3.5 h-3.5" />
+                Importar URL / Super-RAG
+              </button>
+
               {!googleAccessToken ? (
                 <button
                   type="button"
                   onClick={() => void onConnectGoogleDrive()}
-                  className="min-h-[38px] px-3 py-2 text-xs font-semibold bg-sky-500 text-slate-950 hover:bg-sky-400 rounded-lg cursor-pointer"
+                  className="min-h-[40px] px-3.5 py-2 text-xs font-semibold bg-sky-500 text-slate-950 hover:bg-sky-400 rounded-lg inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
                 >
-                  Ativar Google Drive (OAuth)
+                  <Cloud className="w-3.5 h-3.5" />
+                  Google Drive
                 </button>
               ) : (
                 <button
                   type="button"
                   disabled={driveBusy}
                   onClick={() => void refreshDriveLibrary()}
-                  className="min-h-[38px] px-3 py-2 text-xs font-medium bg-[#141a24] border border-emerald-400/40 text-emerald-200 rounded-lg flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[40px] px-3.5 py-2 text-xs font-medium bg-[#111620] border border-emerald-400/40 text-emerald-200 rounded-lg inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${driveBusy ? 'animate-spin' : ''}`} />
-                  Drive Ativo ({driveFiles.length})
+                  Drive ({driveFiles.length})
                 </button>
               )}
             </div>
           </div>
 
-          {/* Search Bar + Direct Public CAD URL Importer */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-            <div className="flex gap-2">
-              <div className="relative flex-1">
-                <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Filtrar biblioteca ou buscar no Super-RAG (ex: RockShox BoXXer, spur gear M2)..."
-                  className="w-full pl-9 pr-3 py-2 text-xs bg-[#0c1017] border border-white/12 rounded-lg text-slate-100 outline-none focus:border-sky-400"
-                />
+          {/* Search Input Bar */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleCatalogSearch();
+            }}
+            className="flex gap-2"
+          >
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Buscar produto, norma, material ou formato (ex: turbina, engrenagem, garfo, LPBF)..."
+                className="w-full min-h-[42px] pl-10 pr-4 py-2 text-sm bg-[#111620] border border-white/12 rounded-lg text-slate-100 placeholder:text-slate-500 outline-none focus:border-sky-400"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={searchBusy}
+              aria-label="Pesquisar na biblioteca e Super-RAG"
+              className="min-h-[42px] px-4 py-2 text-xs font-semibold bg-[#182030] border border-white/15 hover:border-sky-400/60 text-slate-100 rounded-lg inline-flex items-center gap-2 shrink-0 cursor-pointer transition-colors whitespace-nowrap"
+            >
+              {searchBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+              <span className="hidden sm:inline">Buscar</span>
+            </button>
+          </form>
+
+          {/* Clean Dropdown Filter Strip (Recent/Sort · Category · Software · Reset) */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div className="flex flex-wrap items-center gap-2 relative">
+              {/* Sort / Curation Dropdown */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setOpenMenu(openMenu === 'sort' ? null : 'sort')}
+                  className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                    sortMode !== 'curated'
+                      ? 'bg-sky-500/15 text-sky-300 border border-sky-400/40'
+                      : 'bg-[#111620] text-slate-200 border border-white/10 hover:border-white/25'
+                  }`}
+                >
+                  <span>{activeSortLabel}</span>
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                </button>
+                {openMenu === 'sort' && (
+                  <div className="absolute left-0 top-full mt-1.5 w-52 bg-[#141b27] border border-white/15 rounded-xl shadow-2xl py-1.5 z-40">
+                    {SORT_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setSortMode(opt.id);
+                          setOpenMenu(null);
+                        }}
+                        className="w-full px-3.5 py-2 text-left text-xs text-slate-200 hover:bg-white/6 flex items-center justify-between cursor-pointer"
+                      >
+                        <span>{opt.label}</span>
+                        {sortMode === opt.id && <Check className="w-3.5 h-3.5 text-sky-400" />}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
-              <button
-                type="button"
-                disabled={searchBusy}
-                onClick={() => void handleCatalogSearch()}
-                className="px-3.5 py-2 text-xs font-semibold bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 hover:bg-emerald-500/30 rounded-lg flex items-center gap-1.5 shrink-0 cursor-pointer"
-              >
-                {searchBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Globe className="w-3.5 h-3.5" />}
-                Buscar Super-RAG &amp; Drive
-              </button>
+
+              {/* Category Dropdown */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setOpenMenu(openMenu === 'category' ? null : 'category')}
+                  className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                    selectedCategory !== 'all'
+                      ? 'bg-sky-500/15 text-sky-300 border border-sky-400/40'
+                      : 'bg-[#111620] text-slate-200 border border-white/10 hover:border-white/25'
+                  }`}
+                >
+                  <span>{activeCategoryLabel}</span>
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                </button>
+                {openMenu === 'category' && (
+                  <div className="absolute left-0 top-full mt-1.5 w-72 max-h-80 overflow-y-auto bg-[#141b27] border border-white/15 rounded-xl shadow-2xl py-1.5 z-40">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedCategory('all');
+                        setOpenMenu(null);
+                      }}
+                      className="w-full px-3.5 py-2 text-left text-xs text-slate-200 hover:bg-white/6 flex items-center justify-between cursor-pointer"
+                    >
+                      <span>Todas as Categorias ({LIBRARY_CATEGORIES.length})</span>
+                      {selectedCategory === 'all' && <Check className="w-3.5 h-3.5 text-sky-400" />}
+                    </button>
+                    {LIBRARY_CATEGORIES.map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedCategory(cat.id);
+                          setOpenMenu(null);
+                        }}
+                        className="w-full px-3.5 py-2 text-left text-xs text-slate-200 hover:bg-white/6 flex items-center justify-between gap-2 cursor-pointer"
+                      >
+                        <span className="truncate">{cat.label}</span>
+                        {selectedCategory === cat.id && <Check className="w-3.5 h-3.5 text-sky-400 shrink-0" />}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Software / Format Dropdown */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setOpenMenu(openMenu === 'software' ? null : 'software')}
+                  className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                    softwareFilter !== 'all'
+                      ? 'bg-sky-500/15 text-sky-300 border border-sky-400/40'
+                      : 'bg-[#111620] text-slate-200 border border-white/10 hover:border-white/25'
+                  }`}
+                >
+                  <span>{activeSoftwareLabel}</span>
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                </button>
+                {openMenu === 'software' && (
+                  <div className="absolute left-0 top-full mt-1.5 w-60 max-h-80 overflow-y-auto bg-[#141b27] border border-white/15 rounded-xl shadow-2xl py-1.5 z-40">
+                    {SOFTWARE_FILTER_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setSoftwareFilter(opt.id);
+                          setOpenMenu(null);
+                        }}
+                        className="w-full px-3.5 py-2 text-left text-xs text-slate-200 hover:bg-white/6 flex items-center justify-between gap-2 cursor-pointer"
+                      >
+                        <span className="truncate">{opt.label}</span>
+                        {softwareFilter === opt.id && <Check className="w-3.5 h-3.5 text-sky-400 shrink-0" />}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={handleResetFilters}
+                  className="min-h-[38px] px-2.5 py-1.5 text-xs font-medium text-rose-300 hover:text-rose-200 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Limpar
+                </button>
+              )}
             </div>
 
-            <div className="flex gap-2">
-              <input
-                type="url"
-                value={cadUrlInput}
-                onChange={(e) => setCadUrlInput(e.target.value)}
-                placeholder="Cole URL pública direta .STEP/.STL/.OBJ/.DXF/.SVG ou Google Drive..."
-                className="flex-1 px-3 py-2 text-xs bg-[#0c1017] border border-white/12 rounded-lg text-slate-100 outline-none focus:border-sky-400"
-              />
-              <button
-                type="button"
-                disabled={importBusy}
-                onClick={() => void handleImportPublicCadUrl('cad')}
-                className="px-3 py-2 text-xs font-semibold bg-sky-500 text-slate-950 hover:bg-sky-400 rounded-lg shrink-0 cursor-pointer"
-              >
-                {importBusy ? 'Importando...' : 'Importar p/ CAD'}
-              </button>
-              <button
-                type="button"
-                disabled={importBusy}
-                onClick={() => void handleImportPublicCadUrl('erp')}
-                className="px-3 py-2 text-xs font-semibold bg-[#141a24] border border-sky-400/45 text-sky-200 hover:bg-sky-500/15 rounded-lg shrink-0 cursor-pointer"
-              >
-                + ERP
-              </button>
-            </div>
+            <span className="text-xs text-slate-400 tabular-nums">
+              {filteredItems.length} {filteredItems.length === 1 ? 'produto' : 'produtos'}
+            </span>
           </div>
 
+          {/* Collapsible URL Importer & Super-RAG Results Drawer */}
+          {showImportDrawer && (
+            <div className="p-4 bg-[#111620] border border-white/10 rounded-xl space-y-3">
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="url"
+                  value={cadUrlInput}
+                  onChange={(e) => setCadUrlInput(e.target.value)}
+                  placeholder="Cole URL pública direta .STEP/.STL/.OBJ/.DXF/.SVG ou Google Drive..."
+                  className="flex-1 min-h-[40px] px-3 py-2 text-xs bg-[#0c1017] border border-white/12 rounded-lg text-slate-100 outline-none focus:border-sky-400"
+                />
+                <button
+                  type="button"
+                  disabled={importBusy}
+                  onClick={() => void handleImportPublicCadUrl('cad')}
+                  className="min-h-[40px] px-3.5 py-2 text-xs font-semibold bg-sky-500 text-slate-950 hover:bg-sky-400 rounded-lg shrink-0 cursor-pointer"
+                >
+                  {importBusy ? 'Importando...' : 'Importar p/ CAD'}
+                </button>
+                <button
+                  type="button"
+                  disabled={importBusy}
+                  onClick={() => void handleImportPublicCadUrl('erp')}
+                  className="min-h-[40px] px-3.5 py-2 text-xs font-semibold bg-[#141a24] border border-white/15 text-slate-200 hover:border-sky-400/50 rounded-lg shrink-0 cursor-pointer"
+                >
+                  + ERP
+                </button>
+              </div>
+
+              {catalogHits.length > 0 && (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-2 border-t border-white/8">
+                  {catalogHits.map((hit, idx) => (
+                    <div
+                      key={`${hit.url || hit.title}-${idx}`}
+                      className="p-3 bg-[#0c1017] border border-white/10 rounded-lg space-y-1 text-xs"
+                    >
+                      <div className="font-medium text-slate-100 truncate">{hit.title}</div>
+                      <p className="text-[11px] text-slate-400 line-clamp-2">{hit.snippet}</p>
+                      <div className="flex items-center justify-between gap-2 pt-1 text-[11px]">
+                        <span className="text-slate-500 inline-flex items-center gap-1">
+                          <Globe className="w-3 h-3" />
+                          {hit.source}
+                        </span>
+                        {hit.url && (
+                          <button
+                            type="button"
+                            onClick={() => setCadUrlInput(hit.url)}
+                            className="text-sky-400 hover:underline cursor-pointer"
+                          >
+                            Usar URL
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {statusMsg && (
-            <div className="p-2.5 bg-emerald-500/10 border border-emerald-400/40 rounded-lg text-xs text-emerald-200">
+            <div className="p-3 bg-emerald-500/10 border border-emerald-400/40 rounded-lg text-xs text-emerald-200">
               {statusMsg}
             </div>
           )}
           {errorMsg && (
-            <div className="p-2.5 bg-rose-500/10 border border-rose-400/40 rounded-lg text-xs text-rose-200">
+            <div className="p-3 bg-rose-500/10 border border-rose-400/40 rounded-lg text-xs text-rose-200">
               {errorMsg}
             </div>
           )}
+        </header>
 
-          {catalogHits.length > 0 && (
-            <div className="space-y-2 pt-2 border-t border-white/10">
-              <div className="text-xs font-semibold text-slate-300">
-                Resultados Super-RAG Local &amp; Catálogo ({catalogHits.length})
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                {catalogHits.map((hit, idx) => (
+        {/* Clean Product Showcase Grid (Tool Editor opens only upon selection) */}
+        {filteredItems.length === 0 ? (
+          <div className="p-10 text-center bg-[#111620] border border-white/10 rounded-xl space-y-3">
+            <p className="text-sm text-slate-300">
+              Nenhum produto corresponde aos filtros atuais.
+            </p>
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="min-h-[40px] px-4 py-2 text-xs font-medium bg-sky-500 text-slate-950 rounded-lg cursor-pointer"
+            >
+              Limpar Filtros
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            {filteredItems.map((item) => {
+              const isActive = activePresetId === item.presetId;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedItemId(item.id);
+                    setStatusMsg(null);
+                    setErrorMsg(null);
+                  }}
+                  className={`group text-left bg-[#111620] rounded-xl border overflow-hidden transition-transform duration-150 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer flex flex-col ${
+                    isActive
+                      ? 'border-sky-400/70'
+                      : 'border-white/10 hover:border-white/25'
+                  }`}
+                >
+                  <ProductStudioPreview item={item} />
+
+                  <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] text-slate-400 truncate">
+                        {item.categoryLabel}
+                        {item.isDeterministicGanReference && ' · Ref. GAN Controlada'}
+                        {isActive && ' · Em uso'}
+                      </div>
+                      <h2 className="font-display text-base font-semibold text-slate-100 leading-snug group-hover:text-sky-300 transition-colors">
+                        {item.title}
+                      </h2>
+                      <p className="text-xs text-slate-400">
+                        por ParametrIX Studio · {item.standardBadge}
+                      </p>
+                    </div>
+
+                    <div className="pt-2.5 border-t border-white/8 flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                      <span className="truncate">{formatLibraryCadLine(item)}</span>
+                      <span className="text-sky-400 font-medium shrink-0 inline-flex items-center gap-0.5">
+                        Abrir
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Active Google Drive CAD Files (Compact cards, actions expand on select) */}
+        {googleAccessToken && driveFiles.length > 0 && (
+          <section className="pt-4 border-t border-white/10 space-y-3">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-slate-200 inline-flex items-center gap-2">
+                <FolderOpen className="w-4 h-4 text-emerald-400" />
+                Modelos CAD no Google Drive ({driveFiles.length})
+              </span>
+              <span className="text-slate-400">{googleUserEmail}</span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {driveFiles.map((df) => {
+                const isDriveOpen = selectedDriveId === df.id;
+                return (
                   <div
-                    key={`${hit.url || hit.title}-${idx}`}
-                    className="p-3 bg-[#0c1017] border border-white/10 rounded-lg space-y-1.5 text-xs"
+                    key={df.id}
+                    className="p-3.5 bg-[#111620] border border-white/10 rounded-xl space-y-2.5 text-xs"
                   >
-                    <div className="font-semibold text-slate-100 truncate">{hit.title}</div>
-                    <p className="text-[11px] text-slate-400 line-clamp-2">{hit.snippet}</p>
-                    <div className="flex items-center justify-between gap-2 pt-1 text-[11px]">
-                      <span className="font-mono-tabular text-sky-400">{hit.source}</span>
-                      {hit.url && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedDriveId(isDriveOpen ? null : df.id)}
+                      className="w-full text-left space-y-1 cursor-pointer"
+                    >
+                      <div className="font-medium text-slate-100 truncate">{df.name}</div>
+                      <div className="text-[11px] text-slate-400 tabular-nums">
+                        {df.size ? `${Math.max(1, Math.round(Number(df.size) / 1024))} KB` : 'Drive CAD'} · {df.mimeType}
+                      </div>
+                    </button>
+
+                    {isDriveOpen && (
+                      <div className="flex flex-wrap gap-1.5 pt-2 border-t border-white/8">
                         <button
                           type="button"
-                          onClick={() => {
-                            setCadUrlInput(hit.url);
-                          }}
-                          className="text-emerald-300 hover:underline cursor-pointer"
+                          disabled={importBusy}
+                          onClick={() => void handleImportDriveItem(df, 'cad')}
+                          className="min-h-[34px] px-2.5 py-1 text-[11px] font-medium bg-sky-500 text-slate-950 rounded-md cursor-pointer"
                         >
-                          Usar URL
+                          CAD 3D
                         </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Category Filter Strip */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setSelectedCategory('all')}
-            className={`px-3 py-1.5 text-xs font-medium rounded-lg border cursor-pointer transition-colors ${
-              selectedCategory === 'all'
-                ? 'border-sky-400 bg-sky-500/20 text-sky-200'
-                : 'border-white/10 bg-[#111620] text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            Todas as Categorias ({LIBRARY_CATEGORIES.length})
-          </button>
-          {LIBRARY_CATEGORIES.map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => setSelectedCategory(cat.id)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg border cursor-pointer transition-colors ${
-                selectedCategory === cat.id
-                  ? 'border-sky-400 bg-sky-500/20 text-sky-200'
-                  : 'border-white/10 bg-[#111620] text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              {cat.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Best Example per Category Highlight Grid (when viewing all categories & no search) */}
-        {showingAllWithoutSearch && (
-          <section className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-sm sm:text-base font-semibold text-slate-100 flex items-center gap-2">
-                <Award className="w-4 h-4 text-amber-400" />
-                Melhor Exemplo de Engenharia por Categoria
-              </h2>
-              <span className="text-[11px] font-mono-tabular text-slate-400">
-                {categoryGroups.length} categorias curadas
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {categoryGroups.map((group) => {
-                const best = group.bestItem;
-                const isActive = activePresetId === best.presetId;
-                return (
-                  <div
-                    key={group.category.id}
-                    className={`p-4 bg-[#111620] rounded-xl border space-y-2.5 ${
-                      best.isDeterministicGanReference
-                        ? 'border-emerald-400/60 ring-1 ring-emerald-500/25'
-                        : isActive
-                          ? 'border-emerald-400/70'
-                          : 'border-white/12'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-tabular">
-                      <span className="text-amber-300 font-semibold">
-                        ★ Melhor · {group.category.label}
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        {best.isDeterministicGanReference && best.ganReferenceCode && (
-                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/45 text-emerald-300 font-semibold">
-                            Ref. GAN Controlada · {best.ganReferenceCode}
-                          </span>
-                        )}
-                        <span className="text-sky-300">{best.standardBadge}</span>
+                        <button
+                          type="button"
+                          disabled={importBusy}
+                          onClick={() => void handleImportDriveItem(df, 'cam')}
+                          className="min-h-[34px] px-2.5 py-1 text-[11px] font-medium bg-[#182030] border border-white/15 text-slate-200 rounded-md cursor-pointer"
+                        >
+                          CAM
+                        </button>
+                        <button
+                          type="button"
+                          disabled={importBusy}
+                          onClick={() => void handleImportDriveItem(df, 'erp')}
+                          className="min-h-[34px] px-2.5 py-1 text-[11px] font-medium bg-[#182030] border border-white/15 text-slate-200 rounded-md cursor-pointer"
+                        >
+                          ERP
+                        </button>
                       </div>
-                    </div>
-                    <div className="font-display text-sm font-bold text-slate-100">
-                      {best.title}
-                    </div>
-                    <p className="text-xs text-slate-400 leading-relaxed">{best.summary}</p>
-                    <div className="text-[11px] font-mono-tabular text-slate-300">
-                      {best.keySpecs.join(' · ')}
-                    </div>
-                    {renderExportActions(best)}
+                    )}
                   </div>
                 );
               })}
-            </div>
-          </section>
-        )}
-
-        {/* Deduplicated Complementary Models / Filtered Category Section */}
-        {secondaryItems.length > 0 && (
-          <section className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-sm sm:text-base font-semibold text-slate-100">
-                {showingAllWithoutSearch
-                  ? `Modelos Complementares da Biblioteca (${secondaryItems.length})`
-                  : `Modelos da Categoria Selecionada (${secondaryItems.length})`}
-              </h2>
-              <span className="text-[11px] font-mono-tabular text-slate-400">
-                Catálogo determinístico sem duplicatas
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              {secondaryItems.map((item) => {
-                const isActive = activePresetId === item.presetId;
-                return (
-                  <div
-                    key={item.id}
-                    className={`p-4 bg-[#111620] rounded-xl border space-y-2.5 ${
-                      item.isDeterministicGanReference
-                        ? 'border-emerald-400/60 ring-1 ring-emerald-500/20'
-                        : isActive
-                          ? 'border-emerald-400/70'
-                          : 'border-white/10'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-tabular">
-                      <span className={item.isCategoryBest ? 'text-amber-300 font-semibold' : 'text-slate-400'}>
-                        {item.isCategoryBest ? `★ Destaque · ${item.categoryLabel}` : item.categoryLabel}
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        {item.isDeterministicGanReference && item.ganReferenceCode && (
-                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/45 text-emerald-300 font-semibold">
-                            Ref. GAN Controlada · {item.ganReferenceCode}
-                          </span>
-                        )}
-                        <span className="text-sky-300">
-                          {item.standardBadge} · Lote {item.defaultBatchQty} un
-                        </span>
-                      </div>
-                    </div>
-                    <div className="font-display text-sm font-bold text-slate-100">
-                      {item.title}
-                    </div>
-                    <p className="text-xs text-slate-400 leading-relaxed">{item.summary}</p>
-                    <div className="text-[11px] font-mono-tabular text-slate-300">
-                      {item.keySpecs.join(' · ')}
-                    </div>
-                    {renderExportActions(item)}
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        )}
-
-        {/* Active Google Drive CAD Files Section */}
-        {googleAccessToken && driveFiles.length > 0 && (
-          <section className="p-4 sm:p-5 bg-[#111620] border border-emerald-500/30 rounded-2xl space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-xs font-semibold text-emerald-300">
-                <FolderOpen className="w-4 h-4" />
-                Modelos CAD Detectados no Seu Google Drive ({driveFiles.length})
-              </div>
-              <span className="text-[11px] font-mono-tabular text-slate-400">
-                {googleUserEmail}
-              </span>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {driveFiles.map((df) => (
-                <div
-                  key={df.id}
-                  className="p-3 bg-[#0c1017] border border-white/10 rounded-lg space-y-2 text-xs"
-                >
-                  <div className="font-semibold text-slate-100 truncate">{df.name}</div>
-                  <div className="text-[10px] font-mono-tabular text-slate-400">
-                    {df.size ? `${Math.max(1, Math.round(Number(df.size) / 1024))} KB` : 'Drive CAD'} ·{' '}
-                    {df.mimeType}
-                  </div>
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    <button
-                      type="button"
-                      disabled={importBusy}
-                      onClick={() => void handleImportDriveItem(df, 'cad')}
-                      className="px-2 py-1 text-[10px] font-medium bg-sky-500/20 border border-sky-400/40 text-sky-200 rounded cursor-pointer"
-                    >
-                      Abrir CAD
-                    </button>
-                    <button
-                      type="button"
-                      disabled={importBusy}
-                      onClick={() => void handleImportDriveItem(df, 'cam')}
-                      className="px-2 py-1 text-[10px] font-medium bg-amber-500/20 border border-amber-400/40 text-amber-200 rounded cursor-pointer"
-                    >
-                      Produzir CAM
-                    </button>
-                    <button
-                      type="button"
-                      disabled={importBusy}
-                      onClick={() => void handleImportDriveItem(df, 'erp')}
-                      className="px-2 py-1 text-[10px] font-semibold bg-emerald-500 text-slate-950 rounded cursor-pointer"
-                    >
-                      Cotar ERP
-                    </button>
-                  </div>
-                </div>
-              ))}
             </div>
           </section>
         )}

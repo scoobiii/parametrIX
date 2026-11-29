@@ -245,6 +245,31 @@ O projeto possui o bootstrap/seletor local em `src/kernel/llmBootstrap.ts`, que 
 
 Isso não baixa nem inicia um modelo automaticamente. A inferência offline só está comprovada quando um runtime local responde a `http://127.0.0.1:11434/api/tags` e há um modelo instalado. Sem essa resposta, o seletor está disponível, mas a rota recua para a resposta determinística do MCP Eye; não se deve declarar que o LLM local está executando.
 
+### 22. Chat Oficial de Produção, PersonaPlex Full-Duplex & Fila Prevayler (IAE UGEE1000BR)
+- **Chat ParametrIX de Produção (`AgentHarnessDock.tsx` + `qwenSimpleToolHarness.ts`)**: Integrado em `CAD`, `CAE`, `CAM`, `ERP` e `Media Studio 1.0` com troca dinâmica de objetos e processos sem download obrigatório de LLM.
+- **PersonaPlex Full-Duplex (`src/kernel/personaplexEngine.ts` + `https://github.com/scoobiii/personaplex`)**: Roteamento automático de computação em 3 camadas via `POST /api/personaplex/negotiate`:
+  1. **GCloud GPU** via conta Google autenticada quando endpoint configurado;
+  2. **GPU Local** Desktop/Mobile (`WebGPU` / Vulkan / DRI);
+  3. **Browser WASM + WebGPU paralelo** quando não há GPU dedicada.
+- **Ring Buffer Prevayler Anti-Queda (`src/kernel/prevaylerRingBufferQueue.ts` + SQLite `prevayler_batches`)**: Fraciona demandas complexas em tarefas atômicas (1 peça por vez para o `Qwen 0.5B` com validação VUC nativa **NURBS / BIM IFC / Grasshopper**), com retomada exata do último índice não comitado (`/api/harness/batch-queue*`).
+- **Novo Preset 11 — Turbina Nacional IAE UGEE1000BR a Etanol (`preset-iae-ugee1000br`)**: Malha 3D paramétrica em 7 estágios (Bellmouth, Impelidor Ti-6Al-4V, Compressor Axial, Câmara Anular a Etanol, Estator NGV Inconel 718 LPBF, Rotor 5-Eixos e Difusor de Exaustão).
+
+### 23. Ferramenta Automática de Diagnóstico Qwen 0.5B (Ecossistema) & Playbook `Q8_0`
+- Na aba **Ecossistema → Compute (20%)**, o diagnóstico consulta `GET /api/local-llm/diagnostics` (`inspectLocalQwenDiagnostics`) detectando SO/arquitetura, Node `>=22` vs Termux/proot-Debian, CPU/RAM, binários (`llama-completion`, `llama-cli`, `llama-server`, `ollama`), pesos `.gguf`, dataset RAG + SHA-256, WebGPU/WASM SIMD no navegador e comandos copiáveis com flags otimizadas `-c 2048 -ctk q8_0 -ctv q8_0 --flash-attn [--mlock]`.
+
+### 24. Documentação, OAuth/Credenciais (.env) & Link GitHub Docs
+- Guia completo de portais e URLs de callback (`/auth/callback`) para `GEMINI_API_KEY`, `APP_URL`, `MICROSOFT_OAUTH_*`, `ORACLE_OAUTH_*`, `ZOHO_OAUTH_*`, `DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `XAI_API_KEY` e `QWEN_API_KEY` em [`docs/ENV_CREDENTIALS_GUIDE.md`](docs/ENV_CREDENTIALS_GUIDE.md) e na ajuda do app.
+- Acesso rápido ao portal de documentação **GitHub Docs** (`scoobiii/parametrIX/tree/main/docs`) no cabeçalho desktop e no menu móvel de 3 barrinhas.
+
+### 25. Distribuição Oficial: Pacote NPM, Docker, Termux Nativo & Android App (PWA / APK)
+- Consulte [`docs/PACKAGING_DOCKER_NPM_ANDROID.md`](docs/PACKAGING_DOCKER_NPM_ANDROID.md) para detalhes de publicação.
+- **Pacote NPM + CLI (`parametrix`)**: `bin/parametrix-cli.mjs` com subcomandos `serve`, `doctor` e `vuc`.
+- **Docker / Compose**: [`Dockerfile`](Dockerfile) Node 22 + [`docker-compose.yml`](docker-compose.yml) com volumes persistentes SQLite, `proof/` e `models/`.
+- **Termux + proot-Debian ARM64**: [`scripts/termux_qwen_vuc_native.sh`](scripts/termux_qwen_vuc_native.sh) (anti-crash, resumável, sem `exit`/`pkill`).
+- **Android PWA Instalável & TWA APK**: Manifest + ícones reais (`192x192`, `512x512`, `maskable`) + Service Worker Workbox (`vite-plugin-pwa`) + indicador offline e botão de instalação na barra superior.
+
+---
+
 ## Como Publicar a GitPage no GitHub Pages
 
 1. Faça push do repositório para o GitHub mantendo a pasta `docs/index.html`.
@@ -255,13 +280,17 @@ Isso não baixa nem inicia um modelo automaticamente. A inferência offline só 
 ## Scripts & CI (`100% Cobertura V8`)
 
 ```bash
-npm run dev            # Inicia server.ts + WebSocket + Vite em http://localhost:3000 (e /gitpage)
-npm run lint           # Verificação de tipos TypeScript (tsc --noEmit)
-npm run test:coverage  # Suíte Vitest com 100% statements/branches/functions/lines (V8)
-npm run audit:cad      # Suíte de auditoria determinística do motor CAD/IPT/CAE/CAM (27 testes)
-npm run build          # Build de produção Vite (dist/)
-npm run vuc:proof      # Emite certificado formal SHA-256 + Ed25519 (proof/vuc-latest.json)
-npm run ci             # Gate obrigatório: lint + 100% coverage + audit:cad + build + vuc:proof
-npm run onboard        # Diagnóstico somente leitura do ambiente e do perfil MOBILE_LITE
-npm run start          # Servidor em produção (tsx server.ts)
+npm run dev              # Inicia server.ts + WebSocket + Vite em http://localhost:3000 (e /gitpage)
+npm run lint             # Verificação de tipos TypeScript (tsc --noEmit)
+npm run test:coverage    # Suíte Vitest com 100% statements/branches/functions/lines (V8)
+npm run audit:cad        # Suíte de auditoria determinística do motor CAD/IPT/CAE/CAM (27 testes)
+npm run build            # Build de produção Vite + PWA (dist/manifest.webmanifest + dist/sw.js)
+npm run vuc:proof        # Emite certificado formal SHA-256 + Ed25519 (proof/vuc-latest.json)
+npm run ci               # Gate obrigatório: lint + 100% coverage + audit:cad + build + vuc:proof
+npm run onboard          # Diagnóstico somente leitura do ambiente e do perfil MOBILE_LITE
+npm run termux:qwen-vuc  # Sonda nativa Qwen 0.5B + prova VUC em Termux/proot-Debian
+npm run pack:check       # Validação de empacotamento NPM (npm pack --dry-run)
+npm run docker:build     # Build da imagem Docker Node 22
+npm run start            # Servidor em produção (tsx server.ts)
 ```
+

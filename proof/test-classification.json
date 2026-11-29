@@ -1,6 +1,6 @@
 {
   "schema": "parametrix.test-classification.v1",
-  "files": 32,
+  "files": 38,
   "rows": [
     {
       "file": "tests/agentProvenanceHeader.test.ts",
@@ -39,9 +39,31 @@
       "productionMockRisk": false
     },
     {
+      "file": "tests/freecad_step_bridge_turbine.test.ts",
+      "classification": [
+        "fixture-determinística",
+        "integração-real"
+      ],
+      "productionMockRisk": false
+    },
+    {
       "file": "tests/ganConformityEngine.test.ts",
       "classification": [
         "fixture-determinística"
+      ],
+      "productionMockRisk": false
+    },
+    {
+      "file": "tests/gitPrOnlyGuard.test.ts",
+      "classification": [
+        "integração-real"
+      ],
+      "productionMockRisk": false
+    },
+    {
+      "file": "tests/githubActionsStatus.test.ts",
+      "classification": [
+        "unitário-determinístico"
       ],
       "productionMockRisk": false
     },
@@ -140,9 +162,30 @@
       "productionMockRisk": false
     },
     {
+      "file": "tests/openSourceEnginesAndGrabCad.test.ts",
+      "classification": [
+        "fixture-determinística"
+      ],
+      "productionMockRisk": false
+    },
+    {
+      "file": "tests/personaplexEngine.test.ts",
+      "classification": [
+        "unitário-determinístico"
+      ],
+      "productionMockRisk": false
+    },
+    {
       "file": "tests/plugins.test.ts",
       "classification": [
         "unitário-determinístico"
+      ],
+      "productionMockRisk": false
+    },
+    {
+      "file": "tests/prevaylerRingBufferQueue.test.ts",
+      "classification": [
+        "fixture-determinística"
       ],
       "productionMockRisk": false
     },
@@ -170,7 +213,7 @@
     {
       "file": "tests/ragEngine.test.ts",
       "classification": [
-        "unitário-determinístico"
+        "mock"
       ],
       "productionMockRisk": false
     },

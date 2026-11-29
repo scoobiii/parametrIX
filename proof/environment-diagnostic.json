@@ -5,7 +5,7 @@
   "mode": "ci",
   "platform": {
     "os": "linux",
-    "arch": "arm64",
+    "arch": "x64",
     "node": "v22.23.4"
   },
   "backends": [],
@@ -26,13 +26,13 @@
       "command": "python3",
       "role": "bridge",
       "available": true,
-      "output": "Python 3.12.3"
+      "output": "Python 3.11.2"
     },
     {
       "command": "git",
       "role": "source-control",
       "available": true,
-      "output": "git version 2.43.0"
+      "output": "git version 2.34.1"
     },
     {
       "command": "qwen",

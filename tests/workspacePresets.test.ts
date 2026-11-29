@@ -7,9 +7,10 @@ import {
 } from '../src/kernel/workspacePresets';
 
 describe('workspacePresets kernel', () => {
-  it('validates all 10 workspace presets and their optional imported models', () => {
+  it('validates all 11 workspace presets and their optional imported models', () => {
     expect(ACCEPTED_CAD_EXTENSIONS).toContain('.ipt');
-    expect(WORKSPACE_PROJECT_PRESETS).toHaveLength(10);
+    expect(WORKSPACE_PROJECT_PRESETS).toHaveLength(11);
+    expect(WORKSPACE_PROJECT_PRESETS.some((p) => p.id === 'preset-iae-ugee1000br')).toBe(true);
     for (const p of WORKSPACE_PROJECT_PRESETS) {
       if (p.buildImportedModel) {
         const model = p.buildImportedModel();

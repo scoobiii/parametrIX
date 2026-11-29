@@ -7,6 +7,8 @@ import {
   ExternalLink,
   Flame,
   FolderOpen,
+  GitBranch,
+  GitPullRequest,
   Leaf,
   Lock,
   LogIn,
@@ -15,6 +17,7 @@ import {
   Network,
   Palette,
   Puzzle,
+  RefreshCw,
   RotateCcw,
   Save,
   ShieldCheck,
@@ -39,6 +42,7 @@ const MediaStudioPanel = lazy(() => import('./components/MediaStudioPanel').then
 import { OfflineAuthModal } from './components/OfflineAuthModal';
 import { OnboardingHelpView } from './components/OnboardingHelpView';
 import { ParametricSidebar } from './components/ParametricSidebar';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallBanner';
 const PluginsSdkPanel = lazy(() => import('./components/PluginsSdkPanel').then(m => ({ default: m.PluginsSdkPanel })));
 import { type AreaWizardSubmission, ProjectWizardModal } from './components/ProjectWizardModal';
 import { ScoobiiiVucModal } from './components/ScoobiiiVucModal';
@@ -89,6 +93,16 @@ import {
   type HarnessRunResult,
 } from './kernel/qwenSimpleToolHarness';
 import {
+  resolvePersonaPlexComputePlan,
+  type PersonaPlexComputePlan,
+} from './kernel/personaplexEngine';
+import {
+  commitPrevaylerBatchStep,
+  fractionatePromptToPrevaylerBatch,
+  resumePrevaylerBatchFromCrash,
+  type PrevaylerBatchQueueState,
+} from './kernel/prevaylerRingBufferQueue';
+import {
   LmaxRingBuffer,
   resolveAdaptiveRingCapacity,
 } from './kernel/ringBuffer';
@@ -131,6 +145,13 @@ import {
   WORKSPACE_PROJECT_PRESETS,
   parseUploadedCadOrImageFile,
 } from './kernel/workspacePresets';
+import {
+  GITHUB_ACTIONS_RUNS_URL,
+  GITHUB_PULLS_URL,
+  extractProductionAndDevelopmentBadges,
+  type GitHubWorkflowBuildBadge,
+  type GitHubWorkflowRunInput,
+} from './kernel/githubActionsStatus';
 import {
   downloadDriveFileContent,
   ensureUserDriveProjectFolder,
@@ -301,7 +322,19 @@ export default function App() {
     cae: [],
     cam: [],
     erp: [],
+    studio: [],
   });
+  const [personaPlexPlan, setPersonaPlexPlan] = useState<PersonaPlexComputePlan | null>(() =>
+    resolvePersonaPlexComputePlan({
+      isGoogleLoggedIn: false,
+      hasWebGpuAdapter: typeof navigator !== 'undefined' && Boolean((navigator as { gpu?: unknown }).gpu),
+      cpuCores: typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 4 : 4,
+      freeRamGb: 4,
+    })
+  );
+  const [personaPlexVoiceActive, setPersonaPlexVoiceActive] = useState(false);
+  const [personaPlexVideoActive, setPersonaPlexVideoActive] = useState(false);
+  const [prevaylerBatch, setPrevaylerBatch] = useState<PrevaylerBatchQueueState | null>(null);
   // Session-only in-memory API keys (never persisted to localStorage, disk, or SQLite)
   const [harnessSessionKeys, setHarnessSessionKeys] = useState<Record<string, string>>({});
   const [harnessCustomBaseUrls, setHarnessCustomBaseUrls] = useState<Record<string, string>>({});
@@ -320,6 +353,20 @@ export default function App() {
   const [camRestartCount, setCamRestartCount] = useState(0);
   const [lastVoiceStatus, setLastVoiceStatus] = useState<string | null>(null);
   const [lastServerVucHex, setLastServerVucHex] = useState<string | null>(null);
+  const [ghBadges, setGhBadges] = useState<{
+    production: GitHubWorkflowBuildBadge;
+    development: GitHubWorkflowBuildBadge;
+  }>(() => extractProductionAndDevelopmentBadges([]));
+  const [ghPolling, setGhPolling] = useState(false);
+  const [ghLastCheckedAt, setGhLastCheckedAt] = useState<string | null>(null);
+  const [prPushBusy, setPrPushBusy] = useState(false);
+  const [prPushFeedback, setPrPushFeedback] = useState<{
+    ok: boolean;
+    message: string;
+    prUrl?: string;
+    compareUrl?: string;
+    command?: string;
+  } | null>(null);
   const [chatMessages, setChatMessages] = useState<EcosystemChatMessage[]>([]);
   const [chatError, setChatError] = useState<string | null>(null);
   const [remoteDispatchStatus, setRemoteDispatchStatus] = useState<string | null>(null);
@@ -1620,14 +1667,57 @@ export default function App() {
       } catch {
         // Offline fallback preserves bundled presets
       }
+      try {
+        const batchResp = await fetch('/api/harness/batch-queue');
+        if (batchResp.ok && active) {
+          const bData = (await batchResp.json()) as { activeBatch?: PrevaylerBatchQueueState | null };
+          if (bData.activeBatch) setPrevaylerBatch(bData.activeBatch);
+        }
+      } catch {
+        // Offline fallback
+      }
+    };
+
+    const fetchGitHubActionsBadges = async () => {
+      if (!active) return;
+      setGhPolling(true);
+      try {
+        const resp = await fetch(GITHUB_ACTIONS_RUNS_URL, {
+          headers: { Accept: 'application/vnd.github+json' },
+          cache: 'no-store',
+        });
+        if (!resp.ok) {
+          if (active) {
+            setGhBadges(extractProductionAndDevelopmentBadges([]));
+            setGhLastCheckedAt(new Date().toLocaleTimeString('pt-BR'));
+          }
+          return;
+        }
+        const data = (await resp.json()) as { workflow_runs?: GitHubWorkflowRunInput[] };
+        if (active) {
+          setGhBadges(extractProductionAndDevelopmentBadges(data.workflow_runs ?? []));
+          setGhLastCheckedAt(new Date().toLocaleTimeString('pt-BR'));
+        }
+      } catch {
+        if (active) {
+          setGhBadges(extractProductionAndDevelopmentBadges([]));
+          setGhLastCheckedAt(new Date().toLocaleTimeString('pt-BR'));
+        }
+      } finally {
+        if (active) setGhPolling(false);
+      }
     };
 
     void fetchResources();
     void fetchSqliteState();
     void fetchHarnessStatus();
+    void fetchGitHubActionsBadges();
     const resTimer = window.setInterval(() => {
       void fetchResources();
     }, 15000);
+    const ghTimer = window.setInterval(() => {
+      void fetchGitHubActionsBadges();
+    }, 30000);
 
     let ws: WebSocket | null = null;
     let reconnectTimer: number | null = null;
@@ -1810,6 +1900,7 @@ export default function App() {
     return () => {
       active = false;
       window.clearInterval(resTimer);
+      window.clearInterval(ghTimer);
       if (keepaliveTimer !== null) window.clearInterval(keepaliveTimer);
       if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
       if (ws) ws.close();
@@ -3052,6 +3143,143 @@ export default function App() {
     return result;
   };
 
+  const handleNegotiatePersonaPlex = async () => {
+    const hasWebGpu =
+      typeof navigator !== 'undefined' && Boolean((navigator as { gpu?: unknown }).gpu);
+    const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 4 : 4;
+    const isGoogle = Boolean(user?.email || backendProfile?.provider === 'google');
+    try {
+      const resp = await fetch('/api/personaplex/negotiate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          isGoogleLoggedIn: isGoogle,
+          hasWebGpuAdapter: hasWebGpu,
+          localGpuName: systemResources?.gpuName || '',
+        }),
+      });
+      if (resp.ok) {
+        const data = (await resp.json()) as { computePlan: PersonaPlexComputePlan };
+        setPersonaPlexPlan(data.computePlan);
+        setLastVoiceStatus(`PersonaPlex: ${data.computePlan.tierLabel}`);
+        return;
+      }
+    } catch {
+      // Offline fallback below
+    }
+    const localPlan = resolvePersonaPlexComputePlan({
+      isGoogleLoggedIn: isGoogle,
+      hasWebGpuAdapter: hasWebGpu,
+      localGpuName: systemResources?.gpuName || '',
+      cpuCores: cores,
+      freeRamGb: systemResources?.freeRamGb ?? 4,
+    });
+    setPersonaPlexPlan(localPlan);
+  };
+
+  const handleEnqueuePrevaylerBatch = async (prompt: string) => {
+    try {
+      const resp = await fetch('/api/harness/batch-queue', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt }),
+      });
+      if (resp.ok) {
+        const data = (await resp.json()) as { batch: PrevaylerBatchQueueState };
+        setPrevaylerBatch(data.batch);
+        setLastVoiceStatus(
+          `Lote Prevayler ${data.batch.batchId}: ${data.batch.items.length} peças prontas no Ring Buffer.`
+        );
+        return;
+      }
+    } catch {
+      // Offline fallback
+    }
+    const localBatch = fractionatePromptToPrevaylerBatch({ prompt });
+    setPrevaylerBatch(localBatch);
+  };
+
+  const handleStepPrevaylerBatch = async () => {
+    const activeBatch = prevaylerBatch;
+    if (!activeBatch) return;
+    const liveContext = buildHarnessLiveContext();
+    try {
+      const resp = await fetch('/api/harness/batch-queue/step', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          batchId: activeBatch.batchId,
+          engineId: sqliteProfile.offlineMode ? 'local-llm' : harnessEngineId,
+          context: liveContext,
+        }),
+      });
+      if (resp.ok) {
+        const data = (await resp.json()) as {
+          batch: PrevaylerBatchQueueState;
+          stepResult?: HarnessRunResult | null;
+        };
+        setPrevaylerBatch(data.batch);
+        if (data.stepResult) {
+          applyHarnessActions(data.stepResult.actionsToApply);
+          const entryId = `pv-${Date.now().toString(36)}`;
+          setHarnessHistoryByLayer((prev) => ({
+            ...prev,
+            [data.stepResult!.layer]: [
+              { id: entryId, prompt: `[Prevayler] ${data.stepResult!.activeProject.title}`, result: data.stepResult! },
+              ...prev[data.stepResult!.layer],
+            ].slice(0, 20),
+          }));
+          setLastVoiceStatus(
+            `Prevayler Slot OK · Cursor ${data.batch.sequenceCursor}/${data.batch.items.length}`
+          );
+        }
+        return;
+      }
+    } catch {
+      // Offline fallback below
+    }
+    const nextPending = activeBatch.items.find((it) => it.status === 'pending');
+    if (!nextPending) return;
+    const stepResult = executeQwenSimpleToolHarness({
+      layer: nextPending.layer,
+      prompt: nextPending.atomicPrompt,
+      engineId: 'local-llm',
+      projects: harnessProjects,
+      context: liveContext,
+    });
+    applyHarnessActions(stepResult.actionsToApply);
+    setPrevaylerBatch(
+      commitPrevaylerBatchStep(activeBatch, {
+        resultSummary: stepResult.reply,
+        stepVucHash: stepResult.vucHash,
+        ok: stepResult.geometryValidation.validated,
+      })
+    );
+  };
+
+  const handleResumePrevaylerBatch = async () => {
+    if (!prevaylerBatch) return;
+    try {
+      const resp = await fetch('/api/harness/batch-queue/resume', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ batchId: prevaylerBatch.batchId }),
+      });
+      if (resp.ok) {
+        const data = (await resp.json()) as { batch: PrevaylerBatchQueueState };
+        setPrevaylerBatch(data.batch);
+        setLastVoiceStatus(
+          `Retomado do Ring Buffer Prevayler no índice ${data.batch.sequenceCursor}.`
+        );
+        return;
+      }
+    } catch {
+      // Offline fallback
+    }
+    const { resumedState } = resumePrevaylerBatchFromCrash(prevaylerBatch);
+    setPrevaylerBatch(resumedState);
+  };
+
   const makeHarnessDockProps = (
     layer: HarnessLayer
   ): Omit<AgentHarnessDockProps, 'layer' | 'title'> => ({
@@ -3073,6 +3301,16 @@ export default function App() {
     onChangeCustomBaseUrl: (providerId, baseUrl) =>
       setHarnessCustomBaseUrls((prev) => ({ ...prev, [providerId]: baseUrl })),
     providerEnvStatuses: harnessProviderEnvStatuses,
+    personaPlexPlan,
+    personaPlexVoiceActive,
+    personaPlexVideoActive,
+    onTogglePersonaPlexVoice: () => setPersonaPlexVoiceActive((v) => !v),
+    onTogglePersonaPlexVideo: () => setPersonaPlexVideoActive((v) => !v),
+    onNegotiatePersonaPlex: handleNegotiatePersonaPlex,
+    prevaylerBatch,
+    onEnqueuePrevaylerBatch: handleEnqueuePrevaylerBatch,
+    onStepPrevaylerBatch: handleStepPrevaylerBatch,
+    onResumePrevaylerBatch: handleResumePrevaylerBatch,
   });
 
   const handleSendMultiAgentPrompt = async (
@@ -3591,6 +3829,89 @@ export default function App() {
     }
   };
 
+  const handleRefreshGitHubActions = async () => {
+    setGhPolling(true);
+    try {
+      const resp = await fetch(GITHUB_ACTIONS_RUNS_URL, {
+        headers: { Accept: 'application/vnd.github+json' },
+        cache: 'no-store',
+      });
+      if (!resp.ok) {
+        setGhBadges(extractProductionAndDevelopmentBadges([]));
+      } else {
+        const data = (await resp.json()) as { workflow_runs?: GitHubWorkflowRunInput[] };
+        setGhBadges(extractProductionAndDevelopmentBadges(data.workflow_runs ?? []));
+      }
+    } catch {
+      setGhBadges(extractProductionAndDevelopmentBadges([]));
+    } finally {
+      setGhLastCheckedAt(new Date().toLocaleTimeString('pt-BR'));
+      setGhPolling(false);
+    }
+  };
+
+  const handlePushViaPr = async () => {
+    setPrPushBusy(true);
+    try {
+      const resp = await fetch('/api/git/push-pr', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: `feat(parametrix): ${partProfile.partName} via Pull Request`,
+        }),
+      });
+      const data = (await resp.json()) as {
+        ok?: boolean;
+        branch?: string;
+        prUrl?: string;
+        compareUrl?: string;
+        pullsUrl?: string;
+        command?: string;
+        message?: string;
+      };
+      if (data.ok) {
+        setPrPushFeedback({
+          ok: true,
+          message: `Branch ${data.branch ?? 'pr/*'} enviada (Push só via PR).`,
+          prUrl: data.prUrl,
+          compareUrl: data.compareUrl,
+        });
+      } else {
+        setPrPushFeedback({
+          ok: false,
+          message:
+            data.message ||
+            'Branch main protegida contra push direto. Envie via Pull Request usando npm run git:pr.',
+          prUrl: data.pullsUrl ?? GITHUB_PULLS_URL,
+          compareUrl: data.compareUrl,
+          command: data.command ?? 'npm run git:pr',
+        });
+      }
+    } catch {
+      setPrPushFeedback({
+        ok: false,
+        message: 'main protegida contra push direto. Use `npm run git:pr` no clone local ou abra o PR no GitHub.',
+        prUrl: GITHUB_PULLS_URL,
+        command: 'npm run git:pr',
+      });
+    } finally {
+      setPrPushBusy(false);
+    }
+  };
+
+  const renderWorkflowBadgeTone = (state: GitHubWorkflowBuildBadge['state']) => {
+    if (state === 'passing') {
+      return 'border-emerald-400/40 bg-emerald-500/12 text-emerald-200 hover:border-emerald-300/70';
+    }
+    if (state === 'failing') {
+      return 'border-rose-400/45 bg-rose-500/15 text-rose-200 hover:border-rose-300/70';
+    }
+    if (state === 'running') {
+      return 'border-amber-400/45 bg-amber-500/15 text-amber-200 hover:border-amber-300/70';
+    }
+    return 'border-slate-500/35 bg-slate-800/70 text-slate-300 hover:border-slate-400/60';
+  };
+
   return (
     <div
       className="w-full h-full flex flex-col bg-[#0b0e14] text-slate-100 overflow-hidden"
@@ -3719,7 +4040,21 @@ export default function App() {
           </div>
         </nav>
 
-        <div className="flex items-center shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
+          <PWAInstallButton compact />
+
+          <a
+            href="https://github.com/scoobiii/parametrIX/tree/main/docs"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="GitHub Docs e Credenciais"
+            title="Documentação GitHub Docs (Onde obter chaves .env, Docker, NPM, Termux APK)"
+            className="min-h-[40px] min-w-[40px] flex items-center justify-center px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:text-sky-300 hover:bg-white/10 border border-white/12 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          >
+            <BookOpen className="w-4 h-4 text-sky-400 shrink-0" />
+            <span className="hidden xl:inline ml-1.5">Docs</span>
+          </a>
+
           {authReady && isAuthenticatedSession ? (
             <button
               type="button"
@@ -3760,6 +4095,141 @@ export default function App() {
           )}
         </div>
       </header>
+
+      {/* GitHub Actions Real-Time Status (Produção & Desenvolvimento) + Push só via PR */}
+      <section
+        aria-label="Status do GitHub Actions e Pull Request"
+        className="px-3 sm:px-6 py-1.5 bg-[#0c111a] border-b border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0 z-20"
+      >
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <span className="inline-flex items-center gap-1.5 text-slate-300 font-semibold whitespace-nowrap">
+            <GitBranch className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+            <span>GitHub Actions</span>
+            <span className="text-slate-500 font-mono-tabular hidden sm:inline">
+              · main protegida (PR)
+            </span>
+          </span>
+
+          <a
+            href={ghBadges.production.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`Workflow Produção ${ghBadges.production.statusLabel}`}
+            title={`${ghBadges.production.workflowName} · ${ghBadges.production.branch} (${ghBadges.production.shortSha})`}
+            className={`inline-flex items-center gap-1.5 px-2 py-0.5 border font-mono-tabular transition-colors whitespace-nowrap ${renderWorkflowBadgeTone(
+              ghBadges.production.state
+            )}`}
+          >
+            <span className="font-semibold">PROD</span>
+            <span>{ghBadges.production.statusLabel}</span>
+            <span className="text-slate-400 hidden md:inline">
+              #{ghBadges.production.runNumber ?? '--'} · {ghBadges.production.shortSha}
+            </span>
+          </a>
+
+          <a
+            href={ghBadges.development.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`Workflow Desenvolvimento ${ghBadges.development.statusLabel}`}
+            title={`${ghBadges.development.workflowName} · ${ghBadges.development.branch} (${ghBadges.development.event})`}
+            className={`inline-flex items-center gap-1.5 px-2 py-0.5 border font-mono-tabular transition-colors whitespace-nowrap ${renderWorkflowBadgeTone(
+              ghBadges.development.state
+            )}`}
+          >
+            <span className="font-semibold">DEV</span>
+            <span>{ghBadges.development.statusLabel}</span>
+            <span className="text-slate-400 hidden md:inline">
+              {ghBadges.development.branch}
+            </span>
+          </a>
+
+          <button
+            type="button"
+            onClick={() => void handleRefreshGitHubActions()}
+            disabled={ghPolling}
+            aria-label="Atualizar badges do GitHub Actions"
+            title={
+              ghLastCheckedAt
+                ? `Atualizado às ${ghLastCheckedAt}`
+                : 'Atualizar workflows do GitHub Actions'
+            }
+            className="inline-flex items-center gap-1 px-2 py-0.5 border border-white/15 bg-white/5 hover:bg-white/10 text-slate-300 disabled:opacity-50 cursor-pointer"
+          >
+            <RefreshCw className={`w-3 h-3 ${ghPolling ? 'animate-spin' : ''}`} />
+            <span className="hidden sm:inline">Atualizar</span>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <a
+            href={GITHUB_PULLS_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Abrir Pull Requests no GitHub"
+            className="px-2 py-0.5 border border-white/15 text-slate-300 hover:text-white hover:border-sky-400/50 inline-flex items-center gap-1 whitespace-nowrap"
+          >
+            <ExternalLink className="w-3 h-3 text-sky-400" />
+            <span>PRs</span>
+          </a>
+
+          <button
+            type="button"
+            onClick={() => void handlePushViaPr()}
+            disabled={prPushBusy}
+            aria-label="Enviar push somente via Pull Request"
+            title="Repo protegido contra push direto na main — cria branch e envia via Pull Request"
+            className="px-2.5 py-0.5 bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-sky-100 font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+          >
+            <GitPullRequest className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+            <span>{prPushBusy ? 'Criando PR...' : 'Push (PR)'}</span>
+          </button>
+        </div>
+      </section>
+
+      {prPushFeedback && (
+        <div
+          role="status"
+          className={`px-3 sm:px-6 py-2 border-b text-xs flex flex-wrap items-center justify-between gap-2 ${
+            prPushFeedback.ok
+              ? 'bg-emerald-950/50 border-emerald-400/35 text-emerald-100'
+              : 'bg-amber-950/45 border-amber-400/35 text-amber-100'
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <GitPullRequest className="w-4 h-4 shrink-0" />
+            <span>{prPushFeedback.message}</span>
+            {prPushFeedback.command && (
+              <code className="px-1.5 py-0.5 bg-black/40 border border-white/10 font-mono-tabular text-[11px]">
+                {prPushFeedback.command}
+              </code>
+            )}
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {(prPushFeedback.compareUrl || prPushFeedback.prUrl) && (
+              <a
+                href={prPushFeedback.compareUrl || prPushFeedback.prUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-2.5 py-1 bg-sky-500/25 border border-sky-400/45 text-sky-100 font-semibold inline-flex items-center gap-1"
+              >
+                <ExternalLink className="w-3 h-3" />
+                <span>Abrir PR no GitHub</span>
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={() => setPrPushFeedback(null)}
+              aria-label="Fechar aviso de Pull Request"
+              className="p-1 text-slate-300 hover:text-white cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      <OfflineIndicator />
 
       {activeTab !== 'onboarding' && (
         <AgentVoiceCommandBar
@@ -4669,6 +5139,7 @@ export default function App() {
             onNavigateTab={handleTabSwitch}
             onRecordDeliverable={recordDeliverable}
             onAddErpRecord={handleAddErpRecord}
+            harnessDockProps={makeHarnessDockProps('studio')}
           />
         )}
       </main>
@@ -4848,17 +5319,17 @@ export default function App() {
               </div>
             </div>
 
-            <div className="p-4 border-t border-white/10 grid grid-cols-2 gap-2">
+            <div className="p-4 border-t border-white/10 grid grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => {
                   setMobileMenuOpen(false);
                   setScoobiiiModalOpen(true);
                 }}
-                className="min-h-[44px] px-3 py-2 rounded-xl border border-emerald-400/35 bg-emerald-500/10 text-emerald-200 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                className="min-h-[44px] px-2.5 py-2 rounded-xl border border-emerald-400/35 bg-emerald-500/10 text-emerald-200 text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer"
               >
                 <Sigma className="w-4 h-4 shrink-0" />
-                <span>Prova VUC</span>
+                <span>VUC</span>
               </button>
 
               <a
@@ -4866,10 +5337,21 @@ export default function App() {
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => setMobileMenuOpen(false)}
-                className="min-h-[44px] px-3 py-2 rounded-xl border border-sky-400/35 bg-sky-500/10 text-sky-200 text-xs font-semibold flex items-center justify-center gap-1.5"
+                className="min-h-[44px] px-2.5 py-2 rounded-xl border border-sky-400/35 bg-sky-500/10 text-sky-200 text-xs font-semibold flex items-center justify-center gap-1"
               >
                 <ExternalLink className="w-4 h-4 shrink-0" />
                 <span>GitPage</span>
+              </a>
+
+              <a
+                href="https://github.com/scoobiii/parametrIX/tree/main/docs"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setMobileMenuOpen(false)}
+                className="min-h-[44px] px-2.5 py-2 rounded-xl border border-cyan-400/35 bg-cyan-500/10 text-cyan-200 text-xs font-semibold flex items-center justify-center gap-1"
+              >
+                <BookOpen className="w-4 h-4 shrink-0" />
+                <span>Docs</span>
               </a>
             </div>
           </aside>

@@ -9,6 +9,7 @@ import {
   createDefaultAgentForRole,
 } from '../kernel/ecosystemErpLogistics';
 import { computeDeterministicVucHash } from '../kernel/vucHash';
+import type { PrevaylerBatchQueueState } from '../kernel/prevaylerRingBufferQueue';
 import type {
   AuthProviderKind,
   AuthUserProfile,
@@ -214,6 +215,16 @@ export class ParametrixSqliteStore {
         payload_json TEXT NOT NULL,
         vuc_hash TEXT NOT NULL,
         created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS prevayler_batches (
+        batch_id TEXT PRIMARY KEY,
+        status TEXT NOT NULL,
+        sequence_cursor INTEGER NOT NULL,
+        last_committed_index INTEGER NOT NULL,
+        snapshot_vuc TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
       );
     `);
 
@@ -1507,5 +1518,45 @@ export class ParametrixSqliteStore {
       { clearedCount }
     );
     return { clearedCount, jobs: [], vucHash: proof.vucHash };
+  }
+
+  public savePrevaylerBatch(state: PrevaylerBatchQueueState): PrevaylerBatchQueueState {
+    this.db
+      .prepare(
+        `INSERT INTO prevayler_batches (
+          batch_id, status, sequence_cursor, last_committed_index, snapshot_vuc, payload_json, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(batch_id) DO UPDATE SET
+          status = excluded.status,
+          sequence_cursor = excluded.sequence_cursor,
+          last_committed_index = excluded.last_committed_index,
+          snapshot_vuc = excluded.snapshot_vuc,
+          payload_json = excluded.payload_json,
+          updated_at = excluded.updated_at`
+      )
+      .run(
+        state.batchId,
+        state.status,
+        state.sequenceCursor,
+        state.lastCommittedIndex,
+        state.snapshotVucHash,
+        JSON.stringify(state),
+        state.updatedAtIso
+      );
+    return state;
+  }
+
+  public getPrevaylerBatch(batchId: string): PrevaylerBatchQueueState | null {
+    const row = this.db
+      .prepare('SELECT payload_json FROM prevayler_batches WHERE batch_id = ?')
+      .get(batchId) as { payload_json: string } | undefined;
+    return row ? (JSON.parse(row.payload_json) as PrevaylerBatchQueueState) : null;
+  }
+
+  public listPrevaylerBatches(limit = 20): PrevaylerBatchQueueState[] {
+    const rows = this.db
+      .prepare('SELECT payload_json FROM prevayler_batches ORDER BY updated_at DESC LIMIT ?')
+      .all(limit) as { payload_json: string }[];
+    return rows.map((r) => JSON.parse(r.payload_json) as PrevaylerBatchQueueState);
   }
 }

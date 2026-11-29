@@ -212,6 +212,14 @@ const CATEGORY_CONFIG_BY_PRESET: Record<
     catalogSearchTags: 'silicon interposer chiplet heat spreader laser STEP',
     keySpecs: ['7nm Pré-Silício CMOS', 'Laser Fibra Sub-Micrométrico', 'Uso Interno'],
   },
+  'preset-iae-ugee1000br': {
+    categoryId: 'aeroespacial',
+    isCategoryBest: false,
+    recommendedArea: 'cad',
+    defaultBatchQty: 4,
+    catalogSearchTags: 'turbina nacional IAE UGEE1000BR etanol turbogas gas turbine 7 modules STEP',
+    keySpecs: ['AS9100 · Etanol Industrial', '7 Módulos B-Rep/OBJ', 'Ti-6Al-4V / Inconel · 5-Eixos'],
+  },
 };
 
 export const LIBRARY_CATALOG_ITEMS: LibraryCatalogItem[] = WORKSPACE_PROJECT_PRESETS.map((preset) => {

@@ -1,0 +1,22 @@
+# Runtime databases, local models, caches & test artifacts
+node_modules/
+coverage/
+data/
+models/
+.cache/
+.env
+.env.local
+*.db
+*.sqlite*
+*.log
+*.tgz
+
+# AI Studio chat attachments not used by the runtime application
+public/assets/aistudio/Screenshot_*
+dist/assets/aistudio/Screenshot_*
+public/assets/aistudio/Paste_*
+dist/assets/aistudio/Paste_*
+public/assets/aistudio/install_x5f_*
+dist/assets/aistudio/install_x5f_*
+public/assets/aistudio/HX8*
+dist/assets/aistudio/HX8*

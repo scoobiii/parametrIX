@@ -9,7 +9,15 @@ import {
 } from './cadFormats';
 import { convertImageToCadModel, isRasterImageFilename } from './imageToCad';
 import { buildSpurGearModel } from './spurGear';
-import { buildRhinoFrostbiteRackObj, buildRhinoRockShoxForkObj } from './rhinoGeometryEngine';
+import {
+  buildRhinoFrostbiteRackObj,
+  buildRhinoIaeUgee1000brTurbineObj,
+  buildRhinoLpbfBracketObj,
+  buildRhinoRoboticGripperObj,
+  buildRhinoRockShoxForkObj,
+  buildRhinoSlaMicrofluidicMoldObj,
+  buildRhinoSocInterposerObj,
+} from './rhinoGeometryEngine';
 import type {
   ApplicationSegment,
   CadFeatureOperation,
@@ -403,6 +411,8 @@ export const WORKSPACE_PROJECT_PRESETS: FullWorkspacePreset[] = [
     },
     materialFinish: 'carbon-fiber',
     displayMode: 'component-pbr',
+    buildImportedModel: () =>
+      parseOBJ(buildRhinoRoboticGripperObj(), 'Efetuador_KUKA_6Eixos_CFRP.obj'),
   },
   {
     id: 'preset-frostbite-rack',
@@ -500,6 +510,8 @@ export const WORKSPACE_PROJECT_PRESETS: FullWorkspacePreset[] = [
       manufacturer: 'Parametrix Semiconductor Lab',
       modelCode: 'SOC-CPO-7NM-H',
     },
+    buildImportedModel: () =>
+      parseOBJ(buildRhinoSocInterposerObj(), 'Interposer_SoC_7nm_CMOS_CPO.obj'),
   },
   {
     id: 'preset-metal-powder',
@@ -542,6 +554,8 @@ export const WORKSPACE_PROJECT_PRESETS: FullWorkspacePreset[] = [
     },
     materialFinish: 'titanium',
     displayMode: 'component-pbr',
+    buildImportedModel: () =>
+      parseOBJ(buildRhinoLpbfBracketObj(), 'Suporte_LPBF_Ti6Al4V_Lattice.obj'),
   },
   {
     id: 'preset-resin-sla',
@@ -584,5 +598,56 @@ export const WORKSPACE_PROJECT_PRESETS: FullWorkspacePreset[] = [
     },
     materialFinish: 'glass',
     displayMode: 'component-pbr',
+    buildImportedModel: () =>
+      parseOBJ(buildRhinoSlaMicrofluidicMoldObj(), 'Molde_Microfluidico_SLA_405nm.obj'),
+  },
+  {
+    id: 'preset-iae-ugee1000br',
+    title: 'Turbina Nacional IAE UGEE1000BR a Etanol (7 Módulos)',
+    badge: 'AS9100 · Turbomáquina Etanol',
+    subtitle: 'Conjunto propulsivo aeronáutico nacional IAE UGEE1000BR em 7 subconjuntos modulares para entrega em lote Prevayler/VUC.',
+    segment: 'aeroespacial',
+    graphTemplateId: 'tpl-turbine-5axis',
+    designParams: {
+      preset: 'impeller',
+      spanX: 295,
+      spanY: 124,
+      archHeight: 62,
+      waveAmplitude: 14,
+      twistDeg: 38,
+      thicknessMm: 7.5,
+      uDivisions: 36,
+      vDivisions: 36,
+      ribCountU: 7,
+      ribCountV: 5,
+      ribHeightMm: 18,
+      attractorStrength: 10,
+    },
+    camSettings: {
+      machineType: 'cnc-5axis',
+      strategy: 'isoparm',
+      toolId: 'tool-ball-4',
+      stepoverPct: 14,
+      stepdownMm: 0.8,
+      stockMarginMm: 0.12,
+      safeZMm: 30,
+      cutSpeedMultiplier: 1.0,
+      postFormat: 'fanuc-nc',
+    },
+    feaSettings: {
+      loadNewtons: 8400,
+      supportMode: 'cantilever-u',
+      loadPattern: 'center-point',
+      targetSafetyFactor: 2.3,
+    },
+    materialFinish: 'titanium',
+    displayMode: 'component-pbr',
+    partProfileOverride: {
+      partName: 'Turbina IAE UGEE1000BR Ciclo Etanol (7 Módulos)',
+      manufacturer: 'IAE / Referência Industrial Aeroespacial BR',
+      modelCode: 'IAE-UGEE1000BR-ETANOL',
+    },
+    buildImportedModel: () =>
+      parseOBJ(buildRhinoIaeUgee1000brTurbineObj(), 'IAE_UGEE1000BR_Turbina_Etanol.obj'),
   },
 ];

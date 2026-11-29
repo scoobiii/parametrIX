@@ -22,3 +22,4 @@ bun.lock
 models/llama-bin/
 models/qwen/*.gguf
 models/*.tar.gz
+*.tgz

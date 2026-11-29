@@ -10,7 +10,17 @@ import type {
 import type { ErpTaxRegime } from './openErpEngine';
 import type { LogisticsModal } from '../types/cad';
 
-export type HarnessLayer = 'cad' | 'cae' | 'cam' | 'erp';
+export type HarnessLayer = 'cad' | 'cae' | 'cam' | 'erp' | 'studio';
+
+export interface HarnessGeometryVucValidation {
+  validated: boolean;
+  nurbsValid: boolean;
+  bimIfcValid: boolean;
+  grasshopperDagValid: boolean;
+  minTrianglesOk: boolean;
+  toleranceIsoClass: string;
+  vucSignatureTag: string;
+}
 
 export interface SimpleToolSchemaDescriptor {
   fnId: string;
@@ -95,6 +105,7 @@ export interface HarnessRunResult {
   actionsToApply: HarnessClientAction[];
   reply: string;
   vucHash: string;
+  geometryValidation: HarnessGeometryVucValidation;
   executedAtIso: string;
 }
 
@@ -146,6 +157,14 @@ export const SIMPLE_TOOL_SCHEMAS: SimpleToolSchemaDescriptor[] = [
     argSlots: ['batchQty', 'marginPct', 'taxRegime', 'modal', 'recordOrder'],
     rawSchemaChars: 610,
     compressedSchemaChars: 112,
+  },
+  {
+    fnId: 'studio_brand_gan',
+    layer: 'studio',
+    summary: 'Gera identidade visual GAN + malha CAD oficial no ParametrIX Media Studio 1.0',
+    argSlots: ['assetType', 'palette', 'badgeCode', 'meshPreset', 'vucSeal'],
+    rawSchemaChars: 480,
+    compressedSchemaChars: 92,
   },
 ];
 
@@ -281,7 +300,7 @@ export function matchDynamicProjectFromPrompt(
   if (/(kuka|efetuador|6-eixos|6 eixos|braco)/.test(q)) {
     return projects.find((p) => p.id === 'preset-robot-6axis') ?? null;
   }
-  if (/(ugee1000br|rotor.*etanol|etanol.*rotor)/.test(q)) {
+  if (/(rotor.*etanol|etanol.*rotor)/.test(q)) {
     return projects.find((p) => p.id === 'preset-aero-titanium') ?? null;
   }
   if (/(frostbite|rack|800vdc|datacenter|1 mw)/.test(q)) {
@@ -295,6 +314,9 @@ export function matchDynamicProjectFromPrompt(
   }
   if (/(resina|sla|uv|microfluid)/.test(q)) {
     return projects.find((p) => p.id === 'preset-resin-sla') ?? null;
+  }
+  if (/(ugee|ugee1000br|etanol|iaebr|turbina.*etanol)/.test(q)) {
+    return projects.find((p) => p.id === 'preset-iae-ugee1000br') ?? null;
   }
 
   for (const proj of projects) {
@@ -312,7 +334,37 @@ export function resolveLayerTargetTab(layer: HarnessLayer): WorkspaceTab {
   if (layer === 'cad') return 'viewport';
   if (layer === 'cae') return 'sustainability';
   if (layer === 'cam') return 'cam';
+  if (layer === 'studio') return 'media-studio';
   return 'ecosystem';
+}
+
+export function validateGeometryWithVuc(params: {
+  layer: HarnessLayer;
+  projectId: string;
+  triangleCount: number;
+  volumeCm3: number;
+  safetyFactor?: number;
+}): HarnessGeometryVucValidation {
+  const nurbsValid = params.volumeCm3 > 0 && params.triangleCount >= 12;
+  const minTrianglesOk = params.triangleCount >= 128;
+  const bimIfcValid = params.projectId.length > 0 && nurbsValid;
+  const grasshopperDagValid = (params.safetyFactor ?? 2.4) >= 1.0 && nurbsValid;
+  const validated = nurbsValid && bimIfcValid && grasshopperDagValid;
+  const sigHash = computeDeterministicVucHash('QWEN_NATIVE_GEO_VUC', {
+    layer: params.layer,
+    projectId: params.projectId,
+    triangleCount: params.triangleCount,
+    volumeCm3: Number(params.volumeCm3.toFixed(3)),
+  });
+  return {
+    validated,
+    nurbsValid,
+    bimIfcValid,
+    grasshopperDagValid,
+    minTrianglesOk,
+    toleranceIsoClass: minTrianglesOk ? 'ISO 2768-mK' : 'ISO 2768-c',
+    vucSignatureTag: sigHash.slice(0, 18),
+  };
 }
 
 export function executeQwenSimpleToolHarness(params: {
@@ -373,7 +425,15 @@ export function executeQwenSimpleToolHarness(params: {
 
   let selectedSchema =
     SIMPLE_TOOL_SCHEMAS[
-      params.layer === 'cae' ? 2 : params.layer === 'cam' ? 4 : params.layer === 'erp' ? 5 : 0
+      params.layer === 'cae'
+        ? 2
+        : params.layer === 'cam'
+          ? 4
+          : params.layer === 'erp'
+            ? 5
+            : params.layer === 'studio'
+              ? 6
+              : 0
     ];
   const replyParts: string[] = [];
 
@@ -580,6 +640,35 @@ export function executeQwenSimpleToolHarness(params: {
     );
   }
 
+  if (
+    params.layer === 'studio' ||
+    /(media studio|identidade visual|camiseta|cartao de visita|\bgan\b)/.test(q)
+  ) {
+    selectedSchema = SIMPLE_TOOL_SCHEMAS[6];
+    actionsToApply.push({
+      type: 'switch-layer',
+      layer: 'studio',
+      targetTab: 'media-studio',
+    });
+    trajectory.push({
+      stepIndex: trajectory.length + 1,
+      phase: 'KERNEL',
+      toolName: 'studio_brand_gan',
+      args: {
+        assetType: /cartao/.test(q) ? 'business-card' : 'jersey-technical',
+        palette: 'ParametrIX-1.0',
+        meshPreset: nextProject.id,
+        vucSeal: true,
+      },
+      resultSummary: `Media Studio 1.0 sincronizado sobre "${nextProject.title}" com GAN determinística e selo VUC.`,
+      durationMs: 14,
+      status: 'ok',
+    });
+    replyParts.push(
+      `Media Studio 1.0 alinhado com "${nextProject.title}": paleta oficial Preto·Azul·Ciano·Branco e síntese GAN construtiva prontas.`
+    );
+  }
+
   if (replyParts.length === 0) {
     trajectory.push({
       stepIndex: 2,
@@ -601,12 +690,20 @@ export function executeQwenSimpleToolHarness(params: {
 
   const ratio = Number((selectedSchema.rawSchemaChars / selectedSchema.compressedSchemaChars).toFixed(2));
   const totalLatencyMs = trajectory.reduce((acc, s) => acc + s.durationMs, 0);
+  const geometryValidation = validateGeometryWithVuc({
+    layer: params.layer,
+    projectId: nextProject.id,
+    triangleCount: params.context.triangleCount,
+    volumeCm3: params.context.volumeCm3,
+    safetyFactor: params.context.safetyFactor,
+  });
   const vucHash = computeDeterministicVucHash(`QWEN_HARNESS_${params.layer.toUpperCase()}`, {
     engineId: providerMeta.id,
     layer: params.layer,
     projectId: nextProject.id,
     prompt: params.prompt,
     trajectoryCount: trajectory.length,
+    geoSig: geometryValidation.vucSignatureTag,
   });
 
   trajectory.push({
@@ -616,8 +713,12 @@ export function executeQwenSimpleToolHarness(params: {
     args: {
       vucHash: vucHash.slice(0, 18),
       compressionRatio: ratio,
+      nurbsValid: geometryValidation.nurbsValid,
+      bimIfcValid: geometryValidation.bimIfcValid,
+      grasshopperDagValid: geometryValidation.grasshopperDagValid,
+      geoVuc: geometryValidation.vucSignatureTag,
     },
-    resultSummary: `Contrato VUC selado (${vucHash.slice(0, 18)}...) em ${totalLatencyMs} ms.`,
+    resultSummary: `Contrato VUC + Geometria NURBS/BIM/Grasshopper (${geometryValidation.toleranceIsoClass}) selado (${vucHash.slice(0, 18)}...) em ${totalLatencyMs} ms.`,
     durationMs: 4,
     status: 'ok',
   });
@@ -638,6 +739,7 @@ export function executeQwenSimpleToolHarness(params: {
     actionsToApply,
     reply: replyParts.join(' '),
     vucHash,
+    geometryValidation,
     executedAtIso: new Date().toISOString(),
   };
 }

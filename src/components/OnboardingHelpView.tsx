@@ -1064,6 +1064,52 @@ export const OnboardingHelpView: React.FC<OnboardingHelpViewProps> = ({
           </div>
         </div>
 
+        {/* Guia de Credenciais .env e OAuth (GitHub Docs) */}
+        <div className="p-6 bg-white border border-neutral-200 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="space-y-1.5 max-w-3xl">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#0284c7]">
+                <Lock className="w-4 h-4" />
+                <span>Onde Obter Chaves &amp; Credenciais (.env / OAuth / APIs Opcionais)</span>
+              </div>
+              <h3 className="font-editorial text-xl font-semibold text-[#111827]">
+                Portais oficiais para GEMINI_API_KEY, Microsoft, Oracle, Zoho e LLMs de fronteira
+              </h3>
+              <p className="text-xs text-[#52525b] leading-relaxed">
+                O sistema já opera offline/online com <strong>Qwen 0.5B + SimpleTool Harness</strong> sem chaves. Para ativar provedores opcionais no modal de ambiente, utilize os portais oficiais descritos na documentação do repositório:
+              </p>
+            </div>
+            <a
+              href="https://github.com/scoobiii/parametrIX/blob/main/docs/ENV_CREDENTIALS_GUIDE.md"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[40px] px-4 py-2 bg-[#111620] hover:bg-[#1f293d] text-white text-xs font-semibold inline-flex items-center gap-2 shrink-0"
+            >
+              <BookOpen className="w-4 h-4 text-sky-400" />
+              Abrir Guia Completo no GitHub Docs
+            </a>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <div className="p-3 bg-neutral-50 border border-neutral-200 space-y-1">
+              <div className="font-mono-tabular font-semibold text-[#111827]">GEMINI_API_KEY · APP_URL</div>
+              <p className="text-[11px] text-[#52525b]">Google AI Studio (aistudio.google.com/apikey) e URL pública do servidor ou http://127.0.0.1:3000.</p>
+            </div>
+            <div className="p-3 bg-neutral-50 border border-neutral-200 space-y-1">
+              <div className="font-mono-tabular font-semibold text-[#111827]">MICROSOFT_OAUTH_*</div>
+              <p className="text-[11px] text-[#52525b]">Microsoft Entra ID (portal.azure.com → App registrations → Callback /auth/callback).</p>
+            </div>
+            <div className="p-3 bg-neutral-50 border border-neutral-200 space-y-1">
+              <div className="font-mono-tabular font-semibold text-[#111827]">ORACLE_OAUTH_* · ZOHO_*</div>
+              <p className="text-[11px] text-[#52525b]">Oracle Cloud IAM Identity Domains e Zoho API Console (api-console.zoho.com).</p>
+            </div>
+            <div className="p-3 bg-neutral-50 border border-neutral-200 space-y-1">
+              <div className="font-mono-tabular font-semibold text-[#111827]">DEEPSEEK / OPENAI / CLAUDE / XAI / QWEN</div>
+              <p className="text-[11px] text-[#52525b]">Platform DeepSeek, OpenAI Platform, Anthropic Console, xAI Console e Alibaba DashScope (opcionais).</p>
+            </div>
+          </div>
+        </div>
+
         {/* Session Deliverables Log */}
         <div className="p-6 bg-white border border-neutral-200 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-4">

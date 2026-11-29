@@ -5,7 +5,12 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   RHINO_COMMAND_CATALOG,
   buildRhinoFrostbiteRackObj,
+  buildRhinoIaeUgee1000brTurbineObj,
+  buildRhinoLpbfBracketObj,
+  buildRhinoRoboticGripperObj,
   buildRhinoRockShoxForkObj,
+  buildRhinoSlaMicrofluidicMoldObj,
+  buildRhinoSocInterposerObj,
   parseRhinoCommandPrompt,
 } from '../src/kernel/rhinoGeometryEngine';
 import {
@@ -254,6 +259,29 @@ describe('rhinoGeometryEngine kernel', () => {
     expect(rackObj).toContain('o Barramento_Principal_800VDC_Busbar');
     expect(rackObj).toContain('o Rack_FrostbiteEngine_7nm_CMOS_Tiles');
     expect(rackObj).toContain('o Trocador_Calor_HVAC_800VDC_Coolant');
+
+    const turbineObj = buildRhinoIaeUgee1000brTurbineObj();
+    expect(turbineObj).toContain('o 01_Bocal_Admissao_Bellmouth');
+    expect(turbineObj).toContain('o 02_Impeller_Centrifugo_Ti6Al4V');
+    expect(turbineObj).toContain('o 04_Camara_Combustao_Anular_Etanol');
+    expect(turbineObj).toContain('o 07_Difusor_Exaustao_Termico');
+    expect(turbineObj.split('\n').filter((l) => l.startsWith('v ')).length).toBeGreaterThan(2500);
+
+    const gripperObj = buildRhinoRoboticGripperObj();
+    expect(gripperObj).toContain('o Flange_ISO_9409_KUKA');
+    expect(gripperObj).toContain('o Dedo_Paralelo_CFRP_Esquerdo');
+
+    const lpbfObj = buildRhinoLpbfBracketObj();
+    expect(lpbfObj).toContain('o Trelixa_Estrutural_Topologica');
+    expect(lpbfObj).toContain('o Olhal_Clevis_Aeroespacial');
+
+    const slaObj = buildRhinoSlaMicrofluidicMoldObj();
+    expect(slaObj).toContain('o Canais_Serpentina_Microfluidicos');
+    expect(slaObj).toContain('o Pinos_Alinhamento_Luer');
+
+    const socObj = buildRhinoSocInterposerObj();
+    expect(socObj).toContain('o Substrato_Interposer_Silicio_7nm');
+    expect(socObj).toContain('o Dissipador_Cobre_IHS_CPO');
   });
 });
 

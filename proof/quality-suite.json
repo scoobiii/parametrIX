@@ -2,15 +2,19 @@
   "schema": "parametrix.quality-suite.v1",
   "strict": true,
   "baseUrl": "http://127.0.0.1:3000",
-  "generatedAt": "2026-11-25T20:48:57.773Z",
+  "generatedAt": "2026-11-28T17:40:48.620Z",
   "inventory": {
-    "total": 198,
+    "total": 235,
     "byTopLevel": {
       ".github": 5,
       "README.md": 1,
       "SYSTEM_INSTRUCTION.md": 1,
-      "deliverables": 8,
-      "docs": 11,
+      "UGEE1000BR_PREPARACAO.md": 1,
+      "bin": 1,
+      "cad": 1,
+      "deliverables": 9,
+      "docker-compose.yml": 1,
+      "docs": 14,
       "eslint.config.js": 1,
       "firebase-applet-config.json": 1,
       "firebase-blueprint.json": 1,
@@ -22,13 +26,14 @@
       "package.json": 1,
       "packages": 4,
       "plugins": 4,
+      "projects": 7,
       "proof": 6,
-      "scripts": 27,
+      "scripts": 34,
       "security_spec.md": 1,
       "server.ts": 1,
       "serverCadParser.ts": 1,
-      "src": 82,
-      "tests": 33,
+      "src": 92,
+      "tests": 38,
       "tsconfig.json": 1,
       "vite.config.ts": 1,
       "vitest.config.ts": 1,
@@ -43,11 +48,11 @@
         "health": {
           "ok": true,
           "status": 200,
-          "ms": 81.22
+          "ms": 200.01
         },
         "requests": 20,
         "errors": 0,
-        "p95Ms": 5.69
+        "p95Ms": 6.39
       }
     },
     {
@@ -55,7 +60,7 @@
       "status": "PASS",
       "details": {
         "concurrency": 24,
-        "elapsedMs": 43.9,
+        "elapsedMs": 179.89,
         "errors": 0
       }
     },

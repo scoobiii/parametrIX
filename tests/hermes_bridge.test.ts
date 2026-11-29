@@ -10,7 +10,7 @@ import {
   inspectPublicCadUrl,
   isDisallowedExternalHost,
 } from '../src/server/hermesBridge';
-import { resolveLocalQwenPaths } from '../src/server/localQwenRunner';
+import { inspectLocalQwenDiagnostics, resolveLocalQwenPaths } from '../src/server/localQwenRunner';
 import { verifyFormalVucCertificate } from '../src/server/vucFormalProof';
 
 describe('Hermes Bridge + WebSocket MCP Relay + Search Engine + Public CAD URL + VUC (100% Coverage)', () => {
@@ -557,6 +557,69 @@ describe('Hermes Bridge + WebSocket MCP Relay + Search Engine + Public CAD URL +
       );
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('probes host runtime across ready, Termux/proot-Debian, Ollama fallback, missing binary/weights, and Node < 22', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'parametrix-diag-'));
+    try {
+      const binDir = path.join(tmpRoot, 'models', 'llama-bin');
+      const modelDir = path.join(tmpRoot, 'models', 'qwen');
+      fs.mkdirSync(binDir, { recursive: true });
+      fs.mkdirSync(modelDir, { recursive: true });
+
+      const completionBin = path.join(binDir, 'llama-completion');
+      const ggufPath = path.join(modelDir, 'qwen2.5-coder-0.5b-instruct-q4_k_m.gguf');
+      const ragPath = path.join(modelDir, 'parametrix-finetune-rag.jsonl');
+      fs.writeFileSync(completionBin, 'bin');
+      fs.writeFileSync(ggufPath, 'GGUF');
+      fs.truncateSync(ggufPath, 100_000_005);
+      fs.writeFileSync(ragPath, '{"messages":[]}\n');
+
+      const readyDiag = inspectLocalQwenDiagnostics(tmpRoot, {
+        platform: 'linux',
+        arch: 'arm64',
+        nodeVersion: 'v22.14.0',
+        cpuCount: 8,
+        totalMemBytes: 8 * 1024 ** 3,
+        freeMemBytes: 3.5 * 1024 ** 3,
+        isProotDebian: true,
+        env: { PREFIX: '/data/data/com.termux/files/usr' },
+        ollamaPath: null,
+      });
+      expect(readyDiag.readiness).toBe('ready');
+      expect(readyDiag.nodeValid).toBe(true);
+      expect(readyDiag.isTermuxEnv).toBe(true);
+      expect(readyDiag.isProotDebian).toBe(true);
+      expect(readyDiag.optimizationPlaybook.mlock).toBe(true);
+      expect(readyDiag.optimizationPlaybook.recommendedFlags).toContain('--mlock');
+      expect(readyDiag.ragDataset.examplesCount).toBe(1);
+      expect(verifyFormalVucCertificate(readyDiag.vucCertificate).valid).toBe(true);
+
+      const oldNodeDiag = inspectLocalQwenDiagnostics(tmpRoot, {
+        nodeVersion: 'v20.11.0',
+        cpuCount: 2,
+        freeMemBytes: 1.0 * 1024 ** 3,
+      });
+      expect(oldNodeDiag.readiness).toBe('unsupported-node');
+      expect(oldNodeDiag.optimizationPlaybook.mlock).toBe(false);
+
+      const missingBinDiag = inspectLocalQwenDiagnostics(tmpRoot, {
+        nodeVersion: 'v24.1.0',
+        existsSync: () => false,
+        ollamaPath: null,
+      });
+      expect(missingBinDiag.readiness).toBe('missing-binary');
+
+      const missingWeightsDiag = inspectLocalQwenDiagnostics(tmpRoot, {
+        nodeVersion: 'v24.1.0',
+        existsSync: () => false,
+        ollamaPath: '/usr/local/bin/ollama',
+      });
+      expect(missingWeightsDiag.readiness).toBe('missing-weights');
+      expect(missingWeightsDiag.binaries.ollamaPath).toBe('/usr/local/bin/ollama');
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
   });
 });

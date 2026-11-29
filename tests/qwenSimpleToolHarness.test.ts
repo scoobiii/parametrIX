@@ -31,7 +31,7 @@ describe('Qwen 0.5B + SimpleTool Harness Kernel', () => {
   it('expõe schemas SimpleTool comprimidos (4-6x) e Qwen 0.5B como motor padrão sem download', () => {
     expect(HARNESS_OPTIONAL_API_PROVIDERS[0]?.id).toBe('local-llm');
     expect(HARNESS_OPTIONAL_API_PROVIDERS[0]?.kind).toBe('embedded');
-    expect(SIMPLE_TOOL_SCHEMAS.length).toBe(6);
+    expect(SIMPLE_TOOL_SCHEMAS.length).toBe(7);
     for (const s of SIMPLE_TOOL_SCHEMAS) {
       expect(s.argSlots.length).toBeLessThanOrEqual(6);
       expect(s.rawSchemaChars / s.compressedSchemaChars).toBeGreaterThanOrEqual(4);
@@ -43,6 +43,7 @@ describe('Qwen 0.5B + SimpleTool Harness Kernel', () => {
     expect(resolveLayerTargetTab('cae')).toBe('sustainability');
     expect(resolveLayerTargetTab('cam')).toBe('cam');
     expect(resolveLayerTargetTab('erp')).toBe('ecosystem');
+    expect(resolveLayerTargetTab('studio')).toBe('media-studio');
   });
 
   it('mescla projetos SQLite dinâmicos com presets ParametrIX', () => {
@@ -352,5 +353,33 @@ describe('Qwen 0.5B + SimpleTool Harness Kernel', () => {
     });
     expect(res.actionsToApply).toEqual([]);
     expect(res.reply).toContain('2048 triângulos');
+    expect(res.geometryValidation.validated).toBe(true);
+    expect(res.geometryValidation.toleranceIsoClass).toBe('ISO 2768-mK');
+
+    // IAE UGEE1000BR matcher (present & absent)
+    expect(matchDynamicProjectFromPrompt('turbina ugee1000br etanol', projects)?.id).toBe(
+      'preset-iae-ugee1000br'
+    );
+    expect(matchDynamicProjectFromPrompt('turbina ugee1000br', [])).toBeNull();
+
+    // Studio layer: cartão vs camiseta + low triangle count & low SF validation branches
+    const studioCard = executeQwenSimpleToolHarness({
+      layer: 'studio',
+      prompt: 'gerar cartao de visita parametrix gan',
+      projects,
+      context: { ...baseContext, triangleCount: 32, safetyFactor: undefined },
+    });
+    expect(studioCard.actionsToApply[0]).toMatchObject({ type: 'switch-layer', targetTab: 'media-studio' });
+    expect(studioCard.geometryValidation.minTrianglesOk).toBe(false);
+    expect(studioCard.geometryValidation.toleranceIsoClass).toBe('ISO 2768-c');
+
+    const studioJersey = executeQwenSimpleToolHarness({
+      layer: 'studio',
+      prompt: 'gerar camiseta oficial parametrix',
+      projects,
+      context: { ...baseContext, triangleCount: 4, volumeCm3: 0, safetyFactor: 0.7 },
+    });
+    expect(studioJersey.geometryValidation.nurbsValid).toBe(false);
+    expect(studioJersey.geometryValidation.validated).toBe(false);
   });
 });

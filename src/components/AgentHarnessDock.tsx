@@ -5,17 +5,25 @@ import {
   ChevronDown,
   ChevronUp,
   Cpu,
+  ExternalLink,
   FolderGit2,
   GitBranch,
   KeyRound,
   Layers,
+  ListChecks,
   MessageSquare,
+  Mic,
+  MicOff,
+  Play,
   Plus,
   RefreshCw,
+  RotateCcw,
   Send,
   Settings2,
   ShieldCheck,
   Sparkles,
+  Video,
+  VideoOff,
   X,
 } from 'lucide-react';
 import {
@@ -24,6 +32,11 @@ import {
   type HarnessProjectDescriptor,
   type HarnessRunResult,
 } from '../kernel/qwenSimpleToolHarness';
+import {
+  PERSONAPLEX_REPO_URL,
+  type PersonaPlexComputePlan,
+} from '../kernel/personaplexEngine';
+import type { PrevaylerBatchQueueState } from '../kernel/prevaylerRingBufferQueue';
 import type { AgentProviderId } from '../types/cad';
 
 export interface HarnessProviderEnvStatus {
@@ -52,17 +65,32 @@ export interface AgentHarnessDockProps {
   customBaseUrls: Record<string, string>;
   onChangeCustomBaseUrl: (providerId: string, baseUrl: string) => void;
   providerEnvStatuses?: HarnessProviderEnvStatus[];
+  // PersonaPlex Full-Duplex (Voice + Video + Text) + 3-Tier GPU Router
+  personaPlexPlan?: PersonaPlexComputePlan | null;
+  personaPlexVoiceActive?: boolean;
+  personaPlexVideoActive?: boolean;
+  onTogglePersonaPlexVoice?: () => void;
+  onTogglePersonaPlexVideo?: () => void;
+  onNegotiatePersonaPlex?: () => Promise<void>;
+  // Prevayler Ring-Buffer Batch Execution (Crash-Resumable)
+  prevaylerBatch?: PrevaylerBatchQueueState | null;
+  onEnqueuePrevaylerBatch?: (prompt: string) => Promise<void>;
+  onStepPrevaylerBatch?: () => Promise<void>;
+  onResumePrevaylerBatch?: () => Promise<void>;
 }
 
-const LAYER_LABELS: Record<HarnessLayer, { label: string; accent: string; quickPrompts: { label: string; cmd: string }[] }> = {
+const LAYER_LABELS: Record<
+  HarnessLayer,
+  { label: string; accent: string; quickPrompts: { label: string; cmd: string }[] }
+> = {
   cad: {
     label: 'CAD · Geometria & B-Rep',
     accent: 'text-sky-300 border-sky-400/40 bg-sky-500/10',
     quickPrompts: [
       { label: 'Desenha Peça CAD (M2 Z24)', cmd: 'desenha uma peça cad no scoobiii/parametrIX' },
+      { label: 'Turbina Etanol IAE UGEE1000BR', cmd: 'trocar projeto para turbina ugee1000br etanol' },
       { label: 'Trocar → Garfo Downhill', cmd: 'trocar projeto para garfo downhill' },
       { label: 'Trocar → Rack Frostbite 1MW', cmd: 'trocar projeto para rack frostbite 1 mw' },
-      { label: 'Trocar → Flange CNC', cmd: 'trocar projeto para flange cnc' },
     ],
   },
   cae: {
@@ -90,7 +118,16 @@ const LAYER_LABELS: Record<HarnessLayer, { label: string; accent: string; quickP
     quickPrompts: [
       { label: 'Lote 25 un · Simples Nacional', cmd: 'lote 25 un simples margem 32' },
       { label: 'Lucro Real + Gravar Pedido', cmd: 'lote 15 un lucro real registrar pedido' },
-      { label: 'Modal Ferroviário + Trocar Rack', cmd: 'trocar projeto para rack frostbite lote 10 un ferro' },
+      { label: 'Modal Ferroviário + Rack', cmd: 'trocar projeto para rack frostbite lote 10 un ferro' },
+    ],
+  },
+  studio: {
+    label: 'Studio 1.0 · Marca & GAN',
+    accent: 'text-cyan-300 border-cyan-400/40 bg-cyan-500/10',
+    quickPrompts: [
+      { label: 'Camiseta Oficial + Malha CAD', cmd: 'gerar camiseta oficial identidade visual parametrix' },
+      { label: 'Cartão de Visita Vetorial', cmd: 'criar cartao de visita identidade visual gan' },
+      { label: 'Turbina UGEE1000BR no Studio', cmd: 'trocar projeto para turbina ugee1000br etanol media studio' },
     ],
   },
 };
@@ -112,12 +149,23 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
   customBaseUrls,
   onChangeCustomBaseUrl,
   providerEnvStatuses = [],
+  personaPlexPlan = null,
+  personaPlexVoiceActive = false,
+  personaPlexVideoActive = false,
+  onTogglePersonaPlexVoice,
+  onTogglePersonaPlexVideo,
+  onNegotiatePersonaPlex,
+  prevaylerBatch = null,
+  onEnqueuePrevaylerBatch,
+  onStepPrevaylerBatch,
+  onResumePrevaylerBatch,
 }) => {
   const [expanded, setExpanded] = useState(defaultExpanded);
-  const [subView, setSubView] = useState<'chat' | 'trajectory'>('chat');
+  const [subView, setSubView] = useState<'chat' | 'trajectory' | 'batch'>('chat');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [promptDraft, setPromptDraft] = useState('');
   const [busy, setBusy] = useState(false);
+  const [batchBusy, setBatchBusy] = useState(false);
   const [switchingProject, setSwitchingProject] = useState(false);
   const [newProjectModal, setNewProjectModal] = useState(false);
   const [newProjectTitle, setNewProjectTitle] = useState('');
@@ -134,6 +182,11 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
 
   const latestEntry = history[0] ?? null;
 
+  const batchCommittedCount = useMemo(
+    () => (prevaylerBatch ? prevaylerBatch.items.filter((it) => it.status === 'committed').length : 0),
+    [prevaylerBatch]
+  );
+
   const handleSubmitPrompt = async (rawPrompt?: string) => {
     const clean = (rawPrompt ?? promptDraft).trim();
     if (!clean || busy) return;
@@ -144,6 +197,29 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
       if (!rawPrompt) setPromptDraft('');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleTriggerPrevaylerEnqueue = async (customPrompt?: string) => {
+    if (!onEnqueuePrevaylerBatch || batchBusy) return;
+    const text = (customPrompt ?? promptDraft).trim() || 'IAE UGEE1000BR Turbina Nacional a Etanol';
+    setBatchBusy(true);
+    setExpanded(true);
+    setSubView('batch');
+    try {
+      await onEnqueuePrevaylerBatch(text);
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+
+  const handleStepBatch = async () => {
+    if (!onStepPrevaylerBatch || batchBusy) return;
+    setBatchBusy(true);
+    try {
+      await onStepPrevaylerBatch();
+    } finally {
+      setBatchBusy(false);
     }
   };
 
@@ -159,19 +235,28 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
 
   return (
     <div className="bg-[#0e131c] border border-white/12 rounded-xl overflow-hidden text-xs">
-      {/* Compact Header Bar */}
+      {/* Compact Header Bar — Chat Oficial de Produção ParametrIX */}
       <div className="px-3 py-2 bg-[#131924] border-b border-white/10 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0 flex-wrap">
-          <span className={`px-2 py-0.5 rounded border text-[10px] font-mono-tabular font-semibold ${layerMeta.accent}`}>
+          <span
+            className={`px-2 py-0.5 rounded border text-[10px] font-mono-tabular font-semibold ${layerMeta.accent}`}
+          >
             {title || layerMeta.label}
           </span>
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/12 border border-emerald-400/35 text-[10px] font-mono-tabular text-emerald-200">
             <Cpu className="w-3 h-3 shrink-0" />
-            {currentEngineMeta.id === 'local-llm' ? 'Qwen 0.5B SimpleTool (Padrão)' : currentEngineMeta.label}
+            {currentEngineMeta.id === 'local-llm'
+              ? 'Qwen 0.5B + VUC Nativo'
+              : currentEngineMeta.label}
           </span>
+          {personaPlexPlan && (
+            <span className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-500/10 border border-cyan-400/35 text-[10px] font-mono-tabular text-cyan-200">
+              PersonaPlex · {personaPlexPlan.tierLabel} ({personaPlexPlan.parallelWorkers}w)
+            </span>
+          )}
           {latestEntry && (
             <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-mono-tabular text-sky-300">
-              {latestEntry.result.compressionStats.compressionRatio}× compressão ·{' '}
+              {latestEntry.result.compressionStats.compressionRatio}× SimpleTool ·{' '}
               {latestEntry.result.compressionStats.decodedHeadLatencyMs} ms
             </span>
           )}
@@ -186,7 +271,7 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
               value={activeProject?.id ?? ''}
               disabled={switchingProject}
               onChange={(e) => void handleProjectSelect(e.target.value)}
-              className="bg-transparent text-[11px] text-slate-100 outline-none cursor-pointer max-w-[165px] sm:max-w-[210px]"
+              className="bg-transparent text-[11px] text-slate-100 outline-none cursor-pointer max-w-[155px] sm:max-w-[205px]"
             >
               {projects.map((p) => (
                 <option key={p.id} value={p.id} className="bg-[#0b0f17] text-slate-100">
@@ -208,6 +293,39 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
               title="Criar novo projeto dinâmico no backend SQLite"
             >
               <Plus className="w-3 h-3" />
+            </button>
+          )}
+
+          {/* PersonaPlex Quick Voice / Video Duplex Controls */}
+          {onTogglePersonaPlexVoice && (
+            <button
+              type="button"
+              onClick={onTogglePersonaPlexVoice}
+              title="Alternar Voz Full-Duplex PersonaPlex"
+              className={`px-2 py-1 rounded border flex items-center gap-1 text-[10px] font-semibold cursor-pointer ${
+                personaPlexVoiceActive
+                  ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                  : 'border-white/12 bg-[#090d14] text-slate-300 hover:text-white'
+              }`}
+            >
+              {personaPlexVoiceActive ? <Mic className="w-3 h-3" /> : <MicOff className="w-3 h-3" />}
+              <span className="hidden md:inline">Voz</span>
+            </button>
+          )}
+
+          {onTogglePersonaPlexVideo && (
+            <button
+              type="button"
+              onClick={onTogglePersonaPlexVideo}
+              title="Alternar Vídeo Full-Duplex PersonaPlex"
+              className={`px-2 py-1 rounded border flex items-center gap-1 text-[10px] font-semibold cursor-pointer ${
+                personaPlexVideoActive
+                  ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
+                  : 'border-white/12 bg-[#090d14] text-slate-300 hover:text-white'
+              }`}
+            >
+              {personaPlexVideoActive ? <Video className="w-3 h-3" /> : <VideoOff className="w-3 h-3" />}
+              <span className="hidden md:inline">Vídeo</span>
             </button>
           )}
 
@@ -234,7 +352,7 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
             ) : (
               <>
                 <ChevronDown className="w-3 h-3" />
-                Chat & Trajetória ({history.length})
+                Produção &amp; Lote ({history.length})
               </>
             )}
           </button>
@@ -270,7 +388,7 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
             disabled={switchingProject}
             className="px-2.5 py-1 text-[11px] font-semibold bg-sky-500 text-slate-950 rounded hover:bg-sky-400 cursor-pointer disabled:opacity-50"
           >
-            Criar & Alternar
+            Criar &amp; Alternar
           </button>
           <button
             type="button"
@@ -282,12 +400,12 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
         </form>
       )}
 
-      {/* Expanded Harness Workspace: Dual Chat / Trajetória Tabs */}
+      {/* Expanded Official Production Chat Workspace */}
       {expanded && (
         <div className="p-3 space-y-2.5">
-          {/* DeepSeek-style Chat / Trajetória switcher */}
+          {/* PersonaPlex Full-Duplex Tier & Switcher */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/8 pb-2">
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1 flex-wrap">
               <button
                 type="button"
                 onClick={() => setSubView('chat')}
@@ -298,7 +416,7 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
                 }`}
               >
                 <MessageSquare className="w-3 h-3" />
-                Chat
+                Chat Produção
               </button>
               <button
                 type="button"
@@ -312,15 +430,43 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
                 <Activity className="w-3 h-3" />
                 Trajetória ({latestEntry ? latestEntry.result.trajectory.length : 0})
               </button>
+              <button
+                type="button"
+                onClick={() => setSubView('batch')}
+                className={`px-2.5 py-1 rounded text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors ${
+                  subView === 'batch'
+                    ? 'bg-amber-500/20 text-amber-200 border border-amber-400/50'
+                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                }`}
+              >
+                <ListChecks className="w-3 h-3" />
+                Ring-Buffer Prevayler (
+                {prevaylerBatch ? `${batchCommittedCount}/${prevaylerBatch.items.length}` : '0'})
+              </button>
             </div>
-            <div className="text-[10px] font-mono-tabular text-slate-400 flex items-center gap-2">
-              <span>SimpleTool arXiv:2603.00030</span>
-              <span>·</span>
-              <span className="text-emerald-300">Sem download LLM</span>
+
+            <div className="text-[10px] font-mono-tabular text-slate-400 flex items-center gap-2 flex-wrap">
+              {onNegotiatePersonaPlex && (
+                <button
+                  type="button"
+                  onClick={() => void onNegotiatePersonaPlex()}
+                  className="px-2 py-0.5 rounded bg-cyan-500/12 border border-cyan-400/35 text-cyan-200 hover:bg-cyan-500/20 cursor-pointer"
+                >
+                  {personaPlexPlan ? personaPlexPlan.tierLabel : 'Negociar GPU PersonaPlex'}
+                </button>
+              )}
+              <a
+                href={PERSONAPLEX_REPO_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-sky-300 hover:text-sky-200 inline-flex items-center gap-1"
+              >
+                PersonaPlex <ExternalLink className="w-2.5 h-2.5" />
+              </a>
             </div>
           </div>
 
-          {subView === 'chat' ? (
+          {subView === 'chat' && (
             <>
               {/* Chat Feed */}
               <div className="max-h-56 overflow-y-auto space-y-2 pr-1">
@@ -328,11 +474,11 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
                   <div className="p-2.5 rounded-lg bg-[#090d14] border border-white/8 text-[11px] text-slate-300 space-y-1">
                     <div className="flex items-center gap-1.5 text-sky-300 font-semibold">
                       <Sparkles className="w-3.5 h-3.5" />
-                      Qwen 0.5B SimpleTool Harness ativo em {layer.toUpperCase()}
+                      ParametrIX Chat Oficial de Produção · {layer.toUpperCase()}
                     </div>
                     <p className="text-slate-400">
                       Projeto backend atual: <strong className="text-slate-200">{activeProject?.title}</strong>.
-                      Peça peças CAD reais (ex: &quot;desenha uma peça cad no scoobiii/parametrIX&quot;), troque projetos dinamicamente ou comande parâmetros CAE/CAM/ERP sem instalar nenhum LLM.
+                      Solicite peças CAD, análises FEA/LCA, percursos CAM, arte no Studio 1.0 ou fraccione montagens complexas (ex: Turbina Nacional IAE UGEE1000BR a Etanol) no Ring-Buffer Prevayler com validação VUC nativa (NURBS · BIM · Grasshopper).
                     </p>
                   </div>
                 ) : (
@@ -358,18 +504,25 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
                         <p className="text-[11px] text-slate-200 whitespace-pre-wrap leading-relaxed">
                           {item.result.reply}
                         </p>
-                        {item.result.actionsToApply.length > 0 && (
-                          <div className="flex flex-wrap gap-1 pt-0.5">
-                            {item.result.actionsToApply.map((act, idx) => (
-                              <span
-                                key={`${item.id}-act-${idx}`}
-                                className="px-1.5 py-0.5 rounded bg-emerald-500/12 border border-emerald-400/35 text-[9px] font-mono-tabular text-emerald-200"
-                              >
-                                ✓ {act.type}
-                              </span>
-                            ))}
-                          </div>
-                        )}
+                        <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                          {item.result.geometryValidation && (
+                            <span className="px-1.5 py-0.5 rounded bg-cyan-500/12 border border-cyan-400/35 text-[9px] font-mono-tabular text-cyan-200 inline-flex items-center gap-1">
+                              <ShieldCheck className="w-2.5 h-2.5" />
+                              VUC Nativo ({item.result.geometryValidation.toleranceIsoClass}) ·{' '}
+                              {item.result.geometryValidation.nurbsValid ? 'NURBS' : ''}{' '}
+                              {item.result.geometryValidation.bimIfcValid ? '· BIM' : ''}{' '}
+                              {item.result.geometryValidation.grasshopperDagValid ? '· GH' : ''}
+                            </span>
+                          )}
+                          {item.result.actionsToApply.map((act, idx) => (
+                            <span
+                              key={`${item.id}-act-${idx}`}
+                              className="px-1.5 py-0.5 rounded bg-emerald-500/12 border border-emerald-400/35 text-[9px] font-mono-tabular text-emerald-200"
+                            >
+                              ✓ {act.type}
+                            </span>
+                          ))}
+                        </div>
                       </div>
                     </div>
                   ))
@@ -388,7 +541,7 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
                   type="text"
                   value={promptDraft}
                   onChange={(e) => setPromptDraft(e.target.value)}
-                  placeholder={`Comando ${layer.toUpperCase()} (ex: desenha uma peça cad, trocar projeto, rodar FEA, lote 20 un)...`}
+                  placeholder={`Comando ${layer.toUpperCase()} (ex: turbina ugee1000br etanol, desenha engrenagem m2 z24, lote 20 un)...`}
                   className="flex-1 min-w-[200px] px-2.5 py-1.5 text-[11px] bg-[#080b10] border border-white/15 rounded-lg text-slate-100 outline-none focus:border-sky-400"
                 />
                 <button
@@ -399,6 +552,18 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
                   <Send className="w-3 h-3" />
                   {busy ? 'Executando...' : 'Executar Harness'}
                 </button>
+                {onEnqueuePrevaylerBatch && (
+                  <button
+                    type="button"
+                    disabled={batchBusy}
+                    onClick={() => void handleTriggerPrevaylerEnqueue()}
+                    className="px-2.5 py-1.5 text-[11px] font-semibold bg-amber-500/15 border border-amber-400/45 text-amber-200 rounded-lg hover:bg-amber-500/25 disabled:opacity-50 flex items-center gap-1 cursor-pointer"
+                    title="Quebrar demanda em tarefas atômicas no Ring Buffer Prevayler para Qwen 0.5B executar peça por peça"
+                  >
+                    <ListChecks className="w-3 h-3" />
+                    Fracionar Lote
+                  </button>
+                )}
               </form>
 
               <div className="flex flex-wrap gap-1.5">
@@ -415,12 +580,13 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
                 ))}
               </div>
             </>
-          ) : (
-            /* Trajetória View (mirrors DeepSeek Harness Trajetória inspector) */
+          )}
+
+          {subView === 'trajectory' && (
             <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
               {!latestEntry ? (
                 <div className="p-3 rounded-lg bg-[#090d14] border border-white/8 text-[11px] text-slate-400">
-                  Execute qualquer comando na aba Chat para inspecionar a trajetória completa SimpleTool + Prova VUC.
+                  Execute qualquer comando no Chat Produção para inspecionar a trajetória SimpleTool + Prova VUC.
                 </div>
               ) : (
                 <>
@@ -428,19 +594,22 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
                     <div className="p-2 rounded bg-[#090d14] border border-white/10">
                       <div className="text-[9px] text-slate-400">Compressão Schema</div>
                       <div className="text-xs font-mono-tabular font-semibold text-sky-300">
-                        {latestEntry.result.compressionStats.rawChars} → {latestEntry.result.compressionStats.compressedChars} ch ({latestEntry.result.compressionStats.compressionRatio}×)
+                        {latestEntry.result.compressionStats.rawChars} →{' '}
+                        {latestEntry.result.compressionStats.compressedChars} ch (
+                        {latestEntry.result.compressionStats.compressionRatio}×)
                       </div>
                     </div>
                     <div className="p-2 rounded bg-[#090d14] border border-white/10">
                       <div className="text-[9px] text-slate-400">Cabeças Paralelas</div>
                       <div className="text-xs font-mono-tabular font-semibold text-emerald-300">
-                        {latestEntry.result.compressionStats.parallelHeadsDecoded} slots · {latestEntry.result.compressionStats.decodedHeadLatencyMs} ms
+                        {latestEntry.result.compressionStats.parallelHeadsDecoded} slots ·{' '}
+                        {latestEntry.result.compressionStats.decodedHeadLatencyMs} ms
                       </div>
                     </div>
                     <div className="p-2 rounded bg-[#090d14] border border-white/10">
-                      <div className="text-[9px] text-slate-400">Projeto Ativo</div>
-                      <div className="text-xs font-mono-tabular font-semibold text-slate-100 truncate">
-                        {latestEntry.result.activeProject.title}
+                      <div className="text-[9px] text-slate-400">Validação Geometria VUC</div>
+                      <div className="text-xs font-mono-tabular font-semibold text-cyan-300 truncate">
+                        {latestEntry.result.geometryValidation?.toleranceIsoClass ?? 'ISO 2768-mK'}
                       </div>
                     </div>
                     <div className="p-2 rounded bg-[#090d14] border border-white/10">
@@ -476,6 +645,97 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
               )}
             </div>
           )}
+
+          {subView === 'batch' && (
+            <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-[#090d14] border border-amber-400/25">
+                <div className="space-y-0.5">
+                  <div className="text-[11px] font-semibold text-amber-200">
+                    Ring-Buffer Prevayler · Execução por Lote (Qwen 0.5B + Retomada Anti-Crash)
+                  </div>
+                  <div className="text-[10px] font-mono-tabular text-slate-400">
+                    {prevaylerBatch
+                      ? `Lote ${prevaylerBatch.batchId} · Capacidade ${prevaylerBatch.ringCapacity} slots · Cursor ${prevaylerBatch.sequenceCursor}/${prevaylerBatch.items.length} · Recoveries ${prevaylerBatch.crashRecoveryCount}`
+                      : 'Nenhum lote ativo. Inicie a Turbina IAE UGEE1000BR (7 peças) ou fracione qualquer comando.'}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {onEnqueuePrevaylerBatch && (
+                    <button
+                      type="button"
+                      disabled={batchBusy}
+                      onClick={() =>
+                        void handleTriggerPrevaylerEnqueue(
+                          'IAE UGEE1000BR Turbina Nacional a Etanol'
+                        )
+                      }
+                      className="px-2.5 py-1 text-[10px] font-semibold bg-amber-500 text-slate-950 rounded hover:bg-amber-400 cursor-pointer disabled:opacity-50"
+                    >
+                      + Lote Turbina UGEE1000BR
+                    </button>
+                  )}
+                  {onStepPrevaylerBatch && prevaylerBatch && prevaylerBatch.status !== 'completed' && (
+                    <button
+                      type="button"
+                      disabled={batchBusy}
+                      onClick={() => void handleStepBatch()}
+                      className="px-2.5 py-1 text-[10px] font-semibold bg-emerald-500 text-slate-950 rounded hover:bg-emerald-400 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <Play className="w-3 h-3" />
+                      Executar Próxima Peça
+                    </button>
+                  )}
+                  {onResumePrevaylerBatch && prevaylerBatch && (
+                    <button
+                      type="button"
+                      disabled={batchBusy}
+                      onClick={() => void onResumePrevaylerBatch()}
+                      className="px-2.5 py-1 text-[10px] font-semibold border border-sky-400/45 bg-sky-500/10 text-sky-200 rounded hover:bg-sky-500/20 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      Retomar Buffer
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {prevaylerBatch && (
+                <div className="space-y-1.5">
+                  {prevaylerBatch.items.map((item) => (
+                    <div
+                      key={item.componentId}
+                      className={`p-2 rounded-lg border text-[11px] flex flex-col gap-1 ${
+                        item.status === 'committed'
+                          ? 'bg-emerald-500/8 border-emerald-400/30'
+                          : 'bg-[#090d14] border-white/10'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 font-mono-tabular">
+                        <span className="font-semibold text-slate-100">
+                          [Slot {item.ringSlot}] {item.componentTitle}
+                        </span>
+                        <span
+                          className={`text-[10px] px-1.5 py-0.5 rounded ${
+                            item.status === 'committed'
+                              ? 'bg-emerald-500/20 text-emerald-200'
+                              : 'bg-slate-800 text-slate-300'
+                          }`}
+                        >
+                          {item.status.toUpperCase()} · {item.layer.toUpperCase()}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-slate-400 font-mono-tabular">
+                        BIM: {item.bimClass} · Grasshopper: {item.grasshopperNodeType} · NURBS{' '}
+                        {item.nurbsCheck.uDivisions}×{item.nurbsCheck.vDivisions} · VUC{' '}
+                        {item.vucHash.slice(0, 14)}
+                      </div>
+                      <div className="text-[11px] text-slate-300">{item.resultSummary}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -501,7 +761,10 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
 
             <div className="p-4 overflow-y-auto space-y-3 text-xs">
               <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-400/35 text-[11px] text-emerald-200">
-                <strong>Zero-Install Padrão:</strong> o motor <strong>Qwen 0.5B + SimpleTool Harness</strong> roda nativamente sem download de modelos. Chaves de API abaixo são totalmente opcionais e ficam <strong>apenas na memória da sessão</strong> (nunca gravadas no disco ou SQLite).
+                <strong>Zero-Install Padrão:</strong> o motor{' '}
+                <strong>Qwen 0.5B + SimpleTool Harness + Validador VUC Nativo</strong> roda
+                nativamente sem download de modelos. Chaves de API abaixo são opcionais e ficam{' '}
+                <strong>apenas na memória da sessão</strong>.
               </div>
 
               <div className="space-y-2">
@@ -573,7 +836,11 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
                           </div>
                           <div>
                             <label className="block text-[10px] text-slate-400 mb-0.5">
-                              URL Base ({prov.kind === 'local-endpoint' ? 'localhost :8080/:11434' : 'Endpoint oficial HTTPS'})
+                              URL Base (
+                              {prov.kind === 'local-endpoint'
+                                ? 'localhost :8080/:11434'
+                                : 'Endpoint oficial HTTPS'}
+                              )
                             </label>
                             <input
                               type="text"
@@ -597,7 +864,7 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
                 onClick={() => setSettingsOpen(false)}
                 className="px-4 py-1.5 text-xs font-semibold bg-sky-500 text-slate-950 rounded-lg hover:bg-sky-400 cursor-pointer"
               >
-                Aplicar & Fechar
+                Aplicar &amp; Fechar
               </button>
             </div>
           </div>

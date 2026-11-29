@@ -1000,6 +1000,42 @@ describe('ecosystemErpLogistics & ParametrixSqliteStore', () => {
     });
     expect(migratedStore.listProductionSessionLogs()).toHaveLength(2);
 
+    // Prevayler batches SQLite persistence & crash resume replay
+    expect(migratedStore.getPrevaylerBatch('missing-batch')).toBeNull();
+    migratedStore.savePrevaylerBatch({
+      batchId: 'pv-sqlite-1',
+      rootPrompt: 'turbina ugee1000br etanol',
+      targetPresetId: 'preset-iae-ugee1000br',
+      ringCapacity: 8,
+      ringMask: 7,
+      sequenceCursor: 1,
+      lastCommittedIndex: 0,
+      crashRecoveryCount: 0,
+      status: 'running',
+      items: [],
+      journal: [],
+      snapshotVucHash: 'VUC-PV-1',
+      updatedAtIso: '2026-11-27T10:00:00.000Z',
+    });
+    expect(migratedStore.getPrevaylerBatch('pv-sqlite-1')?.snapshotVucHash).toBe('VUC-PV-1');
+    migratedStore.savePrevaylerBatch({
+      batchId: 'pv-sqlite-1',
+      rootPrompt: 'turbina ugee1000br etanol',
+      targetPresetId: 'preset-iae-ugee1000br',
+      ringCapacity: 8,
+      ringMask: 7,
+      sequenceCursor: 7,
+      lastCommittedIndex: 6,
+      crashRecoveryCount: 1,
+      status: 'completed',
+      items: [],
+      journal: [],
+      snapshotVucHash: 'VUC-PV-2',
+      updatedAtIso: '2026-11-27T10:01:00.000Z',
+    });
+    expect(migratedStore.listPrevaylerBatches(10)).toHaveLength(1);
+    expect(migratedStore.listPrevaylerBatches()[0]?.status).toBe('completed');
+
     migratedStore.db.close();
 
     fs.rmSync(tmpDir, { recursive: true, force: true });

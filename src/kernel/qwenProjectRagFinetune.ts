@@ -285,6 +285,13 @@ export function buildFullProjectKnowledgeCorpus(
         (p) => `${p.id}: ${p.title} (${p.segment}, material ${p.materialFinish}, CAM ${p.camSettings.machineType})`
       ).join(' | '),
     },
+    {
+      id: 'core-ugee1000br-prevayler-personaplex',
+      title: 'Turbina Nacional IAE UGEE1000BR, Batch Prevayler Ring Buffer, PersonaPlex & Playbook Qwen',
+      domain: 'CAD',
+      content:
+        'IAE UGEE1000BR Turbina Nacional a Etanol é entregue por lotes atômicos via Buffer Circular Prevayler (7 subconjuntos: bellmouth, impeller centrífugo Ti-6Al-4V, compressor axial, câmara anular etanol, estator NGV Inconel, rotor potência e difusor exaustão) com retomada crash-proof no SQLite e validador VUC nativo de geometria NURBS/BIM/Grasshopper. O chat produção CAD/CAE/CAM/Studio usa PersonaPlex (scoobiii/personaplex) com full-duplex voz+vídeo+texto roteando GCloud GPU (conta Google) -> GPU Local -> WASM/WebGPU navegador e flags do inference-optimization-playbook (--ctx-size 2048 -ctk q8_0 -ctv q8_0 --flash-attn).',
+    },
   ];
 
   const dynamicEntries: ProjectKnowledgeEntry[] = [];
@@ -388,6 +395,14 @@ export function buildQwenChatMlFinetuneDataset(
       user: 'Como o Modo Offline ativa o Hermes + Burrinho + Search + URL CAD + Google Drive?',
       assistant:
         'Ao entrar em Modo Offline (SQLite Local), o Parametrix seleciona automaticamente o agente local com Mordomo Hermes, Burrinhos (OpenClaw, NanoClaw, PicoClaw) em Qwen 2.5 0.5B (:11435, roteado por função RT Coder/Instruct), Search Local/Web e inspeção de URLs públicas CAD (.STEP/.STL/.OBJ). Se logado no Google com escopo Drive, você abre e importa arquivos CAD direto da sua conta.',
+    },
+    {
+      id: 'ft-ugee1000br-prevayler-vuc',
+      domain: 'CAD',
+      specialistId: 'cad-geometry',
+      user: 'Como fracionar a Turbina IAE UGEE1000BR no buffer Prevayler para o Qwen 0.5B validar NURBS, BIM e Grasshopper com VUC nativo?',
+      assistant:
+        'Acione o modo Lote Prevayler no Chat Oficial ParametrIX: a tarefa UGEE1000BR é fracionada em 7 subconjuntos no Ring Buffer SQLite para entrega peça a peça com otimização KV q8_0 (--flash-attn). Cada módulo passa pelo validador nativo VUC (NURBS Cox-de Boor, classe IFC/BIM e nó Grasshopper) antes do commit.',
     },
   ];
 

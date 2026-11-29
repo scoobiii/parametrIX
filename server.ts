@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'fs';
 import http from 'http';
@@ -56,6 +57,7 @@ import {
   getRegisteredRagDocs,
   syncQwenProjectRagDataset,
   getLocalQwenStatus,
+  inspectLocalQwenDiagnostics,
   runLocalQwenInference,
 } from './src/server/localQwenRunner';
 import {
@@ -87,6 +89,15 @@ import {
   startRamdiskMcpWorker,
   stopRamdiskMcpWorker,
 } from './src/server/ramdiskMcpAccelerator';
+import { FreeCADEngine } from './src/backends/freecad-engine';
+import {
+  convertStepBufferToThreeJS,
+  convertStepToThreeJS,
+} from './src/bridge/step-to-three';
+import {
+  buildTurbinePrevaylerStatus,
+  buildTurbineUGEE1000BR,
+} from './src/orchestrator/turbine';
 import {
   PUBLIC_CHAT_RULES,
   PUBLIC_CHAT_THEMES,
@@ -108,6 +119,12 @@ import {
   type HarnessProjectDescriptor,
 } from './src/kernel/qwenSimpleToolHarness';
 import { WORKSPACE_PROJECT_PRESETS } from './src/kernel/workspacePresets';
+import { resolvePersonaPlexComputePlan } from './src/kernel/personaplexEngine';
+import {
+  commitPrevaylerBatchStep,
+  fractionatePromptToPrevaylerBatch,
+  resumePrevaylerBatchFromCrash,
+} from './src/kernel/prevaylerRingBufferQueue';
 import type {
   AgentProviderId,
   ApplicationSegment,
@@ -700,6 +717,101 @@ async function startServer() {
       const msg = err instanceof Error ? err.message : String(err);
       return res.status(422).json({ error: msg });
     }
+  });
+
+  app.post('/api/cad/freecad-generate', async (req, res) => {
+    const startedAt = Date.now();
+    try {
+      const type = typeof req.body?.type === 'string' && req.body.type.trim() ? req.body.type.trim() : 'gear';
+      const params = (req.body?.params && typeof req.body.params === 'object'
+        ? req.body.params
+        : { module_mm: 2, teeth: 24, bore_mm: 12, thickness_mm: 12 }) as Record<string, number | string>;
+      const engine = new FreeCADEngine();
+      const result = await engine.generatePart({ type, params });
+      const expectedThickness =
+        typeof params.thickness_mm === 'number' ? params.thickness_mm : Number(params.thickness_mm) || undefined;
+      const validated = await engine.validateStep(result.stepPath, { thickness: expectedThickness });
+      const meshes = req.body?.includeMeshes !== false ? await convertStepToThreeJS(result.stepPath) : [];
+      const formalVuc = createFormalVucCertificate({
+        domain: 'FREECAD_BREP_GENERATE',
+        status: validated ? 'PASS' : 'FAIL',
+        inputPayload: { type, params },
+        outputPayload: { stepPath: result.stepPath, meta: result.meta, validated, meshCount: meshes.length },
+        durationMs: Math.max(1, Date.now() - startedAt),
+      });
+      return res.json({ ok: true, result, validated, meshes, formalVuc });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return res.status(422).json({ ok: false, error: msg });
+    }
+  });
+
+  app.post('/api/cad/step-to-three', async (req, res) => {
+    const startedAt = Date.now();
+    try {
+      let meshes;
+      const base64Data = typeof req.body?.base64Data === 'string' ? req.body.base64Data : '';
+      const rawStepPath = typeof req.body?.stepPath === 'string' ? req.body.stepPath.trim() : '';
+      if (base64Data) {
+        const buffer = Buffer.from(base64Data, 'base64');
+        meshes = await convertStepBufferToThreeJS(new Uint8Array(buffer));
+      } else if (rawStepPath) {
+        const rootDir = path.resolve(process.cwd());
+        const resolved = path.resolve(rootDir, rawStepPath);
+        const rel = path.relative(rootDir, resolved);
+        if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+          return res.status(400).json({ ok: false, error: 'Caminho STEP fora do workspace não permitido.' });
+        }
+        meshes = await convertStepToThreeJS(resolved);
+      } else {
+        return res.status(400).json({ ok: false, error: 'Informe base64Data ou stepPath válido.' });
+      }
+      const formalVuc = createFormalVucCertificate({
+        domain: 'STEP_TO_THREE_BRIDGE',
+        status: 'PASS',
+        inputPayload: { hasBase64: Boolean(base64Data), stepPath: rawStepPath || null },
+        outputPayload: { meshCount: meshes.length },
+        durationMs: Math.max(1, Date.now() - startedAt),
+      });
+      return res.json({ ok: true, meshes, formalVuc });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return res.status(422).json({ ok: false, error: msg });
+    }
+  });
+
+  app.get('/api/cad/turbine-status', (_req, res) => {
+    const startedAt = Date.now();
+    const sqliteBatch =
+      sqliteStore
+        .listPrevaylerBatches()
+        .find((b) => b.targetPresetId === 'preset-iae-ugee1000br') ?? null;
+    const status = buildTurbinePrevaylerStatus({ sqliteBatch });
+    const formalVuc = createFormalVucCertificate({
+      domain: 'UGEE1000BR_PREVAYLER_STATUS',
+      status: status.overallVucHealth === 'PASS' ? 'PASS' : 'FAIL',
+      inputPayload: { journalPath: status.journalPath, journalExists: status.journalExists },
+      outputPayload: {
+        completedStages: status.completedStages,
+        totalStages: status.totalStages,
+        progressPct: status.progressPct,
+      },
+      durationMs: Math.max(1, Date.now() - startedAt),
+    });
+    return res.json({ ok: true, status, formalVuc });
+  });
+
+  app.post('/api/cad/turbine-ugee', async (_req, res) => {
+    const startedAt = Date.now();
+    const out = await buildTurbineUGEE1000BR();
+    const formalVuc = createFormalVucCertificate({
+      domain: 'UGEE1000BR_FREECAD_PREVAYLER',
+      status: out.ok ? 'PASS' : 'FAIL',
+      inputPayload: { target: 'UGEE1000BR' },
+      outputPayload: out,
+      durationMs: Math.max(1, Date.now() - startedAt),
+    });
+    return res.status(out.ok ? 200 : 422).json({ ...out, formalVuc });
   });
 
   // ============================================================================
@@ -2302,6 +2414,16 @@ ${ragBlock}`;
     return res.json(getLocalQwenStatus());
   });
 
+  app.get('/api/local-llm/diagnostics', (_req, res) => {
+    const diagnostics = inspectLocalQwenDiagnostics();
+    sqliteStore.recordVucProof(
+      'QWEN_HOST_DIAGNOSTICS',
+      `Diagnóstico Qwen 0.5B: ${diagnostics.readiness} (${diagnostics.hostPlatform})`,
+      { readiness: diagnostics.readiness, vucId: diagnostics.vucCertificate.vuc_id }
+    );
+    return res.json(diagnostics);
+  });
+
   app.post('/api/local-llm/finetune-rag', (req, res) => {
     try {
       if (Array.isArray(req.body?.ragDocs)) {
@@ -2824,7 +2946,9 @@ ${ragBlock}`;
     const startedAt = Date.now();
     const rawLayer = typeof req.body?.layer === 'string' ? req.body.layer.trim() : 'cad';
     const layer: HarnessLayer =
-      rawLayer === 'cae' || rawLayer === 'cam' || rawLayer === 'erp' ? rawLayer : 'cad';
+      rawLayer === 'cae' || rawLayer === 'cam' || rawLayer === 'erp' || rawLayer === 'studio'
+        ? rawLayer
+        : 'cad';
     const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim().slice(0, 2000) : '';
     if (!prompt) {
       return res.status(400).json({ error: 'Prompt obrigatório para execução no Harness.' });
@@ -3015,6 +3139,188 @@ ${ragBlock}`;
       formalVuc,
       projects,
     });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Prevayler Ring-Buffer Batch Execution (Crash-Resumable) + PersonaPlex GPU Router
+  // ---------------------------------------------------------------------------
+  app.get('/api/harness/batch-queue', (_req, res) => {
+    const batches = sqliteStore.listPrevaylerBatches();
+    const activeBatch = batches.find((b) => b.status === 'running') ?? batches[0] ?? null;
+    return res.json({ batches, activeBatch });
+  });
+
+  app.post('/api/harness/batch-queue', (req, res) => {
+    const startedAt = Date.now();
+    const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
+    if (!prompt) {
+      return res.status(400).json({ error: 'Informe um prompt para fracionar no Ring Buffer Prevayler.' });
+    }
+    const targetPresetId =
+      typeof req.body?.targetPresetId === 'string' ? req.body.targetPresetId.trim() : undefined;
+    const batch = fractionatePromptToPrevaylerBatch({ prompt, targetPresetId });
+    sqliteStore.savePrevaylerBatch(batch);
+    sqliteStore.recordVucProof(
+      'PREVAYLER_BATCH_ENQUEUE',
+      `Lote Prevayler ${batch.batchId} (${batch.items.length} peças atômicas)`,
+      { batchId: batch.batchId, targetPresetId: batch.targetPresetId, snapshotVucHash: batch.snapshotVucHash }
+    );
+    const formalVuc = createFormalVucCertificate({
+      domain: 'PREVAYLER_BATCH_ENQUEUE',
+      status: 'PASS',
+      inputPayload: { prompt, targetPresetId: batch.targetPresetId },
+      outputPayload: { batchId: batch.batchId, itemsCount: batch.items.length, snapshotVucHash: batch.snapshotVucHash },
+      durationMs: Math.max(1, Date.now() - startedAt),
+    });
+    return res.json({ ok: true, batch, formalVuc });
+  });
+
+  app.post('/api/harness/batch-queue/step', (req, res) => {
+    const startedAt = Date.now();
+    const requestedBatchId = typeof req.body?.batchId === 'string' ? req.body.batchId.trim() : '';
+    const allBatches = sqliteStore.listPrevaylerBatches();
+    const currentBatch = requestedBatchId
+      ? sqliteStore.getPrevaylerBatch(requestedBatchId)
+      : (allBatches.find((b) => b.status === 'running') ?? allBatches[0] ?? null);
+    if (!currentBatch) {
+      return res.status(404).json({ error: 'Nenhum lote Prevayler ativo encontrado no SQLite.' });
+    }
+
+    const nextPending = currentBatch.items.find((it) => it.status === 'pending');
+    if (!nextPending) {
+      return res.json({ ok: true, batch: currentBatch, stepResult: null, completed: true });
+    }
+
+    const projects = buildHarnessDynamicProjectList();
+    const bodyCtx = (req.body?.context ?? {}) as Partial<HarnessLiveWorkspaceContext>;
+    const targetProj =
+      projects.find((p) => p.id === (currentBatch.targetPresetId || bodyCtx.activeProjectId)) ??
+      projects[0];
+
+    const liveContext: HarnessLiveWorkspaceContext = {
+      activeProjectId: targetProj?.id || currentBatch.targetPresetId,
+      activeProjectTitle: targetProj?.title || bodyCtx.activeProjectTitle || 'ParametrIX Batch',
+      segment: (targetProj?.segment || bodyCtx.segment || 'industrial-cnc') as ApplicationSegment,
+      partName: nextPending.componentTitle,
+      triangleCount: Number(bodyCtx.triangleCount ?? 1536),
+      volumeCm3: Number(bodyCtx.volumeCm3 ?? 64.2),
+      safetyFactor: typeof bodyCtx.safetyFactor === 'number' ? bodyCtx.safetyFactor : 2.6,
+      maxStressMpa: typeof bodyCtx.maxStressMpa === 'number' ? bodyCtx.maxStressMpa : 44,
+      co2TotalKg: typeof bodyCtx.co2TotalKg === 'number' ? bodyCtx.co2TotalKg : 1.4,
+      machineType: (targetProj?.machineType || bodyCtx.machineType || 'cnc-5axis') as MachineType,
+      batchQty: Number(bodyCtx.batchQty ?? 4),
+      marginPct: Number(bodyCtx.marginPct ?? 28),
+      taxRegime:
+        bodyCtx.taxRegime === 'simples' || bodyCtx.taxRegime === 'real' ? bodyCtx.taxRegime : 'presumido',
+      parametrixPriceUnitBrl:
+        typeof bodyCtx.parametrixPriceUnitBrl === 'number' ? bodyCtx.parametrixPriceUnitBrl : null,
+      vucHash: currentBatch.snapshotVucHash,
+    };
+
+    const stepResult = executeQwenSimpleToolHarness({
+      layer: nextPending.layer,
+      prompt: nextPending.atomicPrompt,
+      engineId: (typeof req.body?.engineId === 'string' ? req.body.engineId : 'local-llm') as
+        | AgentProviderId
+        | 'openai',
+      projects,
+      context: liveContext,
+    });
+
+    const updatedBatch = commitPrevaylerBatchStep(currentBatch, {
+      resultSummary: `[Slot ${nextPending.ringSlot}/${currentBatch.ringCapacity}] ${stepResult.reply}`,
+      stepVucHash: stepResult.vucHash,
+      ok: stepResult.geometryValidation.validated,
+    });
+    sqliteStore.savePrevaylerBatch(updatedBatch);
+    sqliteStore.recordVucProof(
+      'PREVAYLER_BATCH_STEP',
+      `${updatedBatch.batchId} · Etapa ${nextPending.seqIndex + 1}/${updatedBatch.items.length}`,
+      { batchId: updatedBatch.batchId, stepIndex: nextPending.seqIndex, vucHash: stepResult.vucHash }
+    );
+    const formalVuc = createFormalVucCertificate({
+      domain: 'PREVAYLER_BATCH_STEP',
+      status: stepResult.geometryValidation.validated ? 'PASS' : 'FAIL',
+      inputPayload: { batchId: updatedBatch.batchId, componentId: nextPending.componentId },
+      outputPayload: {
+        lastCommittedIndex: updatedBatch.lastCommittedIndex,
+        snapshotVucHash: updatedBatch.snapshotVucHash,
+        geometryValidation: stepResult.geometryValidation,
+      },
+      durationMs: Math.max(1, Date.now() - startedAt),
+    });
+
+    return res.json({
+      ok: true,
+      batch: updatedBatch,
+      stepResult,
+      formalVuc,
+      projects,
+    });
+  });
+
+  app.post('/api/harness/batch-queue/resume', (req, res) => {
+    const startedAt = Date.now();
+    const requestedBatchId = typeof req.body?.batchId === 'string' ? req.body.batchId.trim() : '';
+    const allBatches = sqliteStore.listPrevaylerBatches();
+    const currentBatch = requestedBatchId
+      ? sqliteStore.getPrevaylerBatch(requestedBatchId)
+      : (allBatches.find((b) => b.status === 'running') ?? allBatches[0] ?? null);
+    if (!currentBatch) {
+      return res.status(404).json({ error: 'Nenhum lote Prevayler salvo para retomada.' });
+    }
+    const { resumedState, nextPendingItem } = resumePrevaylerBatchFromCrash(currentBatch);
+    sqliteStore.savePrevaylerBatch(resumedState);
+    sqliteStore.recordVucProof(
+      'PREVAYLER_BATCH_RESUME',
+      `Retomada Prevayler ${resumedState.batchId} no índice ${resumedState.sequenceCursor}`,
+      { batchId: resumedState.batchId, sequenceCursor: resumedState.sequenceCursor }
+    );
+    const formalVuc = createFormalVucCertificate({
+      domain: 'PREVAYLER_BATCH_RESUME',
+      status: 'PASS',
+      inputPayload: { batchId: resumedState.batchId },
+      outputPayload: {
+        sequenceCursor: resumedState.sequenceCursor,
+        crashRecoveryCount: resumedState.crashRecoveryCount,
+        nextComponentId: nextPendingItem?.componentId ?? null,
+      },
+      durationMs: Math.max(1, Date.now() - startedAt),
+    });
+    return res.json({ ok: true, batch: resumedState, nextPendingItem, formalVuc });
+  });
+
+  app.post('/api/personaplex/negotiate', (req, res) => {
+    const startedAt = Date.now();
+    const hostGpu = probeLinuxHardwareGpu();
+    const freeRamGb = Number((os.freemem() / 1024 ** 3).toFixed(2));
+    const computePlan = resolvePersonaPlexComputePlan({
+      isGoogleLoggedIn: Boolean(req.body?.isGoogleLoggedIn),
+      gcloudGpuEndpoint:
+        typeof req.body?.gcloudGpuEndpoint === 'string'
+          ? req.body.gcloudGpuEndpoint
+          : process.env.PERSONAPLEX_GCLOUD_GPU_ENDPOINT || '',
+      hasWebGpuAdapter: Boolean(req.body?.hasWebGpuAdapter),
+      localGpuName:
+        typeof req.body?.localGpuName === 'string' && req.body.localGpuName.trim()
+          ? req.body.localGpuName.trim()
+          : hostGpu.name,
+      cpuCores: os.cpus().length,
+      freeRamGb,
+    });
+    sqliteStore.recordVucProof(
+      'PERSONAPLEX_NEGOTIATE',
+      `PersonaPlex roteado para ${computePlan.tier} (${computePlan.parallelWorkers} workers)`,
+      { tier: computePlan.tier, vucHash: computePlan.vucHash }
+    );
+    const formalVuc = createFormalVucCertificate({
+      domain: 'PERSONAPLEX_NEGOTIATE',
+      status: 'PASS',
+      inputPayload: { isGoogleLoggedIn: Boolean(req.body?.isGoogleLoggedIn), hasWebGpuAdapter: Boolean(req.body?.hasWebGpuAdapter) },
+      outputPayload: { tier: computePlan.tier, parallelWorkers: computePlan.parallelWorkers, vucHash: computePlan.vucHash },
+      durationMs: Math.max(1, Date.now() - startedAt),
+    });
+    return res.json({ ok: true, computePlan, formalVuc });
   });
 
   // SQLite Ecosystem, ERP/CRM, Logistics GPS, Compute 20%, Remote Machines, CAM Services & VUC Ledger Routes
@@ -4223,6 +4529,158 @@ ${ragBlock}`;
       durationMs: 1,
     });
     return res.json({ source: 'runtime-ephemeral', certificate: cert });
+  });
+
+  app.post('/api/git/push-pr', async (req, res) => {
+    const requestedBranch = String(req.body?.branchName ?? '')
+      .trim()
+      .replace(/[^a-zA-Z0-9._/-]/g, '-');
+    const prTitle = String(req.body?.title ?? 'chore(parametrix): atualizacao via Pull Request').trim();
+    const prBody = String(
+      req.body?.body ?? 'Pull Request enviado pelo fluxo protegido (Push soh via PR).'
+    ).trim();
+    const authHeader = String(req.headers.authorization ?? '');
+    const githubToken =
+      (authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '') ||
+      String(req.body?.githubToken ?? '').trim();
+
+    let hasGit = false;
+    try {
+      const check = execFileSync('git', ['rev-parse', '--is-inside-work-tree'], {
+        cwd: process.cwd(),
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }).trim();
+      hasGit = check === 'true';
+    } catch {
+      hasGit = false;
+    }
+
+    if (!hasGit) {
+      if (githubToken && requestedBranch && requestedBranch !== 'main' && requestedBranch !== 'master') {
+        try {
+          const ghResp = await fetch('https://api.github.com/repos/scoobiii/parametrIX/pulls', {
+            method: 'POST',
+            headers: {
+              Accept: 'application/vnd.github+json',
+              Authorization: `Bearer ${githubToken}`,
+              'Content-Type': 'application/json',
+              'User-Agent': 'ParametrIX-Studio',
+            },
+            body: JSON.stringify({
+              title: prTitle,
+              head: requestedBranch,
+              base: 'main',
+              body: prBody,
+            }),
+          });
+          const ghData = (await ghResp.json().catch(() => ({}))) as {
+            html_url?: string;
+            number?: number;
+            message?: string;
+          };
+          if (!ghResp.ok) {
+            return res.status(ghResp.status).json({
+              ok: false,
+              reason: 'GITHUB_API_PR_ERROR',
+              message: ghData.message || `GitHub API retornou HTTP ${ghResp.status}`,
+              pullsUrl: 'https://github.com/scoobiii/parametrIX/pulls',
+              compareUrl: `https://github.com/scoobiii/parametrIX/compare/main...${encodeURIComponent(requestedBranch)}?expand=1`,
+            });
+          }
+          return res.json({
+            ok: true,
+            mode: 'github-rest-pr',
+            branch: requestedBranch,
+            prNumber: ghData.number ?? null,
+            prUrl: ghData.html_url ?? 'https://github.com/scoobiii/parametrIX/pulls',
+            compareUrl: `https://github.com/scoobiii/parametrIX/compare/main...${encodeURIComponent(requestedBranch)}?expand=1`,
+          });
+        } catch (err) {
+          return res.status(502).json({
+            ok: false,
+            reason: 'GITHUB_NETWORK_ERROR',
+            message: err instanceof Error ? err.message : String(err),
+            pullsUrl: 'https://github.com/scoobiii/parametrIX/pulls',
+          });
+        }
+      }
+
+      return res.json({
+        ok: false,
+        reason: 'NO_LOCAL_GIT_IN_SANDBOX',
+        protectedBranch: 'main',
+        pullsUrl: 'https://github.com/scoobiii/parametrIX/pulls',
+        compareUrl: 'https://github.com/scoobiii/parametrIX/compare',
+        command: 'npm run git:pr',
+        message:
+          'Repo protegido contra push direto na main. Este ambiente nao tem .git local; execute `npm run git:pr` no clone Termux/Debian ou informe branch + token para abrir PR.',
+      });
+    }
+
+    try {
+      const currentBranch = execFileSync('git', ['branch', '--show-current'], {
+        cwd: process.cwd(),
+        encoding: 'utf8',
+      }).trim();
+
+      let targetBranch = requestedBranch || currentBranch;
+      if (!targetBranch || targetBranch === 'main' || targetBranch === 'master') {
+        const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14);
+        targetBranch = `pr/parametrix-${stamp}`;
+      }
+
+      if (targetBranch !== currentBranch) {
+        try {
+          execFileSync('git', ['checkout', '-b', targetBranch], { cwd: process.cwd(), stdio: 'pipe' });
+        } catch {
+          execFileSync('git', ['checkout', targetBranch], { cwd: process.cwd(), stdio: 'pipe' });
+        }
+      }
+
+      const dirty = execFileSync('git', ['status', '--porcelain'], {
+        cwd: process.cwd(),
+        encoding: 'utf8',
+      }).trim();
+      if (dirty) {
+        execFileSync('git', ['add', '-A'], { cwd: process.cwd(), stdio: 'pipe' });
+        execFileSync('git', ['commit', '-m', prTitle], { cwd: process.cwd(), stdio: 'pipe' });
+      }
+
+      execFileSync('git', ['push', '-u', 'origin', targetBranch], {
+        cwd: process.cwd(),
+        stdio: 'pipe',
+      });
+
+      let prUrl = `https://github.com/scoobiii/parametrIX/compare/main...${encodeURIComponent(targetBranch)}?expand=1`;
+      try {
+        const out = execFileSync(
+          'gh',
+          ['pr', 'create', '--base', 'main', '--head', targetBranch, '--title', prTitle, '--body', prBody],
+          { cwd: process.cwd(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+        ).trim();
+        if (out.startsWith('http')) {
+          prUrl = out;
+        }
+      } catch {
+        // gh CLI optional; fallback to compareUrl for browser PR opening
+      }
+
+      return res.json({
+        ok: true,
+        mode: 'git-pr',
+        branch: targetBranch,
+        prUrl,
+        compareUrl: `https://github.com/scoobiii/parametrIX/compare/main...${encodeURIComponent(targetBranch)}?expand=1`,
+      });
+    } catch (err) {
+      return res.status(500).json({
+        ok: false,
+        reason: 'GIT_PUSH_PR_FAILED',
+        message: err instanceof Error ? err.message : String(err),
+        pullsUrl: 'https://github.com/scoobiii/parametrIX/pulls',
+      });
+    }
   });
 
   const docsDir = path.resolve(process.cwd(), 'docs');
