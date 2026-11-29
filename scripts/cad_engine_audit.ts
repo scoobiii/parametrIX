@@ -22,6 +22,8 @@ import { computeScoobiiiVucProof } from '../src/kernel/scoobiiiVuc';
 import { resolvePartEngineeringProfile } from '../src/kernel/componentClassifier';
 import { calculateCarbonFootprint } from '../src/kernel/carbonFootprint';
 import { CAM_TOOLS, generateCamToolpath } from '../src/kernel/camRobotics';
+import { analyzeTriangleMeshIntegrity } from '../src/kernel/meshIntegrity';
+import { LIBRARY_CATALOG_ITEMS } from '../src/kernel/libraryCatalog';
 import { buildCadLlmBriefing, parseIptWithOle2, parseStepWithOcct } from '../serverCadParser';
 import type { ParametricDesignParams } from '../src/types/cad';
 
@@ -50,6 +52,16 @@ function measurePositionsBounds(pos: Float32Array | number[]) {
     if (pos[i + 2] > maxZ) maxZ = pos[i + 2];
   }
   return { minX, minY, minZ, maxX, maxY, maxZ, sx: maxX - minX, sy: maxY - minY, sz: maxZ - minZ };
+}
+
+function expandIndexedMesh(positions: Float32Array, indices: Uint32Array): Float32Array {
+  if (indices.length === 0) return positions;
+  const expanded = new Float32Array(indices.length * 3);
+  for (let i = 0; i < indices.length; i++) {
+    const sourceOffset = indices[i] * 3;
+    expanded.set(positions.subarray(sourceOffset, sourceOffset + 3), i * 3);
+  }
+  return expanded;
 }
 
 async function runAudit() {
@@ -345,6 +357,9 @@ async function runAudit() {
       preset.designParams.ribHeightMm
     );
     const pImp = preset.buildImportedModel ? preset.buildImportedModel() : null;
+    const pGeomSoup = pImp ? pImp.positions : expandIndexedMesh(pMesh.positions, pMesh.indices);
+    const pGeomAudit = analyzeTriangleMeshIntegrity(pGeomSoup);
+    const catalogItem = LIBRARY_CATALOG_ITEMS.find((item) => item.presetId === preset.id);
     const pProfile = resolvePartEngineeringProfile({
       filename: pImp?.filename,
       layers: pImp?.layers,
@@ -409,18 +424,43 @@ async function runAudit() {
     });
 
     const okImported = !pImp || (pImp.triangleCount > 0 && (pImp.components?.length ?? 0) > 0);
+    const honestGeometryDisclosure = Boolean(
+      catalogItem?.geometryEvidence.maturity === 'conceptual-demo' &&
+      catalogItem.geometryEvidence.claimsVerifiedSolid === false
+    );
+    const geometryAuditReported = pGeomAudit.inputTriangleCount > 0 && pGeomAudit.validTriangleCount > 0 && honestGeometryDisclosure;
     const okPhysics =
       Number.isFinite(pFea.maxStressMpa) &&
       Number.isFinite(pFea.safetyFactor) &&
+      pFea.analysisKind === 'preliminary-analytical-estimate' &&
+      pFea.solverClass === 'heuristic-not-fem' &&
+      pFea.productionReleaseStatus === 'not-established' &&
       Number.isFinite(pCo2.totalCo2Kg) &&
       pCo2.totalCo2Kg > 0 &&
       pTol.totalLayers > 0 &&
       pCurv.weightReductionPct > 0 &&
       pVuc.nurbsProof.maxPartitionUnityResidual < 1e-10;
 
+    const estimatedSafetyThresholdMet = pFea.safetyFactor >= preset.feaSettings.targetSafetyFactor;
+    const completeVucProofPassed = pVuc.allPassed;
+    const couldClaimProductionReadiness = pGeomAudit.isClosedManifold &&
+      pFea.solverClass !== 'heuristic-not-fem' && estimatedSafetyThresholdMet && completeVucProofPassed &&
+      pCam.preflight.productionReleaseAllowed;
+
+    check(
+      `Preset "${preset.id}" Integridade geométrica + divulgação honesta`,
+      geometryAuditReported,
+      `source=${catalogItem?.geometryEvidence.source ?? 'missing'}, topology=${pGeomAudit.status}, valid=${pGeomAudit.validTriangleCount}/${pGeomAudit.inputTriangleCount}, boundary=${pGeomAudit.boundaryEdgeCount}, nonManifold=${pGeomAudit.nonManifoldEdgeCount}, verifiedSolidClaim=${catalogItem?.geometryEvidence.claimsVerifiedSolid}`
+    );
+    check(
+      `Preset "${preset.id}" Bloqueia alegação/liberação industrial sem evidência completa`,
+      !couldClaimProductionReadiness && pCam.preflight.releaseStatus === 'blocked',
+      `SF=${pFea.safetyFactor} / alvo=${preset.feaSettings.targetSafetyFactor} (${estimatedSafetyThresholdMet ? 'atingido numericamente' : 'não atingido'}); VUC allPassed=${completeVucProofPassed}; topologia=${pGeomAudit.status}; CAE=${pFea.solverClass}; CAM=${pCam.preflight.releaseStatus}; NOT_CHECKED=${pCam.preflight.checks.filter((entry) => entry.status === 'NOT_CHECKED').length}`
+    );
+
     check(
       `Preset "${preset.id}" End-to-End`,
-      okImported && okPhysics,
+      okImported && okPhysics && geometryAuditReported && pCam.preflight.releaseStatus === 'blocked',
       `impTris=${pImp?.triangleCount ?? 'n/a'}, mass=${pFea.totalMassKg}kg, curvDrop=${pCurv.weightReductionPct}%, VUC_res=${pVuc.nurbsProof.maxPartitionUnityResidual}, CO2=${pCo2.totalCo2Kg}kg`
     );
   }

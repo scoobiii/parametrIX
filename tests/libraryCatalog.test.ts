@@ -28,6 +28,18 @@ describe('libraryCatalog', () => {
     expect(boxxer?.catalogSearchTags.length).toBeGreaterThan(3);
   });
 
+  it('discloses geometry provenance and conceptual evidence level for all 11 presets', () => {
+    expect(LIBRARY_CATALOG_ITEMS).toHaveLength(11);
+    for (const item of LIBRARY_CATALOG_ITEMS) {
+      expect(item.geometryEvidence.sourceLabel.length).toBeGreaterThan(5);
+      expect(item.geometryEvidence.evidenceNote.length).toBeGreaterThan(20);
+      expect(item.geometryEvidence.maturity).toBe('conceptual-demo');
+      expect(item.geometryEvidence.claimsVerifiedSolid).toBe(false);
+    }
+    expect(LIBRARY_CATALOG_ITEMS.filter((item) => item.geometryEvidence.source === 'parametric-nurbs-surface')).toHaveLength(2);
+    expect(LIBRARY_CATALOG_ITEMS.filter((item) => item.geometryEvidence.source === 'synthetic-dxf-fixture')).toHaveLength(1);
+  });
+
   it('filters by category and text query natively', () => {
     const allItems = filterLibraryItems('all', '');
     expect(allItems.length).toBe(LIBRARY_CATALOG_ITEMS.length);

@@ -20,6 +20,9 @@ import type {
 
 function makeFeaResult(overrides: Partial<FeaResult> = {}): FeaResult {
   return {
+    analysisKind: 'preliminary-analytical-estimate',
+    solverClass: 'heuristic-not-fem',
+    productionReleaseStatus: 'not-established',
     materialName: 'Alumínio Aeroespacial 6061/7075-T6',
     yieldStrengthMpa: 310,
     youngsModulusGpa: 71,

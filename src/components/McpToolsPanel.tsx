@@ -400,8 +400,8 @@ export const McpToolsPanel: React.FC<McpToolsPanelProps> = ({
           deflectionDeltaPct: runtimeContext.feaComparison.deflectionDeltaPct,
           safetyFactorDeltaPct: runtimeContext.feaComparison.safetyFactorDeltaPct,
           massDeltaPct: runtimeContext.feaComparison.massDeltaPct,
-          certificationPassedBefore: runtimeContext.feaComparison.certificationPassedBefore,
-          certificationPassedAfter: runtimeContext.feaComparison.certificationPassedAfter,
+          estimatedThresholdsPassedBefore: runtimeContext.feaComparison.estimatedThresholdsPassedBefore,
+          estimatedThresholdsPassedAfter: runtimeContext.feaComparison.estimatedThresholdsPassedAfter,
         }
       : null,
     camSettings: runtimeContext.camSettings,
@@ -911,14 +911,14 @@ export const McpToolsPanel: React.FC<McpToolsPanelProps> = ({
               mobilePane === 'right' ? 'flex' : 'hidden md:flex'
             } flex-1 min-w-0 h-full flex-col overflow-hidden`}
           >
-            {/* Active Part Context + Certification Bar */}
+            {/* Active Part Context + Declared Standards Reference */}
             <div className="px-4 py-2 border-b border-white/8 bg-[#0e131c] flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
               <div className="flex items-center gap-2 min-w-0">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                 <span className="font-semibold text-slate-100 truncate">{partProfile.partName}</span>
                 <span className="text-slate-500 hidden sm:inline">·</span>
-                <span className="text-emerald-300 hidden sm:inline truncate">
-                  {partProfile.certifications[0]}
+                <span className="text-slate-400 hidden sm:inline truncate">
+                  Referência declarada: {partProfile.certifications[0]}
                 </span>
               </div>
               <span className="text-[10px] font-mono-tabular text-slate-400">
@@ -932,13 +932,13 @@ export const McpToolsPanel: React.FC<McpToolsPanelProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                   <span className="flex items-center gap-1.5 text-xs font-semibold text-sky-300">
                     <Activity className="w-3.5 h-3.5" />
-                    Comparação Estrutural: Antes vs Depois
+                    Comparação Estrutural Estimada (não FEM): Antes vs Depois
                   </span>
                   <span className="text-[11px] text-slate-300">{feaComparison.strategySummary}</span>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono-tabular">
                   <div className="p-2 bg-[#0c1017] border border-white/8 rounded-lg">
-                    <div className="text-slate-400">Von Mises Máx</div>
+                    <div className="text-slate-400">Tensão estimada máx.</div>
                     <div className="text-slate-100 mt-0.5">
                       {feaComparison.before.maxStressMpa} → {feaComparison.after.maxStressMpa} MPa
                     </div>
@@ -956,13 +956,13 @@ export const McpToolsPanel: React.FC<McpToolsPanelProps> = ({
                     </div>
                   </div>
                   <div className="p-2 bg-[#0c1017] border border-white/8 rounded-lg">
-                    <div className="text-slate-400">Certificação</div>
+                    <div className="text-slate-400">Limites estimados</div>
                     <div
                       className={`mt-0.5 ${
-                        feaComparison.certificationPassedAfter ? 'text-emerald-400' : 'text-amber-300'
+                        feaComparison.estimatedThresholdsPassedAfter ? 'text-emerald-400' : 'text-amber-300'
                       }`}
                     >
-                      {feaComparison.certificationPassedAfter ? 'Aprovado' : 'Em análise'}
+                      {feaComparison.estimatedThresholdsPassedAfter ? 'Atende aos limites' : 'Fora dos limites'}
                     </div>
                   </div>
                 </div>

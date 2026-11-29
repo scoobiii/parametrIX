@@ -5,6 +5,19 @@ import {
   parseUploadedCadOrImageFile,
   WORKSPACE_PROJECT_PRESETS,
 } from '../src/kernel/workspacePresets';
+import { analyzeTriangleMeshIntegrity } from '../src/kernel/meshIntegrity';
+import { LIBRARY_CATALOG_ITEMS } from '../src/kernel/libraryCatalog';
+import { buildNurbsSurfaceFromParams, tessellateNurbsSurface } from '../src/kernel/nurbs';
+
+function expandIndexedMesh(positions: Float32Array, indices: Uint32Array): Float32Array {
+  if (indices.length === 0) return positions;
+  const expanded = new Float32Array(indices.length * 3);
+  for (let i = 0; i < indices.length; i++) {
+    const sourceOffset = indices[i] * 3;
+    expanded.set(positions.subarray(sourceOffset, sourceOffset + 3), i * 3);
+  }
+  return expanded;
+}
 
 describe('workspacePresets kernel', () => {
   it('validates all 11 workspace presets and their optional imported models', () => {
@@ -17,6 +30,47 @@ describe('workspacePresets kernel', () => {
         expect(model.triangleCount).toBeGreaterThan(0);
       }
     }
+  });
+
+  it('audits actual geometry for every preset and never upgrades demo meshes to B-Rep evidence', () => {
+    expect(LIBRARY_CATALOG_ITEMS).toHaveLength(WORKSPACE_PROJECT_PRESETS.length);
+    const reports = new Map<string, ReturnType<typeof analyzeTriangleMeshIntegrity>>();
+    for (const preset of WORKSPACE_PROJECT_PRESETS) {
+      const imported = preset.buildImportedModel?.();
+      const soup = imported
+        ? imported.positions
+        : (() => {
+            const mesh = tessellateNurbsSurface(
+              buildNurbsSurfaceFromParams(preset.designParams),
+              preset.designParams.ribCountU,
+              preset.designParams.ribCountV,
+              preset.designParams.ribHeightMm
+            );
+            return expandIndexedMesh(mesh.positions, mesh.indices);
+          })();
+      const report = analyzeTriangleMeshIntegrity(soup);
+      reports.set(preset.id, report);
+      expect(report.inputTriangleCount, `${preset.id} input triangles`).toBeGreaterThan(0);
+      expect(report.validTriangleCount, `${preset.id} valid triangle count`).toBeGreaterThan(0);
+      const catalogItem = LIBRARY_CATALOG_ITEMS.find((item) => item.presetId === preset.id);
+      expect(catalogItem?.geometryEvidence.maturity).toBe('conceptual-demo');
+      expect(catalogItem?.geometryEvidence.claimsVerifiedSolid).toBe(false);
+      if (catalogItem?.geometryEvidence.source === 'parametric-nurbs-surface') {
+        // A watertight triangle soup is mesh evidence only; it is not B-Rep evidence.
+        expect(report.status).toBe('closed-manifold');
+      }
+      if (report.status === 'invalid') expect(report.isClosedManifold).toBe(false);
+    }
+
+    // Regression probe: this generator currently emits non-manifold adjacency.
+    // The test passes only if the analyzer continues to flag, rather than hide, it.
+    const turbineReport = reports.get('preset-iae-ugee1000br');
+    expect(turbineReport?.status).toBe('invalid');
+    expect(turbineReport?.nonManifoldEdgeCount).toBeGreaterThan(0);
+
+    // NURBS tessellations happen to be closed meshes, but remain conceptual and lack verified B-Rep.
+    expect(reports.get('preset-aero-titanium')?.status).toBe('closed-manifold');
+    expect(reports.get('preset-bim-dome')?.status).toBe('closed-manifold');
   });
 
   it('dispatches uploaded files across STL, OBJ, DXF, 3DM, STEP/STP/IFC, IPT, SVG, raster images, and rejects unsupported', async () => {

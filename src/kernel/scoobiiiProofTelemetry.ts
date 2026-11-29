@@ -1,5 +1,5 @@
 import { calculateCarbonFootprint } from './carbonFootprint';
-import { generateCamToolpath } from './camRobotics';
+import { generateCamToolpath, validateCamSettings } from './camRobotics';
 import { resolvePartEngineeringProfile } from './componentClassifier';
 import { evaluateLayerToleranceCompliance, inferDefaultLayerSpecs } from './layerTolerances';
 import { buildNurbsSurfaceFromParams, tessellateNurbsSurface } from './nurbs';
@@ -406,7 +406,30 @@ function evaluateSingleConfigurationPoint(params: {
     partProfile,
     importedModel,
   });
-  const toolpath = generateCamToolpath(surface, meshData, camSettings, importedModel);
+  const camValidationErrors = validateCamSettings(camSettings);
+  const toolpath: ToolpathResult = camValidationErrors.length > 0
+    ? {
+        points: [],
+        cuttingLengthMm: 0,
+        rapidLengthMm: 0,
+        estimatedMinutes: 0,
+        spindleRpm: 0,
+        feedRateMmMin: 0,
+        removedVolumeCm3: 0,
+        postCode: '',
+        manualSteps: [],
+        preflight: {
+          releaseStatus: 'blocked',
+          productionReleaseAllowed: false,
+          checks: [{
+            id: 'cam-input-validation',
+            status: 'FAIL',
+            summary: camValidationErrors.join(' '),
+          }],
+          blockingReasons: camValidationErrors,
+        },
+      }
+    : generateCamToolpath(surface, meshData, camSettings, importedModel);
   const carbon = calculateCarbonFootprint({
     meshData,
     importedModel: importedModel ?? null,
