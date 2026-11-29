@@ -1,0 +1,128 @@
+{
+  "schema_version": "1.0.0",
+  "project": "UGEE1000BR",
+  "status": "PLANNING_UNVERIFIED",
+  "rule": "PASS requires approved quantitative criteria, calibrated instruments, raw data, uncertainty analysis and signed review. Missing evidence is UNVERIFIED.",
+  "tests": [
+    {
+      "id": "REQ-001",
+      "area": "Requirements",
+      "test": "Approve operating envelope, site conditions, load profile and applicable codes",
+      "method": "Requirements review",
+      "acceptance": "Signed URS and design-basis register",
+      "status": "UNVERIFIED"
+    },
+    {
+      "id": "TH-001",
+      "area": "Thermodynamics",
+      "test": "Compressor/turbine/combustor mass and energy balance",
+      "method": "Independent cycle model and reviewed property data",
+      "acceptance": "Mass/energy closure within pre-approved uncertainty",
+      "status": "UNVERIFIED"
+    },
+    {
+      "id": "TH-002",
+      "area": "Thermodynamics",
+      "test": "Net electrical output and specific fuel consumption",
+      "method": "Calibrated fuel flow, shaft/electrical power and auxiliaries",
+      "acceptance": "Against approved project guarantee and uncertainty budget",
+      "status": "UNVERIFIED"
+    },
+    {
+      "id": "FU-001",
+      "area": "Fuel",
+      "test": "Ethanol compatibility and combustion stability",
+      "method": "Material coupons, component rig and OEM-approved combustor tests",
+      "acceptance": "No unacceptable degradation; stable operation within approved envelope",
+      "status": "UNVERIFIED"
+    },
+    {
+      "id": "HR-001",
+      "area": "Heat recovery",
+      "test": "Recoverable exhaust heat and backpressure",
+      "method": "Calibrated flow/temperature/pressure and heat balance",
+      "acceptance": "Useful heat delivered without exceeding OEM limits",
+      "status": "UNVERIFIED"
+    },
+    {
+      "id": "ABS-001",
+      "area": "Absorption chiller",
+      "test": "Chiller capacity and COP over source/rejection envelope",
+      "method": "Calorimetric test with calibrated thermal flow measurements",
+      "acceptance": "Meets approved capacity/COP map and operating limits",
+      "status": "UNVERIFIED"
+    },
+    {
+      "id": "TIAC-001",
+      "area": "TIAC",
+      "test": "7 C chilled-water delivery under design load",
+      "method": "Measure supply/return temperature, flow, pressure and load",
+      "acceptance": "7 C target at defined measurement point within approved tolerance",
+      "status": "UNVERIFIED"
+    },
+    {
+      "id": "DC-001",
+      "area": "Data center environment",
+      "test": "15 C / 60 percent RH environmental stability",
+      "method": "Spatially distributed calibrated temperature/RH/dew-point mapping",
+      "acceptance": "Only against confirmed applicable ISO/IEC and contractual class/tolerances",
+      "status": "UNVERIFIED"
+    },
+    {
+      "id": "CL-001",
+      "area": "Climate",
+      "test": "Cold/temperate European profiles",
+      "method": "Approved climatic profile and controlled soak/cycle",
+      "acceptance": "All specified functions within declared envelope",
+      "status": "UNVERIFIED"
+    },
+    {
+      "id": "CL-002",
+      "area": "Climate",
+      "test": "Hot-humid, hot-dry and coastal tropical profiles",
+      "method": "Climate chamber for components; dedicated combustion-rated facility for full system",
+      "acceptance": "No unsafe condition; performance remains within approved envelope",
+      "status": "UNVERIFIED"
+    },
+    {
+      "id": "DY-001",
+      "area": "Dynamometer",
+      "test": "Torque-speed-power map and transient response",
+      "method": "Rated dynamometer/load bank with calibrated torque, speed and power",
+      "acceptance": "Within approved design/OEM limits and project guarantee",
+      "status": "UNVERIFIED"
+    },
+    {
+      "id": "FOG-001",
+      "area": "MEE/Fog",
+      "test": "Water injection impact, droplet carryover and stability",
+      "method": "Independent rig, droplet sizing, humidity, water quality and emissions measurements",
+      "acceptance": "No liquid carryover or OEM limit violation; benefit demonstrated against control case",
+      "status": "UNVERIFIED"
+    },
+    {
+      "id": "SAFE-001",
+      "area": "Safety",
+      "test": "ESD, trips, overspeed protection, fire/gas and loss-of-utility response",
+      "method": "Approved cause-and-effect and witnessed functional tests",
+      "acceptance": "All safety functions meet approved safety requirements",
+      "status": "UNVERIFIED"
+    },
+    {
+      "id": "CAE-001",
+      "area": "CAE",
+      "test": "Model verification and experimental correlation",
+      "method": "Mesh/convergence studies, independent review and test correlation",
+      "acceptance": "Documented validation domain and uncertainty",
+      "status": "UNVERIFIED"
+    },
+    {
+      "id": "CAM-001",
+      "area": "CAM",
+      "test": "Manufacturing release and inspection plan",
+      "method": "Drawing/material/process review and first-article inspection",
+      "acceptance": "Only released geometry and approved process; traceable inspection",
+      "status": "UNVERIFIED"
+    }
+  ]
+}
