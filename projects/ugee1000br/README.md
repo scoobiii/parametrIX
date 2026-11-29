@@ -36,3 +36,12 @@ A viewport de produção permanece como área primária centralizada. A rota do 
 ## Próximos dados necessários
 
 Preencher `ugee1000br.rotor.spec.json` com os requisitos aprovados pelo responsável técnico. Depois disso, gerar a geometria nominal, executar os gates CAD/CAE/CAM e anexar evidências de metrologia, balanceamento, ensaio de overspeed, END e revisão normativa.
+
+
+---
+
+## Plano integrado UGEE1000BR — engenharia e validação
+
+O plano complementar de engenharia, construção, validação e ensaios está em [ENGINEERING_VALIDATION_PLAN.md](ENGINEERING_VALIDATION_PLAN.md). A matriz rastreável está em [VERIFICATION_TEST_MATRIX.json](VERIFICATION_TEST_MATRIX.json), e a especificação de navegação dos recursos no ParametrIX está em [PARAMETRIX_RESOURCE_MENU.md](PARAMETRIX_RESOURCE_MENU.md).
+
+**Estado desses novos documentos:** PLANEJAMENTO / UNVERIFIED. Eles não substituem os gates existentes do rotor, não convertem o PASS do preset aeroespacial em validação da turbina e não liberam fabricação. Os ensaios de combustão, dinamômetro e injeção de água exigem instalação dedicada, projeto de segurança e aprovação técnica.
