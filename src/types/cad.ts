@@ -287,6 +287,22 @@ export interface ToolpathResult {
   postCode: string;
   manualSteps: ManualOperationStep[];
   additiveSummary?: AdditiveCamSummary;
+  preflight: CamPreflightReport;
+}
+
+export type CamPreflightCheckStatus = 'PASS' | 'FAIL' | 'NOT_CHECKED';
+
+export interface CamPreflightCheck {
+  id: string;
+  status: CamPreflightCheckStatus;
+  summary: string;
+}
+
+export interface CamPreflightReport {
+  releaseStatus: 'blocked';
+  productionReleaseAllowed: false;
+  checks: CamPreflightCheck[];
+  blockingReasons: string[];
 }
 
 export interface CadPlugin {
@@ -429,6 +445,9 @@ export interface FeaElementStress {
 }
 
 export interface FeaResult {
+  analysisKind: 'preliminary-analytical-estimate';
+  solverClass: 'heuristic-not-fem';
+  productionReleaseStatus: 'not-established';
   materialName: string;
   yieldStrengthMpa: number;
   youngsModulusGpa: number;
@@ -462,8 +481,8 @@ export interface FeaComparisonReport {
   deflectionDeltaPct: number;
   safetyFactorDeltaPct: number;
   massDeltaPct: number;
-  certificationPassedBefore?: boolean;
-  certificationPassedAfter?: boolean;
+  estimatedThresholdsPassedBefore?: boolean;
+  estimatedThresholdsPassedAfter?: boolean;
 }
 
 export type RagSourceKind = 'upload' | 'url' | 'gdrive';
@@ -1357,4 +1376,3 @@ export interface GanConformityReport {
   vucHash: string;
   generatedAt: string;
 }
-

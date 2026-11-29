@@ -102,7 +102,7 @@ function formatLibraryCadLine(item: LibraryCatalogItem): string {
     case 'ciclismo-mobilidade':
       return 'ParametrIX NURBS, STEP AP214, Inventor (.IPT)';
     case 'aeroespacial':
-      return 'ParametrIX NURBS, STEP AP214, Malha B-Rep';
+      return 'ParametrIX NURBS, STEP AP214, malhas trianguladas (sem B-Rep implícito)';
     case 'industrial-cnc':
       return 'ParametrIX NURBS, STEP, DXF 2D/3D';
     case 'arquitetura-bim':
@@ -842,6 +842,14 @@ export const LibraryCatalogPanel: React.FC<LibraryCatalogPanelProps> = ({
                 <p className="text-xs text-slate-400 tabular-nums">
                   {selectedItem.keySpecs.join(' · ')}
                 </p>
+                <div className="rounded-lg border border-amber-400/25 bg-amber-500/5 px-3 py-2 space-y-1" role="note" aria-label="Origem e evidência geométrica">
+                  <p className="text-xs font-medium text-amber-200">
+                    {selectedItem.geometryEvidence.sourceLabel} · {selectedItem.geometryEvidence.maturityLabel}
+                  </p>
+                  <p className="text-[11px] text-slate-400 leading-relaxed">
+                    {selectedItem.geometryEvidence.evidenceNote}
+                  </p>
+                </div>
                 <p className="text-xs text-slate-500">
                   Formatos suportados: {formatLibraryCadLine(selectedItem)}
                 </p>
@@ -1328,6 +1336,9 @@ export const LibraryCatalogPanel: React.FC<LibraryCatalogPanelProps> = ({
                       </h2>
                       <p className="text-xs text-slate-400">
                         por ParametrIX Studio · {item.standardBadge}
+                      </p>
+                      <p className="text-[10px] leading-snug text-amber-200/90" title={item.geometryEvidence.evidenceNote}>
+                        {item.geometryEvidence.sourceLabel} · {item.geometryEvidence.maturityLabel}
                       </p>
                     </div>
 

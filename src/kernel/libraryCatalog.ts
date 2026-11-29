@@ -31,6 +31,17 @@ export interface GrabCadReference {
   downloaded: false;
 }
 
+export type LibraryGeometrySource = 'procedural-mesh' | 'parametric-nurbs-surface' | 'synthetic-dxf-fixture';
+
+export interface LibraryGeometryEvidence {
+  source: LibraryGeometrySource;
+  sourceLabel: string;
+  maturity: 'conceptual-demo';
+  maturityLabel: string;
+  evidenceNote: string;
+  claimsVerifiedSolid: false;
+}
+
 export const GRABCAD_INDUSTRY_REFERENCES: readonly GrabCadReference[] = [
   { id: 'gc-automotive-category', industry: 'automotivo-mobilidade', title: 'Automotive - Recent models', url: 'https://grabcad.com/library/category/automotive', source: 'GrabCAD Community Library', usage: 'link-only-metadata', licenseStatus: 'verify-per-item', attributionRequired: true, downloaded: false },
   { id: 'gc-automotive-ev', industry: 'automotivo-mobilidade', title: 'electric car - 3D CAD Model Collection', url: 'https://grabcad.com/library/tag/electric%20car', source: 'GrabCAD Community Library', usage: 'link-only-metadata', licenseStatus: 'verify-per-item', attributionRequired: true, downloaded: false },
@@ -62,8 +73,78 @@ export interface LibraryCatalogItem {
   defaultBatchQty: number;
   catalogSearchTags: string;
   keySpecs: string[];
+  geometryEvidence: LibraryGeometryEvidence;
   exportTargets: readonly ('cad' | 'cae' | 'cam' | 'projects' | 'erp')[];
 }
+
+const GEOMETRY_EVIDENCE_BY_PRESET: Record<string, LibraryGeometryEvidence> = {
+  'preset-dh-fork': {
+    source: 'procedural-mesh', sourceLabel: 'OBJ procedural gerado localmente', maturity: 'conceptual-demo',
+    maturityLabel: 'Demo conceitual · não verificado para fabricação',
+    evidenceNote: 'Malha procedural de visualização; não é modelo RockShox autenticado nem B-Rep validado.',
+    claimsVerifiedSolid: false,
+  },
+  'preset-aero-titanium': {
+    source: 'parametric-nurbs-surface', sourceLabel: 'Superfície NURBS paramétrica', maturity: 'conceptual-demo',
+    maturityLabel: 'Superfície/malha conceitual · B-Rep não verificado',
+    evidenceNote: 'Geometria analítica/tesselação paramétrica; não equivale a peça certificada de turbomáquina.',
+    claimsVerifiedSolid: false,
+  },
+  'preset-cnc-flange': {
+    source: 'synthetic-dxf-fixture', sourceLabel: 'Fixture DXF sintético', maturity: 'conceptual-demo',
+    maturityLabel: 'Fixture conceitual · não verificado para fabricação',
+    evidenceNote: 'Entidades DXF geradas no código para teste; a malha extrudada não valida tolerâncias ou desenho de produção.',
+    claimsVerifiedSolid: false,
+  },
+  'preset-gear-m2-z24': {
+    source: 'procedural-mesh', sourceLabel: 'Malha de engrenagem gerada pelo kernel', maturity: 'conceptual-demo',
+    maturityLabel: 'Demo de malha · não é B-Rep certificado',
+    evidenceNote: 'Malha triangulada local; a geometria STEP FreeCAD separada não é a fonte deste preset.',
+    claimsVerifiedSolid: false,
+  },
+  'preset-bim-dome': {
+    source: 'parametric-nurbs-surface', sourceLabel: 'Superfície NURBS paramétrica', maturity: 'conceptual-demo',
+    maturityLabel: 'Superfície/malha conceitual · B-Rep não verificado',
+    evidenceNote: 'Superfície e elementos BIM gerados parametricamente; sem validação estrutural de norma ou documentação de projeto.',
+    claimsVerifiedSolid: false,
+  },
+  'preset-robot-6axis': {
+    source: 'procedural-mesh', sourceLabel: 'OBJ procedural gerado localmente', maturity: 'conceptual-demo',
+    maturityLabel: 'Demo conceitual · não verificado para fabricação',
+    evidenceNote: 'Malha gerada para visualização; não inclui prova de colisão, envelope de célula ou validação de robô real.',
+    claimsVerifiedSolid: false,
+  },
+  'preset-frostbite-rack': {
+    source: 'procedural-mesh', sourceLabel: 'OBJ procedural gerado localmente', maturity: 'conceptual-demo',
+    maturityLabel: 'Demo conceitual · não verificado para fabricação',
+    evidenceNote: 'Malha gerada para visualização; não comprova desempenho de datacenter ou semicondutor.',
+    claimsVerifiedSolid: false,
+  },
+  'preset-soc-hybrid': {
+    source: 'procedural-mesh', sourceLabel: 'OBJ procedural gerado localmente', maturity: 'conceptual-demo',
+    maturityLabel: 'Demo conceitual · não verificado para fabricação',
+    evidenceNote: 'Malha de demonstração; não representa processo de fabricação CMOS/óptico validado.',
+    claimsVerifiedSolid: false,
+  },
+  'preset-metal-powder': {
+    source: 'procedural-mesh', sourceLabel: 'OBJ procedural gerado localmente', maturity: 'conceptual-demo',
+    maturityLabel: 'Demo conceitual · não verificado para fabricação',
+    evidenceNote: 'Malha procedural; não há simulação LPBF validada, suportes aprovados ou parâmetros qualificados de máquina.',
+    claimsVerifiedSolid: false,
+  },
+  'preset-resin-sla': {
+    source: 'procedural-mesh', sourceLabel: 'OBJ procedural gerado localmente', maturity: 'conceptual-demo',
+    maturityLabel: 'Demo conceitual · não verificado para fabricação',
+    evidenceNote: 'Malha procedural; não há validação de orientação, suportes, contração ou parâmetros de impressora SLA.',
+    claimsVerifiedSolid: false,
+  },
+  'preset-iae-ugee1000br': {
+    source: 'procedural-mesh', sourceLabel: 'OBJ procedural gerado localmente', maturity: 'conceptual-demo',
+    maturityLabel: 'Demo conceitual · não verificado para fabricação',
+    evidenceNote: 'Montagem OBJ gerada localmente; não é motor IAE autêntico, B-Rep validado ou projeto aeronáutico certificável.',
+    claimsVerifiedSolid: false,
+  },
+};
 
 export const LIBRARY_CATEGORIES: LibraryCategoryMeta[] = [
   {
@@ -244,6 +325,7 @@ export const LIBRARY_CATALOG_ITEMS: LibraryCatalogItem[] = WORKSPACE_PROJECT_PRE
     defaultBatchQty: cfg.defaultBatchQty,
     catalogSearchTags: cfg.catalogSearchTags,
     keySpecs: cfg.keySpecs,
+    geometryEvidence: GEOMETRY_EVIDENCE_BY_PRESET[preset.id],
     exportTargets: ['cad', 'cae', 'cam', 'projects', 'erp'] as const,
   };
 });

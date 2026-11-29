@@ -116,7 +116,7 @@ export const CamRoboticsPanel: React.FC<CamRoboticsPanelProps> = ({
   onNewCamJob,
   harnessDockProps,
 }) => {
-  const activeTool = CAM_TOOLS.find((t) => t.id === settings.toolId) ?? CAM_TOOLS[0];
+  const activeTool = CAM_TOOLS.find((t) => t.id === settings.toolId);
   const [progCategory, setProgCategory] = useState<CamProgramTargetCategory>('datacenter');
   const [srvSource, setSrvSource] = useState<CamServiceSourceKind>('file');
   const [srvTitle, setSrvTitle] = useState('Ordem CAM Externa Liquid Cooling');
@@ -198,9 +198,17 @@ export const CamRoboticsPanel: React.FC<CamRoboticsPanelProps> = ({
       : ext === 'mod'
         ? 'mod'
         : 'nc';
+    const draftHeader = settings.postFormat === 'kuka-krl'
+      ? '; RASCUNHO BLOQUEADO — NAO EXECUTAR EM MAQUINA SEM REVISAO E VALIDACAO EXTERNAS\n'
+      : settings.postFormat === 'abb-rapid'
+        ? '! RASCUNHO BLOQUEADO — NAO EXECUTAR EM MAQUINA SEM REVISAO E VALIDACAO EXTERNAS\n'
+        : settings.postFormat === 'manual-sheet'
+          ? 'RASCUNHO BLOQUEADO — NAO EXECUTAR; REQUER REVISAO E VALIDACAO EXTERNAS\n'
+          : '(RASCUNHO BLOQUEADO — NAO EXECUTAR EM MAQUINA SEM REVISAO E VALIDACAO EXTERNAS)\n';
+    const unvalidatedDraft = `${draftHeader}${toolpath.postCode}`;
     const contentToSave = provenanceMeta
-      ? injectGos7ProvenanceIntoTextArtifact(toolpath.postCode, provenanceMeta, headerExt)
-      : toolpath.postCode;
+      ? injectGos7ProvenanceIntoTextArtifact(unvalidatedDraft, provenanceMeta, headerExt)
+      : unvalidatedDraft;
     const blob = new Blob([contentToSave], { type: 'text/plain;charset=utf-8' });
     triggerBlobDownload(blob, `parametrix_cam.${ext}`);
   };
@@ -220,6 +228,20 @@ export const CamRoboticsPanel: React.FC<CamRoboticsPanelProps> = ({
       </div>
 
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-5">
+        <div className="p-3 bg-rose-500/8 border border-rose-400/35 rounded-lg space-y-1.5" role="alert" aria-label="Liberação CAM bloqueada">
+          <div className="text-xs font-semibold text-rose-200">
+            LIBERAÇÃO PARA MÁQUINA BLOQUEADA · {toolpath.preflight.releaseStatus.toUpperCase()}
+          </div>
+          <p className="text-[10px] text-slate-300 leading-snug">
+            Percurso e pós gerados para estudo. Checks NOT_CHECKED impedem tratá-los como programa pronto para execução.
+          </p>
+          <ul className="space-y-0.5 text-[10px] text-slate-400">
+            {toolpath.preflight.checks.filter((check) => check.status !== 'PASS').map((check) => (
+              <li key={check.id}>• {check.status}: {check.summary}</li>
+            ))}
+          </ul>
+        </div>
+
         {/* Restart CAM + VUC Proof Banner */}
         <div className="p-3 bg-[#0c1017] border border-amber-400/30 rounded-lg space-y-2">
           <div className="flex items-center justify-between gap-2">
@@ -589,7 +611,7 @@ export const CamRoboticsPanel: React.FC<CamRoboticsPanelProps> = ({
               <span className="text-slate-300">Passo Lateral (Stepover)</span>
               <span className="font-mono-tabular text-slate-200">
                 {settings.stepoverPct}% (
-                {((activeTool.diameterMm * settings.stepoverPct) / 100).toFixed(1)} mm)
+                {activeTool ? `${((activeTool.diameterMm * settings.stepoverPct) / 100).toFixed(1)} mm` : `ferramenta inválida (${settings.toolId}) — selecione uma cadastrada`})
               </span>
             </div>
             <input
@@ -797,7 +819,7 @@ export const CamRoboticsPanel: React.FC<CamRoboticsPanelProps> = ({
               className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium bg-sky-500/15 border border-sky-400/40 text-sky-300 hover:bg-sky-500/25 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
-              Baixar
+              Baixar rascunho
             </button>
           </div>
 

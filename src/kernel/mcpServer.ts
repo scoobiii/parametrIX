@@ -739,8 +739,8 @@ export function executeMcpToolCall(
         partProfile: ctx.partProfile.partName,
         certifications: ctx.partProfile.certifications,
         strategySummary: report.strategySummary,
-        certificationPassedBefore: report.certificationPassedBefore,
-        certificationPassedAfter: report.certificationPassedAfter,
+        estimatedThresholdsPassedBefore: report.estimatedThresholdsPassedBefore,
+        estimatedThresholdsPassedAfter: report.estimatedThresholdsPassedAfter,
         before: {
           maxStressMpa: report.before.maxStressMpa,
           maxDeflectionMm: report.before.maxDeflectionMm,

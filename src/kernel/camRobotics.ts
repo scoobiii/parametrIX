@@ -5,6 +5,7 @@ import type {
   AdditiveSinteringAtmosphere,
   AdditiveSupportPattern,
   CamSettings,
+  CamPreflightReport,
   CamTool,
   EvaluatedMesh,
   ImportedCadModel,
@@ -251,6 +252,52 @@ export function computeCuttingParameters(tool: CamTool, speedMultiplier: number)
   return { spindleRpm, feedRateMmMin };
 }
 
+export function buildCamPreflightReport(points: ToolpathPoint[], tool: CamTool): CamPreflightReport {
+  const checks: CamPreflightReport['checks'] = [
+    { id: 'tool-definition', status: 'PASS', summary: `Ferramenta ${tool.id} encontrada exatamente no catálogo local.` },
+    {
+      id: 'generated-coordinates',
+      status: points.length > 1 && points.every((point) =>
+        [point.x, point.y, point.z, point.nx, point.ny, point.nz, point.feedMmMin].every(Number.isFinite)
+      ) ? 'PASS' : 'FAIL',
+      summary: 'Verifica somente se há pontos suficientes e valores finitos no percurso gerado.',
+    },
+    { id: 'stock-and-fixture', status: 'NOT_CHECKED', summary: 'Estoque, fixação, origem G54 e sobremetal não são modelados/verificados.' },
+    { id: 'collision-clearance', status: 'NOT_CHECKED', summary: 'Colisão ferramenta/peça/fixação/máquina não é simulada.' },
+    { id: 'machine-axis-limits', status: 'NOT_CHECKED', summary: 'Envelope, limites, singularidades e dinâmica da máquina real não são verificados.' },
+    { id: 'tool-process-suitability', status: 'NOT_CHECKED', summary: 'Adequação da ferramenta, material, engajamento, avanço e rotação requer revisão externa.' },
+    { id: 'post-controller-compatibility', status: 'NOT_CHECKED', summary: 'Pós-processador não foi validado contra modelo e controlador específicos.' },
+  ];
+  const blockingReasons = checks
+    .filter((check) => check.status !== 'PASS')
+    .map((check) => `${check.id}: ${check.summary}`);
+  return {
+    releaseStatus: 'blocked',
+    productionReleaseAllowed: false,
+    checks,
+    blockingReasons,
+  };
+}
+
+export function validateCamSettings(settings: CamSettings): string[] {
+  const errors: string[] = [];
+  if (!CAM_TOOLS.some((tool) => tool.id === settings.toolId)) {
+    errors.push(`Ferramenta CAM desconhecida: "${settings.toolId}".`);
+  }
+  const numericSettings = [settings.stepoverPct, settings.stepdownMm, settings.stockMarginMm, settings.safeZMm, settings.cutSpeedMultiplier];
+  if (numericSettings.some((value) => !Number.isFinite(value))) {
+    errors.push('Parâmetros CAM devem ser finitos.');
+  }
+  if (settings.stepoverPct <= 0 || settings.stepoverPct > 100) {
+    errors.push('Step-over deve estar em (0, 100].');
+  }
+  if (settings.stepdownMm <= 0) errors.push('Step-down deve ser maior que zero.');
+  if (settings.stockMarginMm < 0) errors.push('Sobremetal não pode ser negativo.');
+  if (settings.safeZMm < 0) errors.push('Z seguro não pode ser negativo.');
+  if (settings.cutSpeedMultiplier <= 0) errors.push('Multiplicador de velocidade deve ser maior que zero.');
+  return errors;
+}
+
 function createImportedSurfaceSampler(
   importedModel: ImportedCadModel
 ): (u: number, v: number) => { point: [number, number, number]; normal: [number, number, number] } {
@@ -350,7 +397,11 @@ export function generateCamToolpath(
   settings: CamSettings,
   importedModel?: ImportedCadModel | null
 ): ToolpathResult {
-  const tool = CAM_TOOLS.find((t) => t.id === settings.toolId) ?? CAM_TOOLS[0];
+  const validationErrors = validateCamSettings(settings);
+  if (validationErrors.length > 0) {
+    throw new RangeError(`Parâmetros CAM inválidos: ${validationErrors.join(' ')} Nenhum percurso foi gerado.`);
+  }
+  const tool = CAM_TOOLS.find((t) => t.id === settings.toolId)!;
   const isAdditive =
     settings.machineType === 'powder-metal' || settings.machineType === 'resin-sla';
   const additiveKind: AdditiveProcessKind =
@@ -570,6 +621,7 @@ export function generateCamToolpath(
     postCode,
     manualSteps,
     additiveSummary,
+    preflight: buildCamPreflightReport(points, tool),
   };
 }
 

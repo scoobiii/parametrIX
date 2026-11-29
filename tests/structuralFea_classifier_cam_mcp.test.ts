@@ -13,11 +13,13 @@ import {
 } from '../src/kernel/componentClassifier';
 import {
   CAM_TOOLS,
+  buildCamPreflightReport,
   computeCuttingParameters,
   generateCamToolpath,
   getDefaultAdditiveSettings,
   resolveAdditiveSettings,
   solveRobot6AxisIK,
+  validateCamSettings,
 } from '../src/kernel/camRobotics';
 import {
   MCP_TOOLS_CATALOG,
@@ -138,7 +140,7 @@ describe('structuralFea kernel', () => {
     expect(stressRatioToRgb(0.95)[0]).toBe(0.97);
   });
 
-  it('evaluates FEA across support modes, load patterns, isolation scopes, Magic Pen ops, and imported meshes', () => {
+  it('computes preliminary analytical estimates across support modes, load patterns, isolation scopes, and imported meshes', () => {
     const surface = buildNurbsSurfaceFromParams(baseParams);
     const mesh = tessellateNurbsSurface(surface, 3, 2, 14);
     const profile = resolvePartEngineeringProfile({ preset: 'shell' });
@@ -237,6 +239,10 @@ describe('structuralFea kernel', () => {
       ops
     );
     expect(res1.status).toBe('seguro');
+    expect(res1.analysisKind).toBe('preliminary-analytical-estimate');
+    expect(res1.solverClass).toBe('heuristic-not-fem');
+    expect(res1.productionReleaseStatus).toBe('not-established');
+    expect(res1.complianceNote).toContain('Não é FEM, certificação');
 
     // 2. cantilever-u + uniform-pressure + BIM-U-1 isolation + Alerta/Critico
     const resAlert = evaluateStructuralFea(
@@ -443,7 +449,7 @@ describe('structuralFea kernel', () => {
 });
 
 describe('camRobotics kernel', () => {
-  it('generates toolpaths across strategies, machine types, post formats (>220 points & <=220), and fallback tools', () => {
+  it('generates draft toolpaths across strategies, machine types, and post formats; unknown tools are rejected', () => {
     const surface = buildNurbsSurfaceFromParams(baseParams);
     const mesh = tessellateNurbsSurface(surface, 2, 2, 12);
     expect(CAM_TOOLS.length).toBe(6);
@@ -463,22 +469,36 @@ describe('camRobotics kernel', () => {
     };
     const r5x = generateCamToolpath(surface, mesh, cam5x);
     expect(r5x.points.length).toBeGreaterThan(220);
+    expect(r5x.preflight.releaseStatus).toBe('blocked');
+    expect(r5x.preflight.productionReleaseAllowed).toBe(false);
+    expect(r5x.preflight.checks.some((check) => check.status === 'NOT_CHECKED' && check.id === 'collision-clearance')).toBe(true);
+    expect(r5x.preflight.blockingReasons.length).toBeGreaterThan(0);
     expect(r5x.postCode).toContain('BLOCOS INCLUÍDOS');
     expect(r5x.postCode).toContain(' A');
 
     const rKuka = generateCamToolpath(surface, mesh, { ...cam5x, machineType: 'robot-6axis', postFormat: 'kuka-krl' });
     expect(rKuka.postCode).toContain('pontos LIN no arquivo exportado completo');
 
-    // 2. Contour + cnc-3axis + abb-rapid + <=220 pts + unknown toolId
+    // 2. Unknown toolId must not substitute CAM_TOOLS[0].
+    expect(() => generateCamToolpath(surface, mesh, { ...cam5x, toolId: 'unknown-tool' })).toThrow(/Ferramenta CAM desconhecida/);
+
+    // 3. Contour + cnc-3axis + abb-rapid + <=220 pts
     const rAbb = generateCamToolpath(surface, mesh, {
       ...cam5x,
       machineType: 'cnc-3axis',
       strategy: 'contour',
-      toolId: 'unknown-tool',
+      toolId: 'tool-ball-8',
       stepoverPct: 50,
       postFormat: 'abb-rapid',
     });
     expect(rAbb.postCode).toContain('MODULE ParametrixJob');
+    expect(() => generateCamToolpath(surface, mesh, { ...cam5x, stepdownMm: 0 })).toThrow(/Parâmetros CAM/);
+    expect(validateCamSettings({ ...cam5x, stepoverPct: Number.NaN })).toContain('Parâmetros CAM devem ser finitos.');
+    expect(validateCamSettings({ ...cam5x, stepoverPct: 0 })).toContain('Step-over deve estar em (0, 100].');
+    expect(validateCamSettings({ ...cam5x, stepoverPct: 101 })).toContain('Step-over deve estar em (0, 100].');
+    expect(validateCamSettings({ ...cam5x, safeZMm: -1 })).toContain('Z seguro não pode ser negativo.');
+    expect(validateCamSettings({ ...cam5x, cutSpeedMultiplier: 0 })).toContain('Multiplicador de velocidade deve ser maior que zero.');
+    expect(buildCamPreflightReport([], CAM_TOOLS[0]).checks.find((check) => check.id === 'generated-coordinates')?.status).toBe('FAIL');
 
     // 3. Raster + manual-sheet + empty-points fanuc fallback check via high stepover <=220 points
     const rManual = generateCamToolpath(surface, mesh, {

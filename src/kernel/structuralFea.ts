@@ -96,8 +96,8 @@ export function stressRatioToRgb(ratio: number): [number, number, number] {
 }
 
 /**
- * Computes structural Von Mises stress field, peak deflection, safety factor,
- * certification compliance, and per-part / per-BIM-rib stress distribution.
+ * Produces a preliminary analytical/heuristic structural estimate. This is not
+ * a finite-element solver and does not establish certification or release readiness.
  */
 export function evaluateStructuralFea(
   surface: NurbsSurfaceData,
@@ -406,10 +406,13 @@ export function evaluateStructuralFea(
       : 'critico';
 
   const complianceNote = passesCert
-    ? `Aprovado (${primaryNorm}): SF ${safetyFactor} ≥ ${minReqSf} · δ ${maxDeflectionMm} ≤ ${maxDeflLimit} mm`
-    : `Atenção (${primaryNorm}): SF ${safetyFactor} (alvo ≥ ${minReqSf}) · δ ${maxDeflectionMm} mm (máx ${maxDeflLimit} mm)`;
+    ? `Estimativa preliminar atende numericamente aos limites configurados (${primaryNorm}): SF ${safetyFactor} ≥ ${minReqSf} · δ ${maxDeflectionMm} ≤ ${maxDeflLimit} mm. Não é FEM, certificação nem autorização de fabricação.`
+    : `Estimativa preliminar fora de um ou mais limites configurados (${primaryNorm}): SF ${safetyFactor} (alvo ≥ ${minReqSf}) · δ ${maxDeflectionMm} mm (máx ${maxDeflLimit} mm). Não é FEM nem certificação.`;
 
   return {
+    analysisKind: 'preliminary-analytical-estimate',
+    solverClass: 'heuristic-not-fem',
+    productionReleaseStatus: 'not-established',
     materialName: spec.name,
     yieldStrengthMpa: spec.yieldStrengthMpa,
     youngsModulusGpa: spec.youngsModulusGpa,
@@ -521,7 +524,7 @@ export function buildFeaComparisonReport(
     deflectionDeltaPct: pct(before.maxDeflectionMm, after.maxDeflectionMm),
     safetyFactorDeltaPct: pct(before.safetyFactor, after.safetyFactor),
     massDeltaPct: pct(before.totalMassKg, after.totalMassKg),
-    certificationPassedBefore: before.safetyFactor >= minSf && before.maxDeflectionMm <= maxDefl,
-    certificationPassedAfter: after.safetyFactor >= minSf && after.maxDeflectionMm <= maxDefl,
+    estimatedThresholdsPassedBefore: before.safetyFactor >= minSf && before.maxDeflectionMm <= maxDefl,
+    estimatedThresholdsPassedAfter: after.safetyFactor >= minSf && after.maxDeflectionMm <= maxDefl,
   };
 }
