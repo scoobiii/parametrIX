@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   buildCadLayoutSvg,
   buildCamProcessPlan,
+  buildCamFlowSvg,
+  buildCaeTransferSvg,
   buildCaeTransferCurve,
   evaluateMzi,
   validateOpticalParams,
@@ -81,6 +83,20 @@ describe('optical photonics parametric CAD/CAE/CAM kernel', () => {
     const clamped = buildCadLayoutSvg({ ...valid, interactionLengthMm: 0, waveguideGapUm: 0, waveguideWidthUm: 0 });
     expect(clamped).toContain('viewBox="0 0 81 ');
     expect(clamped).toContain('stroke-width="1"');
+  });
+
+  it('renders a CAE SVG transfer chart with both optical ports', () => {
+    const svg = buildCaeTransferSvg(valid, 8);
+    expect(svg).toContain('MZI analytical transfer curve');
+    expect(svg).toContain('stroke=\"#2563eb\"');
+    expect(svg).toContain('stroke=\"#ea580c\"');
+  });
+
+  it('renders a CAM process flow SVG for the selected photonics platform', () => {
+    const svg = buildCamFlowSvg('tfln');
+    expect(svg).toContain('TFLN photonics CAM planning flow');
+    expect(svg).toContain('lithium-niobate');
+    expect(svg).toContain('requires_pdk');
   });
 
   it('selects platform-specific CAM process routes', () => {
