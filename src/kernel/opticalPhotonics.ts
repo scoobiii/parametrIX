@@ -143,3 +143,47 @@ export function buildCamProcessPlan(platform: PhotonicPlatform): CamStep[] {
     ...common.map((step) => ({ ...step, status: 'requires_pdk' as const })),
   ];
 }
+
+
+export function buildCaeTransferSvg(params: OpticalSwitchParams, samples = 32): string {
+  const points = buildCaeTransferCurve(params, samples);
+  const chartWidth = 720;
+  const chartHeight = 360;
+  const left = 64;
+  const top = 24;
+  const plotWidth = 620;
+  const plotHeight = 270;
+  const maxVoltage = Math.max(params.vPiVolts, 1e-9);
+  const barPath = points.map((point, index) => {
+    const x = left + (point.voltageVolts / maxVoltage) * plotWidth;
+    const y = top + (1 - point.barPower) * plotHeight;
+    return (index === 0 ? 'M' : 'L') + x.toFixed(2) + ' ' + y.toFixed(2);
+  }).join(' ');
+  const crossPath = points.map((point, index) => {
+    const x = left + (point.voltageVolts / maxVoltage) * plotWidth;
+    const y = top + (1 - point.crossPower) * plotHeight;
+    return (index === 0 ? 'M' : 'L') + x.toFixed(2) + ' ' + y.toFixed(2);
+  }).join(' ');
+  return [
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + chartWidth + ' ' + chartHeight + '" role="img" aria-label="MZI CAE transfer curve">',
+    '<title>MZI analytical transfer curve</title>',
+    '<g fill="none" stroke="#64748b" stroke-width="1"><path d="M ' + left + ' ' + top + ' V ' + (top + plotHeight) + ' H ' + (left + plotWidth) + '"/></g>',
+    '<path d="' + barPath + '" fill="none" stroke="#2563eb" stroke-width="3"/>',
+    '<path d="' + crossPath + '" fill="none" stroke="#ea580c" stroke-width="3"/>',
+    '<g fill="currentColor" font-size="12"><text x="12" y="18">Normalized optical power</text><text x="' + left + '" y="330">0 V</text><text x="' + (left + plotWidth - 30) + '" y="330">Vπ</text><text x="300" y="350">Drive voltage</text><text x="500" y="18">Blue: bar · Orange: cross</text></g>',
+    '</svg>',
+  ].join('');
+}
+
+export function buildCamFlowSvg(platform: PhotonicPlatform): string {
+  const steps = buildCamProcessPlan(platform);
+  const width = 760;
+  const boxHeight = 54;
+  const gap = 16;
+  const height = steps.length * (boxHeight + gap) + 30;
+  const boxes = steps.map((step, index) => {
+    const y = 15 + index * (boxHeight + gap);
+    return '<g><rect x="30" y="' + y + '" width="700" height="' + boxHeight + '" rx="8" fill="#eef2ff" stroke="#475569"/><text x="48" y="' + (y + 22) + '" font-size="13">' + step.order + '. ' + step.operation + '</text><text x="48" y="' + (y + 41) + '" font-size="11">' + step.control + ' · ' + step.status + '</text></g>';
+  }).join('');
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + width + ' ' + height + '" role="img" aria-label="CAM process plan"><title>' + platform.toUpperCase() + ' photonics CAM planning flow</title>' + boxes + '</svg>';
+}
