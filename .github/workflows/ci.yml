@@ -55,6 +55,15 @@ jobs:
       - name: Optical photonics kernel — isolated 100% V8 coverage
         run: npm run test:optical-coverage
 
+      - name: Generate CAD / CAE / CAM optical graphics behind VUC physics gate
+        run: npm run optical:render
+
+      - name: Upload optical CAD / CAE / CAM graphics and VUC report
+        uses: actions/upload-artifact@v4
+        with:
+          name: optical-cad-cae-cam-vuc
+          path: artifacts/optical/
+
       - name: CAD / IPT / STEP / LLM Briefing Audit Suite (26/26)
         run: npm run audit:cad
 
