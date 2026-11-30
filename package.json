@@ -44,7 +44,8 @@
     "git:hooks": "bash scripts/install_pr_only_hooks.sh",
     "git:pr": "bash scripts/push_via_pr.sh",
     "git:protect-main": "bash scripts/apply_main_branch_protection.sh",
-    "test:optical-coverage": "vitest run --config vitest.optical.config.ts"
+    "test:optical-coverage": "vitest run --config vitest.optical.config.ts",
+    "optical:render": "tsx scripts/generate_optical_graphics.ts"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
