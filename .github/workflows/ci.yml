@@ -166,8 +166,15 @@ jobs:
           bend proof/optical/optical_graph.bend -o /tmp/parametrix-optical-graph
           /tmp/parametrix-optical-graph
 
-      - name: Execute HVM2 interaction-net fixture
-        run: hvm run proof/optical/optical_graph.hvm
+      - name: Execute HVM2 interaction-net fixture and build native C binary
+        run: |
+          hvm run proof/optical/optical_graph.hvm
+          mkdir -p /tmp/parametrix-hvm
+          cp proof/optical/optical_graph.hvm /tmp/parametrix-hvm/optical_graph.hvm
+          cd /tmp/parametrix-hvm
+          hvm gen-c optical_graph.hvm
+          gcc -O2 -std=c11 optical_graph.c -o optical_graph
+          ./optical_graph
 
       - name: Install Lean 4 and prove optical invariants
         run: |
@@ -181,8 +188,10 @@ jobs:
           python3 -m pip install --user z3-solver
           python3 proof/optical/check_constraints.py
 
-      - name: Upload Bend native binary
+      - name: Upload Bend and HVM2 native binaries
         uses: actions/upload-artifact@v4
         with:
-          name: parametrix-optical-graph-binary
-          path: /tmp/parametrix-optical-graph
+          name: parametrix-optical-graph-binaries
+          path: |
+            /tmp/parametrix-optical-graph
+            /tmp/parametrix-hvm/optical_graph
