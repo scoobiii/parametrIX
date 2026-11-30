@@ -77,9 +77,9 @@ export function evaluateMzi(params: OpticalSwitchParams): { barPower: number; cr
 
 export function validateOpticalPhysics(params: OpticalSwitchParams): OpticalPhysicsReport {
   const errors = validateOpticalParams(params);
-  const values = errors.length === 0
-    ? evaluateMzi(params)
-    : { barPower: 0, crossPower: 0, transmittedPower: 0, lostPower: 1 };
+  // Evaluate even invalid inputs so NaN/out-of-range physics is visible to the gate.
+  // Invalid values are reported as FAIL rather than silently replaced by a plausible zero state.
+  const values = evaluateMzi(params);
   const checks = [
     { id: 'input-parameters', passed: errors.length === 0, measured: errors.length, limit: '0 invalid parameters' },
     { id: 'power-nonnegative', passed: values.barPower >= 0 && values.crossPower >= 0, measured: Math.min(values.barPower, values.crossPower), limit: '>= 0' },
