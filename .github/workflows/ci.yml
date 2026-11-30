@@ -52,6 +52,9 @@ jobs:
       - name: Unit & Kernel Tests (100% V8 Coverage Enforced)
         run: npm test -- --run --coverage --coverage.thresholds.lines=100 --coverage.thresholds.functions=100 --coverage.thresholds.branches=100 --coverage.thresholds.statements=100
 
+      - name: Optical photonics kernel — isolated 100% V8 coverage
+        run: npm run test:optical-coverage
+
       - name: CAD / IPT / STEP / LLM Briefing Audit Suite (26/26)
         run: npm run audit:cad
 
@@ -123,3 +126,53 @@ jobs:
         with:
           name: k6-parametrix-backend-log
           path: /tmp/parametrix-k6.log
+
+  optical-formal-toolchain:
+    name: Bend + HVM2 + Lean4 + Z3 optical proof toolchain
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install HVM2 executable
+        run: |
+          cargo install hvm --locked
+          hvm --version
+
+      - name: Install Bend 2
+        run: |
+          curl -fsSL https://bend-lang.com/install.sh | sh
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          bend --version
+
+      - name: Compile and execute Bend native binary
+        run: |
+          bend proof/optical/PROOF.bend --verdict
+          bend proof/optical/optical_graph.bend -o /tmp/parametrix-optical-graph
+          /tmp/parametrix-optical-graph
+
+      - name: Execute HVM2 interaction-net fixture
+        run: hvm run proof/optical/optical_graph.hvm
+
+      - name: Install Lean 4 and prove optical invariants
+        run: |
+          curl https://elan.lean-lang.org/elan-init.sh -sSf | sh -s -- -y --default-toolchain leanprover/lean4:stable
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          lean --version
+          lean proof/optical/Main.lean
+
+      - name: Install Z3 and check optical constraints
+        run: |
+          python3 -m pip install --user z3-solver
+          python3 proof/optical/check_constraints.py
+
+      - name: Upload Bend native binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: parametrix-optical-graph-binary
+          path: /tmp/parametrix-optical-graph
