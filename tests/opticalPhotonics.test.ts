@@ -63,20 +63,24 @@ describe('optical photonics parametric CAD/CAE/CAM kernel', () => {
     expect(pass.disclaimer).toContain('not an electromagnetic');
   });
 
-  it('creates CAE transfer samples including both endpoints', () => {
+  it('creates CAE transfer samples including both endpoints and clamps sample count', () => {
     const curve = buildCaeTransferCurve(valid, 4);
     expect(curve).toHaveLength(5);
     expect(curve[0].voltageVolts).toBe(0);
     expect(curve[4].voltageVolts).toBe(4);
     expect(buildCaeTransferCurve(valid, 1)).toHaveLength(3);
+    expect(buildCaeTransferCurve(valid, 0)).toHaveLength(3);
   });
 
-  it('creates a dimensioned MZI SVG layout', () => {
+  it('creates a dimensioned MZI SVG layout and clamps invalid dimensions', () => {
     const svg = buildCadLayoutSvg(valid);
     expect(svg).toContain('<svg');
     expect(svg).toContain('TFLN');
     expect(svg).toContain('L=10 mm');
     expect(svg).toContain('</svg>');
+    const clamped = buildCadLayoutSvg({ ...valid, interactionLengthMm: 0, waveguideGapUm: 0, waveguideWidthUm: 0 });
+    expect(clamped).toContain('viewBox="0 0 81 ');
+    expect(clamped).toContain('stroke-width="1"');
   });
 
   it('selects platform-specific CAM process routes', () => {
