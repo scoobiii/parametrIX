@@ -1,7 +1,7 @@
 # Ecossistema completo — computador heterogêneo portátil com computação fotônica
 
-**Revisão:** 1.0 · **Data:** 2026-12-01  
-**Estado:** arquitetura de referência; não declara produto fabricado ou validado.  
+**Revisão:** 1.0 · **Data:** 2026-12-01
+**Estado:** arquitetura de referência; não declara produto fabricado ou validado.
 **Ownership:** ParametrIX = arquitetura física, CAD/CAE/CAM e integração; OIX = domínio fotônico e literatura; VUC = verificação independente; HIX = orquestração.
 
 ## 1. Escopo normativo
