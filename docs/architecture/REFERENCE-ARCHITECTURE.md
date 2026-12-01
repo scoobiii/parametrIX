@@ -76,3 +76,10 @@ This document establishes engineering alignment targets. It does not claim certi
 ## 9. Change control
 
 Any boundary change requires an architecture decision record (ADR), contract version impact analysis, migration/deprecation plan, security review and CI evidence. HIX and VUC retain independent repository-level CI; ParametrIX integrates a pinned HIX version and tests compatibility without coupling the VUC proof engine to HIX.
+
+
+## 10. Domain research and external reference ownership
+
+OIX owns photonics-domain research curation, including the TFLN/LNOI bibliography. ParametrIX consumes that work through public documentation and versioned domain capabilities; it does not treat literature values as a PDK, DRC rule or validation result.
+
+Reference index: [OIX TFLN / LNOI reference catalog](https://github.com/scoobiii/oix/blob/main/docs/research/TFLN-REFERENCE-CATALOG.md). The ParametrIX-specific analytical MZI and future microring scope are documented in [the TFLN engineering review](../research/TFLN_ORGANIC_RESIST_WAVEGUIDES_RING_RESONATORS_REVIEW.md).
