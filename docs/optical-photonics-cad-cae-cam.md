@@ -32,5 +32,6 @@ CAM steps are planning placeholders, not foundry recipes. All CAM stages remain 
 - The optical kernel is included in the repository's global 100% V8 coverage gate.
 - An isolated optical-kernel test command enforces 100% lines, functions, branches, and statements.
 - CI installs and runs Bend 2, HVM2, Lean 4, and Z3 smoke/proof checks.
+- The current Bend law is a compiler/proof-pipeline smoke fixture only. Its present proposition is a reflexive Nat equality; it is **not** a formal proof of the MZI power-conservation equation. The analytical CAE checks and tests remain the evidence for the implemented screening model. A nontrivial formal optical theorem is still pending.
 - VUC generates the signed CI evidence certificate after the main build and test gates.
 - No 100% coverage or physical validation claim is made until GitHub Actions produces a successful run and artifacts.
