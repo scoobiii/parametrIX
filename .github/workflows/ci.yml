@@ -207,7 +207,7 @@ jobs:
             -Wno-error=unused-parameter -Wno-error=unused-variable \
             -Wno-error=strict-aliasing -Wno-error=ignored-qualifiers \
             -Wno-error=uninitialized -Wno-error=maybe-uninitialized \
-            -Wno-error=use-after-free optical_graph.c -o optical_graph
+            -Wno-error=use-after-free optical_graph.c -lm -o optical_graph
           test -x optical_graph
           ./optical_graph
 
