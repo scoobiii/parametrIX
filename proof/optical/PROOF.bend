@@ -1,7 +1,7 @@
 import Base
 import ./LAWS.bend as Laws
 
-def Laws.optical_power_identity() -> {0 == 0 : Nat}:
+def Laws.optical_power_identity():
   {==}
 
 def main() -> U32:
