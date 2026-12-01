@@ -170,6 +170,14 @@ jobs:
           "$BEND_BIN" version
           echo "Bend version command: PASS"
 
+      - name: Install Lean 4.34.0 proof kernel
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain leanprover/lean4:v4.34.0
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lean" --version
+
       - name: Compile and execute Bend native binary
         run: |
           bend proof/optical/PROOF.bend --verdict
@@ -186,10 +194,8 @@ jobs:
           gcc -O2 -std=c11 optical_graph.c -o optical_graph
           ./optical_graph
 
-      - name: Install Lean 4 and prove optical invariants
+      - name: Prove optical invariants with Lean 4.34.0
         run: |
-          curl https://elan.lean-lang.org/elan-init.sh -sSf | sh -s -- -y --default-toolchain leanprover/lean4:stable
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           lean --version
           lean proof/optical/Main.lean
 
