@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "contract": "parametrix-ecosystem-architecture",
+  "version": "1.1.0",
+  "products": {
+    "parametrix": {
+      "role": "generic-engineering-platform",
+      "owns": [
+        "hmi",
+        "cad",
+        "cae",
+        "cam",
+        "engineering-libraries",
+        "hix-harness-runtime-integration"
+      ],
+      "mcp": "domain-server",
+      "integrates": [
+        "hix"
+      ]
+    },
+    "hix": {
+      "role": "parametrix-integrated-harness-runtime",
+      "identity": "harness-parametrix",
+      "owns": [
+        "agent-runtime",
+        "mcp-client",
+        "llm-provider-adapters",
+        "tool-routing",
+        "session-policy"
+      ],
+      "mcp": "client",
+      "is_standalone_product": false,
+      "versioned_component": true,
+      "depends_on": [
+        "vuc-contracts",
+        "oix-contracts"
+      ]
+    },
+    "vuc": {
+      "role": "independent-verification-system",
+      "owns": [
+        "verification-engines",
+        "formal-proofs",
+        "evidence"
+      ],
+      "mcp": "domain-server",
+      "ci_independent": true
+    },
+    "oix": {
+      "role": "optical-photonics-ecosystem",
+      "owns": [
+        "photonics-domain-tools",
+        "photonics-workflows",
+        "photonics-integration"
+      ],
+      "mcp": "domain-server"
+    }
+  },
+  "invariants": {
+    "agent_operates_llm": true,
+    "harness_is_mcp_client": true,
+    "domain_products_own_mcp_servers": true,
+    "vuc_verification_independent_of_harness": true,
+    "api_and_ci_share_validation_engine": true,
+    "ci_is_mandatory_release_gate": true,
+    "cross_repository_private_imports_allowed": false,
+    "missing_evidence_is_pass": false,
+    "standards_alignment_is_certification": false,
+    "hix_is_parametrix_harness": true,
+    "parametrix_integrates_hix": true,
+    "hix_is_standalone_product": false
+  },
+  "status_vocabulary": [
+    "PASS",
+    "FAIL",
+    "UNVERIFIED"
+  ],
+  "contract_version_policy": "semantic-versioning",
+  "protocols": [
+    "MCP",
+    "HTTP-API",
+    "CLI",
+    "JSON-Schema"
+  ]
+}

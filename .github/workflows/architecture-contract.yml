@@ -1,0 +1,41 @@
+name: Architecture Contract Gate
+
+on:
+  pull_request:
+    branches: [main, master]
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: architecture-contract-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  architecture-contract:
+    name: architecture-contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.12.0'
+      - name: Verify machine-readable architecture contract
+        run: node scripts/verify-architecture-contract.mjs
+      - name: Verify normative architecture document exists
+        run: test -s docs/architecture/REFERENCE-ARCHITECTURE.md
+      - name: Upload architecture contract evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: architecture-contract-evidence
+          path: |
+            architecture/contracts/ecosystem.json
+            docs/architecture/REFERENCE-ARCHITECTURE.md
+            scripts/verify-architecture-contract.mjs
