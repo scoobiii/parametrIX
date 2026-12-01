@@ -166,7 +166,9 @@ jobs:
             exit 1
           fi
           echo "$(dirname "$BEND_BIN")" >> "$GITHUB_PATH"
-          "$BEND_BIN" --version
+          echo "Bend executable resolved: $BEND_BIN"
+          "$BEND_BIN" --help >/dev/null
+          echo "Bend CLI help contract: PASS"
 
       - name: Compile and execute Bend native binary
         run: |
