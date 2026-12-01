@@ -1,28 +1,58 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "contract": "parametrix-ecosystem-architecture",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "products": {
     "parametrix": {
       "role": "generic-engineering-platform",
-      "owns": ["hmi", "cad", "cae", "cam", "engineering-libraries"],
-      "mcp": "domain-server"
+      "owns": [
+        "hmi",
+        "cad",
+        "cae",
+        "cam",
+        "engineering-libraries",
+        "hix-harness-runtime-integration"
+      ],
+      "mcp": "domain-server",
+      "integrates": [
+        "hix"
+      ]
     },
-    "harness": {
-      "role": "independent-agent-runtime",
-      "owns": ["agent-runtime", "mcp-client", "llm-provider-adapters", "tool-routing", "session-policy"],
+    "hix": {
+      "role": "parametrix-integrated-harness-runtime",
+      "identity": "harness-parametrix",
+      "owns": [
+        "agent-runtime",
+        "mcp-client",
+        "llm-provider-adapters",
+        "tool-routing",
+        "session-policy"
+      ],
       "mcp": "client",
-      "depends_on": []
+      "is_standalone_product": false,
+      "versioned_component": true,
+      "depends_on": [
+        "vuc-contracts",
+        "oix-contracts"
+      ]
     },
     "vuc": {
       "role": "independent-verification-system",
-      "owns": ["verification-engines", "formal-proofs", "evidence"],
+      "owns": [
+        "verification-engines",
+        "formal-proofs",
+        "evidence"
+      ],
       "mcp": "domain-server",
       "ci_independent": true
     },
     "oix": {
       "role": "optical-photonics-ecosystem",
-      "owns": ["photonics-domain-tools", "photonics-workflows", "photonics-integration"],
+      "owns": [
+        "photonics-domain-tools",
+        "photonics-workflows",
+        "photonics-integration"
+      ],
       "mcp": "domain-server"
     }
   },
@@ -35,9 +65,21 @@
     "ci_is_mandatory_release_gate": true,
     "cross_repository_private_imports_allowed": false,
     "missing_evidence_is_pass": false,
-    "standards_alignment_is_certification": false
+    "standards_alignment_is_certification": false,
+    "hix_is_parametrix_harness": true,
+    "parametrix_integrates_hix": true,
+    "hix_is_standalone_product": false
   },
-  "status_vocabulary": ["PASS", "FAIL", "UNVERIFIED"],
+  "status_vocabulary": [
+    "PASS",
+    "FAIL",
+    "UNVERIFIED"
+  ],
   "contract_version_policy": "semantic-versioning",
-  "protocols": ["MCP", "HTTP-API", "CLI", "JSON-Schema"]
+  "protocols": [
+    "MCP",
+    "HTTP-API",
+    "CLI",
+    "JSON-Schema"
+  ]
 }
