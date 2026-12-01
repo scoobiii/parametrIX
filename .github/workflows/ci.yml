@@ -153,14 +153,20 @@ jobs:
           hvm --version
 
       - name: Install Bend 2
+        shell: bash
         run: |
+          set -euo pipefail
           curl -fsSL https://bend-lang.com/install.sh | sh
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          echo "$HOME/.bend/bin" >> "$GITHUB_PATH"
-          export PATH="$HOME/.bend/bin:$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
-          command -v bend
-          bend --version
+          BEND_BIN="$(find "$HOME/.bend" -type f -name bend -perm /111 -print -quit)"
+          if [[ -z "$BEND_BIN" ]]; then
+            echo "Bend installer completed but no executable named bend was found under $HOME/.bend" >&2
+            find "$HOME/.bend" -maxdepth 4 -type f -print >&2 || true
+            exit 1
+          fi
+          echo "$(dirname "$BEND_BIN")" >> "$GITHUB_PATH"
+          "$BEND_BIN" --version
 
       - name: Compile and execute Bend native binary
         run: |
