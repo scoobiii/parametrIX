@@ -27,8 +27,8 @@ Cada item do BOM e cada bloco do diagrama deve ter estado, responsável, revisã
 
 ~~~mermaid
 flowchart TB
-  USER["Usuário / operador"] --> PRODUCT["Produto portátil"]
-  subgraph PRODUCT["Computador heterogêneo portátil"]
+  USER["Usuário / operador"] --> HMI["HMI / interfaces do usuário"]
+  subgraph SYSTEM["Computador heterogêneo portátil"]
     HOST["Host CPU / SoC / FPGA"]
     MEM["RAM / memória não volátil / storage"]
     PIC["PIC isolado: die óptico"]
@@ -39,6 +39,7 @@ flowchart TB
     TH["Sensores / dissipação térmica"]
     PKG["Package / interposer / PCB / fibra"]
     FW["Boot / firmware / OS / drivers / runtime"]
+    HMI["Display / teclado / touch / áudio"]
     HOST <--> MEM
     HOST <--> FW
     HOST <--> EOD
@@ -72,10 +73,10 @@ flowchart TB
   OPT <--> PIC
   PER <--> HOST
   NET <--> HOST
-  LAB -. "caracterização" .-> PRODUCT
-  MFG -. "processo autorizado" .-> PRODUCT
-  SERVICE -. "ciclo de vida" .-> PRODUCT
-  VUC["VUC: prova e verificação"] -.-> PRODUCT
+  LAB -. "caracterização" .-> SYSTEM
+  MFG -. "processo autorizado" .-> SYSTEM
+  SERVICE -. "ciclo de vida" .-> SYSTEM
+  VUC["VUC: prova e verificação"] -.-> SYSTEM
   OIX["OIX: fotônica e literatura"] -.-> PIC
   HIX["HIX: agentes e tool routing"] -.-> FW
 ~~~
