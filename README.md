@@ -294,3 +294,9 @@ npm run docker:build     # Build da imagem Docker Node 22
 npm run start            # Servidor em produção (tsx server.ts)
 ```
 
+
+
+## Arquitetura do computador fotônico portátil e ecossistema completo
+
+- [Arquitetura integrada do produto, PIC isolado, gates ópticos, acessórios, carregamento, CAD/CAE/CAM e ciclo de vida](docs/optical-computer/ECOSYSTEM-ARCHITECTURE.md)
+- Escopo inclui computador completo e ecossistema externo; estados de implementação e validação são explícitos. Documento arquitetural não declara hardware fabricado, PDK, DRC ou desempenho TOP500.
