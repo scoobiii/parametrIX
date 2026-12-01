@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
 
-const path = 'architecture/contracts/ecosystem.json';
-const contract = JSON.parse(readFileSync(path, 'utf8'));
+const contract = JSON.parse(readFileSync('architecture/contracts/ecosystem.json', 'utf8'));
 const checks = [
   ['contract identity', contract.contract === 'parametrix-ecosystem-architecture'],
-  ['semantic contract version', /^\\d+\\.\\d+\\.\\d+$/.test(contract.version)],
+  ['semantic contract version', /^\d+\.\d+\.\d+$/.test(contract.version)],
   ['agent operates LLM', contract.invariants.agent_operates_llm === true],
   ['Harness is MCP client', contract.products.harness.mcp === 'client' && contract.invariants.harness_is_mcp_client === true],
   ['domain products own MCP servers', ['parametrix','vuc','oix'].every((id) => contract.products[id].mcp === 'domain-server')],
@@ -17,7 +16,7 @@ const checks = [
   ['standards alignment is not certification', contract.invariants.standards_alignment_is_certification === false],
   ['status vocabulary complete', ['PASS','FAIL','UNVERIFIED'].every((s) => contract.status_vocabulary.includes(s))]
 ];
-for (const [name, ok] of checks) process.stdout.write(`${ok ? 'PASS' : 'FAIL'} ${name}\\n`);
+for (const [name, ok] of checks) process.stdout.write(`${ok ? 'PASS' : 'FAIL'} ${name}\n`);
 const failed = checks.filter(([, ok]) => !ok);
-process.stdout.write(`\\nArchitecture contract: ${checks.length - failed.length}/${checks.length} checks passed\\n`);
+process.stdout.write(`\nArchitecture contract: ${checks.length - failed.length}/${checks.length} checks passed\n`);
 if (failed.length) process.exit(1);
