@@ -52,6 +52,18 @@ jobs:
       - name: Unit & Kernel Tests (100% V8 Coverage Enforced)
         run: npm test -- --run --coverage --coverage.thresholds.lines=100 --coverage.thresholds.functions=100 --coverage.thresholds.branches=100 --coverage.thresholds.statements=100
 
+      - name: Optical photonics kernel — isolated 100% V8 coverage
+        run: npm run test:optical-coverage
+
+      - name: Generate CAD / CAE / CAM optical graphics behind VUC physics gate
+        run: npm run optical:render
+
+      - name: Upload optical CAD / CAE / CAM graphics and VUC report
+        uses: actions/upload-artifact@v4
+        with:
+          name: optical-cad-cae-cam-vuc
+          path: artifacts/optical/
+
       - name: CAD / IPT / STEP / LLM Briefing Audit Suite (26/26)
         run: npm run audit:cad
 
@@ -123,3 +135,96 @@ jobs:
         with:
           name: k6-parametrix-backend-log
           path: /tmp/parametrix-k6.log
+
+  optical-formal-toolchain:
+    name: Bend + HVM2 + Lean4 + Z3 optical proof toolchain
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install HVM2 executable
+        run: |
+          cargo install hvm --locked
+          hvm --version
+
+      - name: Install Bend 2
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL https://bend-lang.com/install.sh | sh
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          BEND_BIN="$(find "$HOME/.bend" -type f -name bend -perm /111 -print -quit)"
+          if [[ -z "$BEND_BIN" ]]; then
+            echo "Bend installer completed but no executable named bend was found under $HOME/.bend" >&2
+            find "$HOME/.bend" -maxdepth 4 -type f -print >&2 || true
+            exit 1
+          fi
+          echo "$(dirname "$BEND_BIN")" >> "$GITHUB_PATH"
+          echo "Bend executable resolved: $BEND_BIN"
+          "$BEND_BIN" version
+          echo "Bend version command: PASS"
+
+      - name: Install Lean 4.34.0 proof kernel
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain leanprover/lean4:v4.34.0
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lean" --version
+
+      - name: Compile and execute Bend native binary
+        run: |
+          bend proof/optical/PROOF.bend --verdict
+          bend proof/optical/optical_graph.bend -o /tmp/parametrix-optical-graph
+          /tmp/parametrix-optical-graph
+
+      - name: Execute HVM2 interaction-net fixture and build native C binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          hvm run proof/optical/optical_graph.hvm
+          mkdir -p /tmp/parametrix-hvm
+          cp proof/optical/optical_graph.hvm /tmp/parametrix-hvm/optical_graph.hvm
+          cd /tmp/parametrix-hvm
+          hvm gen-c optical_graph.hvm > optical_graph.c
+          test -s optical_graph.c || {
+            echo "HVM2 gen-c completed without producing optical_graph.c" >&2
+            exit 1
+          }
+          # HVM2's generated runtime currently emits diagnostics in support paths
+          # not exercised by this pure @main = 42 fixture (unused symbols, strict aliasing,
+          # uninitialized-state analysis and an io_close use-after-close warning).
+          # Keep every diagnostic visible and downgrade only these generated-code classes;
+          # all other warnings remain errors. This is a codegen smoke test, not a security
+          # certification of HVM2's unused I/O runtime paths.
+          gcc -O2 -std=gnu11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror \
+            -Wno-error=unused-parameter -Wno-error=unused-variable \
+            -Wno-error=strict-aliasing -Wno-error=ignored-qualifiers \
+            -Wno-error=uninitialized -Wno-error=maybe-uninitialized \
+            -Wno-error=use-after-free optical_graph.c -lm -o optical_graph
+          test -x optical_graph
+          ./optical_graph
+
+      - name: Prove optical invariants with Lean 4.34.0
+        run: |
+          lean --version
+          lean proof/optical/Main.lean
+
+      - name: Install Z3 and check optical constraints
+        run: |
+          python3 -m pip install --user z3-solver
+          python3 proof/optical/check_constraints.py
+
+      - name: Upload Bend and HVM2 native binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: parametrix-optical-graph-binaries
+          path: |
+            /tmp/parametrix-optical-graph
+            /tmp/parametrix-hvm/optical_graph

@@ -67,6 +67,7 @@ export default defineConfig({
         'src/backends/freecad-engine.ts',
         'src/bridge/step-to-three.ts',
         'src/orchestrator/turbine.ts',
+        'src/kernel/opticalPhotonics.ts',
       ],
       thresholds: {
         lines: 100,
