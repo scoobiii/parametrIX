@@ -1,4 +1,4 @@
 import Base
 
 law optical_power_identity:
-  {0 n == 0 n : Nat}
+  {0n == 0n : Nat}
