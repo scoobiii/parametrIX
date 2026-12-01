@@ -30,3 +30,8 @@ The architecture contract workflow is a mandatory compatibility gate, not a repl
 4. Agent/model adapter can be changed without changing ParametrIX HMI contracts.
 5. Unauthorized calls are denied; discovery alone grants no execution permission.
 6. API/MCP and CI produce equivalent validation status for the same versioned validation engine and input fixture.
+
+
+## Research citation versus verification evidence
+
+A DOI, paper PDF, literature benchmark or bibliographic record is not an execution artifact and cannot satisfy a VUC gate. Photonics literature is curated by OIX; ParametrIX records which paper motivates a design choice; VUC verifies only the supplied, versioned data and evidence. Measurements, simulations and analytical estimates must remain distinct in reports.
