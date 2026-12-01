@@ -92,6 +92,7 @@ export function validateOpticalPhysics(params: OpticalSwitchParams): OpticalPhys
     status: checks.every((check) => check.passed) ? 'PASS' : 'FAIL',
     checks,
     ...values,
+    absorbedOrLostPower: values.lostPower,
     evidenceSha256,
     disclaimer: 'Analytical MZI screening model only; not an electromagnetic/thermal CAE solve, foundry sign-off, or measured device result.',
   };
