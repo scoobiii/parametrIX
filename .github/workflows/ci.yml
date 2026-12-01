@@ -185,13 +185,20 @@ jobs:
           /tmp/parametrix-optical-graph
 
       - name: Execute HVM2 interaction-net fixture and build native C binary
+        shell: bash
         run: |
+          set -euo pipefail
           hvm run proof/optical/optical_graph.hvm
           mkdir -p /tmp/parametrix-hvm
           cp proof/optical/optical_graph.hvm /tmp/parametrix-hvm/optical_graph.hvm
           cd /tmp/parametrix-hvm
-          hvm gen-c optical_graph.hvm
-          gcc -O2 -std=c11 optical_graph.c -o optical_graph
+          hvm gen-c optical_graph.hvm > optical_graph.c
+          test -s optical_graph.c || {
+            echo "HVM2 gen-c completed without producing optical_graph.c" >&2
+            exit 1
+          }
+          gcc -O2 -std=c11 -Wall -Wextra -Werror optical_graph.c -o optical_graph
+          test -x optical_graph
           ./optical_graph
 
       - name: Prove optical invariants with Lean 4.34.0
