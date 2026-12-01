@@ -65,7 +65,7 @@ describe('optical photonics parametric CAD/CAE/CAM kernel', () => {
     expect(pass.transmittedPower + pass.absorbedOrLostPower).toBeCloseTo(1, 12);
     const failed = validateOpticalPhysics({ ...valid, vPiVolts: 0 });
     expect(failed.status).toBe('FAIL');
-    expect(failed.absorbedOrLostPower).toBeGreaterThanOrEqual(0);
+    expect(Number.isNaN(failed.absorbedOrLostPower)).toBe(true);
     expect(pass.disclaimer).toContain('not an electromagnetic');
   });
 
