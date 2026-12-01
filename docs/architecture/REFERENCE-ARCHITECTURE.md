@@ -1,33 +1,34 @@
 # ParametrIX Reference Architecture
 
 Status: normative project architecture baseline (proposed; ratification via PR review).
-Version: 1.0.0
-Scope: ParametrIX, Harness, VUC and OIX integration boundaries.
+Version: 1.1.0
+Scope: ParametrIX, HIX (Harness), VUC and OIX integration boundaries.
 
 ## 1. Product boundaries
 
-- **ParametrIX** is the generic engineering platform and human-machine interface (HMI): CAD, CAE, CAM, project data, libraries and engineering workflows across domains.
-- **Harness** is an independently versioned agent runtime. It provides MCP client capability, agent execution/session lifecycle, tool routing, policy enforcement and model-provider adapters. It does not own engineering-domain logic.
-- **VUC** is an independently versioned verification system. It exposes verification through API/MCP and CLI; its own CI can execute proofs without Harness or ParametrIX.
+- **ParametrIX** is the generic engineering platform and human-machine interface (HMI): CAD, CAE, CAM, project data, libraries and engineering workflows across domains. It incorporates HIX as its Harness runtime.
+- **HIX (Harness ParametrIX)** is the agent runtime integrated into ParametrIX. HIX = Harness = Harness ParametrIX; these names refer to the same system, not separate or competing runtimes. HIX provides agent execution/session lifecycle, MCP client capability, tool routing, policy enforcement and LLM-provider adapters. Its repository and release lifecycle may be versioned independently, but it is a ParametrIX component, not a separate product competing with ParametrIX.
+- **VUC** is an independently versioned verification system. It exposes verification through API/MCP and CLI; its own CI can execute proofs without HIX or ParametrIX.
 - **OIX** is the domain-specialized optical/photonics computing ecosystem. It composes specialized photonics tools and may consume generic ParametrIX services and VUC verification.
-- **Agent** owns task reasoning and model operation: selecting/configuring the LLM, deciding when to invoke tools and interpreting tool results. Harness supplies runtime capabilities and policy boundaries; it does not silently replace agent decisions.
+- **Agent** owns task reasoning and model operation: selecting/configuring the LLM, deciding when to invoke tools and interpreting tool results. HIX supplies runtime capabilities, adapters and policy boundaries; it does not silently replace agent decisions.
 
 ## 2. Dependency direction
 
 Allowed integration is through versioned public contracts (MCP, HTTP API, CLI and declared file formats). No product may import another product's private source tree or runtime internals.
 
-- ParametrIX may call Harness through an adapter and may expose engineering tools as an MCP server.
-- Harness is an MCP client/runtime and may connect to ParametrIX, VUC, OIX or third-party MCP servers. Harness must remain useful without ParametrIX.
-- VUC exposes verification tools, but its proof execution and CI must not depend on Harness.
+- ParametrIX incorporates and invokes HIX through a version-pinned integration contract.
+- HIX is the Harness runtime of ParametrIX and an MCP client. It may connect to ParametrIX, VUC, OIX or third-party MCP servers; it is not a second agent runtime and is not a replacement for the ParametrIX platform.
+- VUC exposes verification tools, but its proof execution and CI must not depend on HIX or ParametrIX.
 - OIX owns photonics-specific domain behavior; it must not move photonics-only assumptions into ParametrIX generic core.
 - Agents initiate tool connections and invocations under explicit identity, authorization and policy. MCP discovery is not authorization.
 
 ## 3. MCP placement
 
-MCP client capability belongs natively in Harness because Harness is the reusable agent runtime. MCP servers belong beside the domain capabilities they expose:
+MCP client capability belongs natively in HIX because HIX is the Harness runtime integrated into ParametrIX. MCP servers belong beside the domain capabilities they expose:
 - ParametrIX MCP server: generic engineering operations.
 - VUC MCP server: independent verification operations and evidence retrieval.
 - OIX MCP server: photonics-specific operations.
+
 A product may also expose HTTP APIs and CLI commands. MCP is an integration protocol, not the domain kernel and not the CI gate.
 
 ## 4. Shared execution and evidence contract
@@ -74,4 +75,4 @@ This document establishes engineering alignment targets. It does not claim certi
 
 ## 9. Change control
 
-Any boundary change requires an architecture decision record (ADR), contract version impact analysis, migration/deprecation plan, security review and CI evidence. Keep Harness and VUC repositories, releases and CI independent. ParametrIX integration must pin supported versions and test compatibility without coupling release schedules.
+Any boundary change requires an architecture decision record (ADR), contract version impact analysis, migration/deprecation plan, security review and CI evidence. HIX and VUC retain independent repository-level CI; ParametrIX integrates a pinned HIX version and tests compatibility without coupling the VUC proof engine to HIX.
