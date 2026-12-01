@@ -1,5 +1,7 @@
 # Revisão técnica independente — TFLN, resist orgânico, guias e microrressonadores
 
+> Bibliografia de domínio mantida pelo OIX: [TFLN / LNOI reference catalog](https://github.com/scoobiii/oix/blob/main/docs/research/TFLN-REFERENCE-CATALOG.md). Esta revisão é a interpretação de engenharia do ParametrIX, não uma cópia dos papers.
+
 **Documento:** research note para PR #16  
 **Status:** revisão bibliográfica preliminar; não é reprodução do artigo nem especificação de processo  
 **Data da revisão:** 2026-12-01  
