@@ -1,21 +1,16 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import {
   GoogleAuthProvider,
-  createUserWithEmailAndPassword,
   onAuthStateChanged,
-  sendEmailVerification,
-  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
-  updateProfile,
-  type AuthProvider as FirebaseAuthProvider,
   type User,
 } from 'firebase/auth';
-import { appleProvider, auth, googleProvider, microsoftProvider } from '../firebase';
+import { auth, googleProvider } from '../firebase';
 import { ensureUserProfile } from '../services/userWorkspaceStore';
 import type { AuthUserProfile, EcosystemRole } from '../types/cad';
 
-export type ServerOAuthProviderId = 'microsoft' | 'oracle' | 'zoho' | 'google' | 'apple';
+export type ServerOAuthProviderId = 'google';
 
 export interface OAuthProviderReadinessEntry {
   mode: string;
@@ -23,15 +18,15 @@ export interface OAuthProviderReadinessEntry {
   oauthServerConfigured: boolean;
 }
 
-export type OAuthProvidersMap = Record<
-  'google' | 'email' | 'apple' | 'microsoft' | 'oracle' | 'zoho',
-  OAuthProviderReadinessEntry
->;
+export type OAuthProvidersMap = {
+  google: OAuthProviderReadinessEntry;
+};
 
 interface AuthContextValue {
   user: User | null;
   backendProfile: AuthUserProfile | null;
   sessionToken: string | null;
+  firebaseIdToken: string | null;
   googleAccessToken: string | null;
   oauthProviders: OAuthProvidersMap | null;
   callbackUrl: string | null;
@@ -39,23 +34,13 @@ interface AuthContextValue {
   authBusy: boolean;
   authError: string | null;
   signInWithGoogle: (role?: EcosystemRole) => Promise<User | null>;
+  reuseOrSignInGoogle: (role?: EcosystemRole) => Promise<{
+    user: User | null;
+    profile: AuthUserProfile | null;
+    reused: boolean;
+  }>;
   connectGoogleDrive: () => Promise<string | null>;
-  signInWithMicrosoft: (
-    role?: EcosystemRole
-  ) => Promise<{ user: User | null; oauthProfile?: AuthUserProfile | null }>;
-  signInWithApple: (role?: EcosystemRole) => Promise<User | null>;
-  signInWithEmail: (params: {
-    email: string;
-    password: string;
-    displayName?: string;
-    createAccount?: boolean;
-    role?: EcosystemRole;
-  }) => Promise<User | null>;
-  signInWithOAuthPopup: (
-    provider: ServerOAuthProviderId,
-    role?: EcosystemRole
-  ) => Promise<AuthUserProfile>;
-  refreshBackendSession: () => Promise<AuthUserProfile | null>;
+  refreshBackendSession: (bearerToken?: string) => Promise<AuthUserProfile | null>;
   logout: () => Promise<void>;
   clearAuthError: () => void;
 }
@@ -73,19 +58,6 @@ function mapFirebaseAuthError(providerLabel: string, err: unknown): string {
   if (code === 'auth/operation-not-allowed') {
     return `Provedor ${providerLabel} precisa ser ativado no Firebase Console (Authentication > Sign-in method) para este projeto.`;
   }
-  if (
-    code === 'auth/invalid-credential' ||
-    code === 'auth/wrong-password' ||
-    code === 'auth/user-not-found'
-  ) {
-    return 'Credenciais inválidas para autenticação Firebase E-mail/Senha.';
-  }
-  if (code === 'auth/email-already-in-use') {
-    return 'Este e-mail já possui conta registrada no Firebase Authentication.';
-  }
-  if (code === 'auth/weak-password') {
-    return 'A senha deve ter pelo menos 6 caracteres no Firebase Authentication.';
-  }
   return err instanceof Error
     ? `Falha na autenticação ${providerLabel}: ${err.message}`
     : `Falha ao autenticar com ${providerLabel}.`;
@@ -95,6 +67,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<User | null>(null);
   const [backendProfile, setBackendProfile] = useState<AuthUserProfile | null>(null);
   const [sessionToken, setSessionToken] = useState<string | null>(null);
+  const [firebaseIdToken, setFirebaseIdToken] = useState<string | null>(null);
   const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(null);
   const [oauthProviders, setOauthProviders] = useState<OAuthProvidersMap | null>(null);
   const [callbackUrl, setCallbackUrl] = useState<string | null>(null);
@@ -108,6 +81,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   ): Promise<AuthUserProfile | null> => {
     try {
       const idToken = await fbUser.getIdToken();
+      setFirebaseIdToken(idToken);
       const resp = await fetch('/api/auth/firebase-session', {
         method: 'POST',
         credentials: 'include',
@@ -179,10 +153,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (provResp.ok) {
           const provData = (await provResp.json()) as {
             callbackUrl?: string;
-            providers?: OAuthProvidersMap;
+            providers?: { google?: OAuthProviderReadinessEntry };
           };
           if (provData.callbackUrl) setCallbackUrl(provData.callbackUrl);
-          if (provData.providers) setOauthProviders(provData.providers);
+          if (provData.providers?.google) {
+            setOauthProviders({ google: provData.providers.google });
+          }
         }
         if (sessResp.ok) {
           const sessData = (await sessResp.json()) as {
@@ -213,19 +189,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           if (msg.includes('client is offline') || msg.includes('unavailable')) {
-            console.warn(
-              'Firestore temporariamente offline ao sincronizar perfil; aguardando reconexão.'
-            );
             onlineRetryHandler = () => {
               void ensureUserProfile(nextUser).catch(() => {});
               cleanupRetry();
             };
             window.addEventListener('online', onlineRetryHandler, { once: true });
           } else {
-            console.error('Erro ao inicializar perfil do usuário:', err);
+            console.error('Erro ao inicializar perfil do usuário Google:', err);
           }
         }
       } else {
+        setFirebaseIdToken(null);
         setGoogleAccessToken(null);
       }
     });
@@ -237,57 +211,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
-  const signInWithFirebaseProvider = async (
-    provider: FirebaseAuthProvider,
-    label: string,
-    role: EcosystemRole = 'client'
-  ): Promise<User | null> => {
-    setAuthBusy(true);
-    setAuthError(null);
-    try {
-      const cred = await signInWithPopup(auth, provider);
-      const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
-      if (oauthCred?.accessToken) {
-        setGoogleAccessToken(oauthCred.accessToken);
-      }
-      if (cred.user) {
-        await ensureUserProfile(cred.user);
-        await authenticateFirebaseWithBackend(cred.user, role);
-      }
-      return cred.user ?? null;
-    } catch (err) {
-      const message = mapFirebaseAuthError(label, err);
-      setAuthError(message);
-      throw new Error(message);
-    } finally {
-      setAuthBusy(false);
-    }
-  };
-
-  const connectGoogleDrive = async (): Promise<string | null> => {
-    setAuthBusy(true);
-    setAuthError(null);
-    try {
-      const cred = await signInWithPopup(auth, googleProvider);
-      const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
-      const token = oauthCred?.accessToken ?? null;
-      setGoogleAccessToken(token);
-      if (cred.user) {
-        await ensureUserProfile(cred.user);
-        await authenticateFirebaseWithBackend(cred.user);
-      }
-      return token;
-    } catch (err) {
-      const message = mapFirebaseAuthError('Google Drive', err);
-      setAuthError(message);
-      throw new Error(message);
-    } finally {
-      setAuthBusy(false);
-    }
-  };
-
-  const signInWithOAuthPopup = async (
-    provider: ServerOAuthProviderId,
+  const signInWithGoogleOAuthPopupFallback = async (
     role: EcosystemRole = 'client'
   ): Promise<AuthUserProfile> => {
     setAuthBusy(true);
@@ -295,7 +219,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const origin = window.location.origin;
       const resp = await fetch(
-        `/api/auth/oauth/url?provider=${encodeURIComponent(provider)}&role=${encodeURIComponent(role)}&origin=${encodeURIComponent(origin)}`,
+        `/api/auth/oauth/url?provider=google&role=${encodeURIComponent(role)}&origin=${encodeURIComponent(origin)}`,
         { credentials: 'include' }
       );
       const data = (await resp.json()) as {
@@ -315,14 +239,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const msg =
           data.message ||
           data.error ||
-          `Provedor OAuth ${provider.toUpperCase()} requer credenciais server-side (${(data.requiredEnvVars ?? []).join(', ')}) e callback ${data.callbackUrl || `${origin}/auth/callback`}.`;
+          `Provedor Google OAuth requer configuração no Firebase Console ou credenciais (${(data.requiredEnvVars ?? []).join(', ')}).`;
         setAuthError(msg);
         throw new Error(msg);
       }
 
-      const popup = window.open(data.url, `oauth_${provider}`, 'width=600,height=700');
+      const popup = window.open(data.url, 'oauth_google', 'width=600,height=700');
       if (!popup) {
-        const msg = 'Pop-up OAuth bloqueado pelo navegador. Permita pop-ups para concluir o login.';
+        const msg = 'Pop-up Google OAuth bloqueado pelo navegador. Permita pop-ups para concluir o login.';
         setAuthError(msg);
         throw new Error(msg);
       }
@@ -366,7 +290,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             } else if (event.data?.type === 'OAUTH_AUTH_ERROR') {
               settled = true;
               cleanup();
-              reject(new Error(String(event.data.error || 'Falha OAuth no callback.')));
+              reject(new Error(String(event.data.error || 'Falha Google OAuth no callback.')));
             }
           };
 
@@ -374,9 +298,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             if (popup.closed && !settled) {
               settled = true;
               cleanup();
-              reject(
-                new Error(`Janela de login ${provider.toUpperCase()} fechada antes da conclusão.`)
-              );
+              reject(new Error('Janela de login Google fechada antes da conclusão.'));
             }
           }, 400);
 
@@ -384,9 +306,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             if (!settled) {
               settled = true;
               cleanup();
-              reject(
-                new Error(`Tempo esgotado aguardando callback OAuth de ${provider.toUpperCase()}.`)
-              );
+              reject(new Error('Tempo esgotado aguardando callback Google OAuth.'));
             }
           }, 120_000);
 
@@ -399,7 +319,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const confirmed = await refreshBackendSession(result.sessionToken ?? undefined);
       return confirmed ?? result.profile;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Falha OAuth.';
+      const msg = err instanceof Error ? err.message : 'Falha no login Google OAuth.';
       setAuthError(msg);
       throw err instanceof Error ? err : new Error(msg);
     } finally {
@@ -408,89 +328,85 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const signInWithGoogle = async (role: EcosystemRole = 'client'): Promise<User | null> => {
+    setAuthBusy(true);
+    setAuthError(null);
     try {
-      return await signInWithFirebaseProvider(googleProvider, 'Google', role);
+      const cred = await signInWithPopup(auth, googleProvider);
+      const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
+      if (oauthCred?.accessToken) {
+        setGoogleAccessToken(oauthCred.accessToken);
+      }
+      if (cred.user) {
+        await ensureUserProfile(cred.user);
+        await authenticateFirebaseWithBackend(cred.user, role);
+      }
+      return cred.user ?? null;
     } catch (fbErr) {
-      const fbMsg = fbErr instanceof Error ? fbErr.message : '';
+      const fbMsg = mapFirebaseAuthError('Google', fbErr);
       if (
         oauthProviders?.google?.oauthServerConfigured &&
         (fbMsg.includes('Firebase Console') || fbMsg.includes('operation-not-allowed'))
       ) {
-        await signInWithOAuthPopup('google', role);
+        await signInWithGoogleOAuthPopupFallback(role);
         return null;
       }
-      throw fbErr;
+      setAuthError(fbMsg);
+      throw new Error(fbMsg);
+    } finally {
+      setAuthBusy(false);
     }
   };
 
-  const signInWithApple = async (role: EcosystemRole = 'client'): Promise<User | null> => {
-    try {
-      return await signInWithFirebaseProvider(appleProvider, 'Apple ID', role);
-    } catch (fbErr) {
-      const fbMsg = fbErr instanceof Error ? fbErr.message : '';
-      if (
-        oauthProviders?.apple?.oauthServerConfigured &&
-        (fbMsg.includes('Firebase Console') || fbMsg.includes('operation-not-allowed'))
-      ) {
-        await signInWithOAuthPopup('apple', role);
-        return null;
-      }
-      throw fbErr;
-    }
-  };
-
-  const signInWithMicrosoft = async (
+  const reuseOrSignInGoogle = async (
     role: EcosystemRole = 'client'
-  ): Promise<{ user: User | null; oauthProfile?: AuthUserProfile | null }> => {
-    // Prefer direct .env OAuth2 PKCE flow when server credentials are configured
-    if (oauthProviders?.microsoft?.oauthServerConfigured) {
-      const oauthProfile = await signInWithOAuthPopup('microsoft', role);
-      return { user: null, oauthProfile };
-    }
-
-    try {
-      const fbUser = await signInWithFirebaseProvider(microsoftProvider, 'Microsoft', role);
-      return { user: fbUser, oauthProfile: null };
-    } catch (fbErr) {
-      const fbMsg = fbErr instanceof Error ? fbErr.message : '';
-      if (fbMsg.includes('Firebase Console') || fbMsg.includes('operation-not-allowed')) {
-        const oauthProfile = await signInWithOAuthPopup('microsoft', role);
-        return { user: null, oauthProfile };
-      }
-      throw fbErr;
-    }
-  };
-
-  const signInWithEmail = async (params: {
-    email: string;
-    password: string;
-    displayName?: string;
-    createAccount?: boolean;
-    role?: EcosystemRole;
-  }): Promise<User | null> => {
+  ): Promise<{
+    user: User | null;
+    profile: AuthUserProfile | null;
+    reused: boolean;
+  }> => {
     setAuthBusy(true);
     setAuthError(null);
     try {
-      const cleanEmail = params.email.trim();
-      const cred = params.createAccount
-        ? await createUserWithEmailAndPassword(auth, cleanEmail, params.password)
-        : await signInWithEmailAndPassword(auth, cleanEmail, params.password);
-
-      if (cred.user) {
-        if (params.createAccount && params.displayName?.trim()) {
-          await updateProfile(cred.user, { displayName: params.displayName.trim() });
-        }
-        if (!cred.user.emailVerified) {
-          void sendEmailVerification(cred.user).catch(() => {});
-        }
-        await ensureUserProfile(cred.user);
-        await authenticateFirebaseWithBackend(cred.user, params.role ?? 'client');
+      if (auth.currentUser) {
+        await ensureUserProfile(auth.currentUser);
+        const prof = await authenticateFirebaseWithBackend(auth.currentUser, role);
+        return { user: auth.currentUser, profile: prof ?? backendProfile, reused: true };
       }
-      return cred.user ?? null;
+
+      const existingSession = await refreshBackendSession();
+      if (existingSession && existingSession.provider === 'google') {
+        return { user: null, profile: existingSession, reused: true };
+      }
+
+      const signedUser = await signInWithGoogle(role);
+      if (signedUser) {
+        const refreshed = await refreshBackendSession();
+        return { user: signedUser, profile: refreshed, reused: false };
+      }
+      const fallbackProf = await refreshBackendSession();
+      return { user: null, profile: fallbackProf, reused: false };
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const connectGoogleDrive = async (): Promise<string | null> => {
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
+      const token = oauthCred?.accessToken ?? null;
+      setGoogleAccessToken(token);
+      if (cred.user) {
+        await ensureUserProfile(cred.user);
+        await authenticateFirebaseWithBackend(cred.user);
+      }
+      return token;
     } catch (err) {
-      const msg = mapFirebaseAuthError('E-mail/Senha', err);
-      setAuthError(msg);
-      throw new Error(msg);
+      const message = mapFirebaseAuthError('Google Drive', err);
+      setAuthError(message);
+      throw new Error(message);
     } finally {
       setAuthBusy(false);
     }
@@ -506,9 +422,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ]);
       setBackendProfile(null);
       setSessionToken(null);
+      setFirebaseIdToken(null);
       setGoogleAccessToken(null);
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Falha ao encerrar sessão.');
+      setAuthError(err instanceof Error ? err.message : 'Falha ao encerrar sessão Google.');
     } finally {
       setAuthBusy(false);
     }
@@ -520,6 +437,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         user,
         backendProfile,
         sessionToken,
+        firebaseIdToken,
         googleAccessToken,
         oauthProviders,
         callbackUrl,
@@ -527,11 +445,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         authBusy,
         authError,
         signInWithGoogle,
+        reuseOrSignInGoogle,
         connectGoogleDrive,
-        signInWithMicrosoft,
-        signInWithApple,
-        signInWithEmail,
-        signInWithOAuthPopup,
         refreshBackendSession,
         logout,
         clearAuthError: () => setAuthError(null),

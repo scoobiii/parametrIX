@@ -23,6 +23,7 @@ import {
 import type { FormalVucCertificate } from '../types/cad';
 import { verifyFormalVucAndNotify } from '../kernel/vucToastNotifier';
 import { uploadRawCadFileToWorkspace } from '../services/projectFolderUpload';
+import { GoogleSqlAccountCard } from './GoogleSqlAccountCard';
 import {
   SAMPLE_CAD_FILES,
   buildIsolatedEvaluatedMesh,
@@ -1317,6 +1318,13 @@ export const CadFilesPanel: React.FC<CadFilesPanelProps> = ({
             </div>
           </div>
         </div>
+
+        {/* SQL Google Associado à Conta & Distribuição de Ring Buffer */}
+        <GoogleSqlAccountCard
+          activePartName={surface.name}
+          activePresetId={surface.id}
+          onNotify={(msg) => setStatusMsg(msg)}
+        />
 
         {/* Ephemeral Ramdisk (/dev/shm) & GCloud / Colab MCP Accelerator */}
         <div className="p-4 sm:p-6 bg-[#111620] border border-white/10 rounded-xl space-y-4 min-w-0">

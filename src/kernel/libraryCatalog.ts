@@ -301,6 +301,14 @@ const CATEGORY_CONFIG_BY_PRESET: Record<
     catalogSearchTags: 'turbina nacional IAE UGEE1000BR etanol turbogas gas turbine 7 modules STEP',
     keySpecs: ['AS9100 · Etanol Industrial', '7 Módulos B-Rep/OBJ', 'Ti-6Al-4V / Inconel · 5-Eixos'],
   },
+  'preset-brayton-gas-turbine': {
+    categoryId: 'aeroespacial',
+    isCategoryBest: false,
+    recommendedArea: 'cae',
+    defaultBatchQty: 2,
+    catalogSearchTags: 'turbina gas natural ciclo brayton pycycle pyturbo-aero turbo-design openorion T-MATS ISO 2314 ASME PTC 22 STEP',
+    keySpecs: ['ISO 2314 · ASME PTC 22', 'NASA pyTurbo + pyCycle', 'Matriz 9 Provas VUC (UNVERIFIED)'],
+  },
 };
 
 export const LIBRARY_CATALOG_ITEMS: LibraryCatalogItem[] = WORKSPACE_PROJECT_PRESETS.map((preset) => {

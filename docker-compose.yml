@@ -13,10 +13,31 @@ services:
       - NODE_ENV=production
       - PORT=3000
       - PARAMETRIX_DB_PATH=/app/data/parametrix.sqlite
+      - PARAMETRIX_RING_BUFFER_URL=http://ring-buffer-worker:8788
+    tmpfs:
+      - /dev/shm:size=512m
     volumes:
       - parametrix_data:/app/data
       - parametrix_proof:/app/proof
       - parametrix_models:/app/models
+    depends_on:
+      - ring-buffer-worker
+    restart: unless-stopped
+
+  ring-buffer-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: parametrix-ring-buffer
+    ports:
+      - "8788:8788"
+    environment:
+      - RING_BUFFER_PORT=8788
+      - RING_BUFFER_CAPACITY=256
+      - RING_BUFFER_DIR=/dev/shm/parametrix-ring-buffer
+    tmpfs:
+      - /dev/shm:size=256m
+    command: ["node", "/app/docker/ring-buffer-worker.mjs"]
     restart: unless-stopped
 
 volumes:

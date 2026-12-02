@@ -84,6 +84,7 @@ import {
 } from './src/server/projectWorkspaceManager';
 import {
   buildColabGcloudMcpScript,
+  distributeRingBufferBatch,
   getRamdiskMcpStatus,
   setColabBridgeUrl,
   startRamdiskMcpWorker,
@@ -1870,10 +1871,12 @@ ${ragBlock}`;
   // OAuth 2.0 PKCE + Apple/Google/Microsoft/Oracle/Zoho callback manager
   const oauthManager = new OAuthCallbackManager();
   let firebaseProjectId = 'gen-lang-client-0641169743';
+  let firebaseDatabaseId = 'ai-studio-parametricforge-ac5fa4c1-e94e-4093-bf82-d61cfafbd0bd';
   try {
     const fbCfgRaw = fs.readFileSync(path.join(process.cwd(), 'firebase-applet-config.json'), 'utf8');
-    const fbCfg = JSON.parse(fbCfgRaw) as { projectId?: string };
+    const fbCfg = JSON.parse(fbCfgRaw) as { projectId?: string; firestoreDatabaseId?: string };
     if (fbCfg.projectId) firebaseProjectId = fbCfg.projectId;
+    if (fbCfg.firestoreDatabaseId) firebaseDatabaseId = fbCfg.firestoreDatabaseId;
   } catch {
     // Fallback to configured project ID
   }
@@ -2272,6 +2275,18 @@ ${ragBlock}`;
         address: typeof req.body?.address === 'string' ? req.body.address : undefined,
         offlineMode: false,
       });
+
+      if (mappedProvider === 'google') {
+        sqliteStore.upsertGoogleSqlAccount({
+          googleUid: verified.uid,
+          email: verified.email,
+          displayName: verified.displayName,
+          role,
+          workspaceSlug: buildUserFolderSlug(profile.id, verified.email),
+          firestoreDbId: firebaseDatabaseId,
+          syncTarget: 'colab+gcloud',
+        });
+      }
 
       sqliteStore.recordVucProof(
         'FIREBASE_SESSION_VERIFIED',
@@ -3737,6 +3752,259 @@ ${ragBlock}`;
     }
   });
 
+  const requireVerifiedGoogleUser = async (
+    req: express.Request
+  ): Promise<{
+    googleUid: string;
+    email: string;
+    displayName: string;
+    role: EcosystemRole;
+  } | null> => {
+    const token = extractSessionTokenFromHeaders(req.headers.authorization, req.headers.cookie);
+    if (!token) return null;
+
+    if (token.split('.').length === 3) {
+      try {
+        const verified = await verifyFirebaseIdToken(token, firebaseProjectId);
+        if (verified.signInProvider.includes('google') && verified.email) {
+          return {
+            googleUid: verified.uid,
+            email: verified.email,
+            displayName: verified.displayName,
+            role: 'client',
+          };
+        }
+      } catch {
+        // Fallback to ParametrIX HMAC session token verification below
+      }
+    }
+
+    const claims = verifySessionToken(token);
+    if (claims && claims.provider === 'google') {
+      return {
+        googleUid: claims.userId,
+        email: claims.email,
+        displayName: claims.displayName,
+        role: claims.role,
+      };
+    }
+    return null;
+  };
+
+  app.get('/api/google-sql/account', async (req, res) => {
+    const googleUser = await requireVerifiedGoogleUser(req);
+    if (!googleUser) {
+      return res.status(401).json({ error: 'Autenticação Google ativa necessária para acessar o SQL da conta.' });
+    }
+    sqliteStore.upsertGoogleSqlAccount({
+      googleUid: googleUser.googleUid,
+      email: googleUser.email,
+      displayName: googleUser.displayName,
+      role: googleUser.role,
+      workspaceSlug: buildUserFolderSlug(googleUser.googleUid, googleUser.email),
+      firestoreDbId: firebaseDatabaseId,
+    });
+    return res.json(sqliteStore.getGoogleSqlAccountSummary(googleUser.googleUid));
+  });
+
+  app.post('/api/google-sql/records', async (req, res) => {
+    const googleUser = await requireVerifiedGoogleUser(req);
+    if (!googleUser) {
+      return res.status(401).json({ error: 'Autenticação Google ativa necessária para gravar no SQL da conta.' });
+    }
+    const recordKey = String(req.body?.recordKey || '').trim();
+    const category = String(req.body?.category || 'cad-snapshot').trim().slice(0, 64) || 'cad-snapshot';
+    if (!recordKey) {
+      return res.status(400).json({ error: 'Campo "recordKey" é obrigatório.' });
+    }
+
+    sqliteStore.upsertGoogleSqlAccount({
+      googleUid: googleUser.googleUid,
+      email: googleUser.email,
+      displayName: googleUser.displayName,
+      role: googleUser.role,
+      workspaceSlug: buildUserFolderSlug(googleUser.googleUid, googleUser.email),
+      firestoreDbId: firebaseDatabaseId,
+    });
+
+    const record = sqliteStore.saveGoogleSqlWorkspaceRecord({
+      id: typeof req.body?.id === 'string' && req.body.id.trim() ? req.body.id.trim() : undefined,
+      googleUid: googleUser.googleUid,
+      recordKey: recordKey.slice(0, 120),
+      category,
+      payload: req.body?.payload ?? {},
+    });
+
+    const cert = createFormalVucCertificate({
+      domain: 'GOOGLE_SQL_RECORD',
+      status: 'PASS',
+      inputPayload: { googleUid: googleUser.googleUid, recordKey: record.recordKey, category },
+      outputPayload: { id: record.id, vucHash: record.vucHash },
+      durationMs: 1,
+    });
+    sqliteStore.recordVucProof('GOOGLE_SQL_RECORD', `${googleUser.email}:${record.recordKey}`, {
+      googleUid: googleUser.googleUid,
+      recordId: record.id,
+      vucHash: record.vucHash,
+    });
+    return res.status(201).json({ ok: true, record, formalVuc: cert });
+  });
+
+  app.delete('/api/google-sql/records/:id', async (req, res) => {
+    const googleUser = await requireVerifiedGoogleUser(req);
+    if (!googleUser) {
+      return res.status(401).json({ error: 'Autenticação Google ativa necessária.' });
+    }
+    const deleted = sqliteStore.deleteGoogleSqlWorkspaceRecord(googleUser.googleUid, req.params.id);
+    if (!deleted) {
+      return res.status(404).json({ error: 'Registro SQL Google não encontrado.' });
+    }
+    return res.json({ ok: true, deletedId: req.params.id });
+  });
+
+  app.post('/api/google-sql/sync-ring-buffer', async (req, res) => {
+    const startedAt = Date.now();
+    const googleUser = await requireVerifiedGoogleUser(req);
+    if (!googleUser) {
+      return res.status(401).json({ error: 'Autenticação Google ativa necessária para distribuir Ring Buffer.' });
+    }
+    const rawTargets = Array.isArray(req.body?.targets)
+      ? req.body.targets.map((t: unknown) => String(t).trim()).filter(Boolean)
+      : [];
+
+    const validTargets: string[] = [];
+    for (const raw of rawTargets) {
+      try {
+        const parsed = new URL(raw);
+        if (['http:', 'https:'].includes(parsed.protocol) && !isDisallowedHostname(parsed.hostname)) {
+          validTargets.push(parsed.toString());
+        }
+      } catch {
+        // Skip invalid target URL
+      }
+    }
+    const dockerSidecarUrl = process.env.PARAMETRIX_RING_BUFFER_URL;
+    if (dockerSidecarUrl) {
+      try {
+        validTargets.push(new URL('/ring/sync-batch', dockerSidecarUrl).toString());
+      } catch {
+        // Ignore malformed sidecar URL
+      }
+    }
+
+    const entries = Array.isArray(req.body?.entries) ? req.body.entries : [{ source: 'manual-sync' }];
+    const dist = await distributeRingBufferBatch({
+      googleUid: googleUser.googleUid,
+      entries,
+      targets: validTargets,
+    });
+
+    sqliteStore.upsertGoogleSqlAccount({
+      googleUid: googleUser.googleUid,
+      email: googleUser.email,
+      displayName: googleUser.displayName,
+      role: googleUser.role,
+      workspaceSlug: buildUserFolderSlug(googleUser.googleUid, googleUser.email),
+      firestoreDbId: firebaseDatabaseId,
+      lastSyncVuc: dist.batchHash,
+    });
+
+    for (const tr of dist.targetResults) {
+      sqliteStore.upsertRingBufferSyncTarget({
+        targetId: `${googleUser.googleUid}:${tr.kind}:${crypto.createHash('sha256').update(tr.target).digest('hex').slice(0, 8)}`,
+        googleUid: googleUser.googleUid,
+        kind: tr.kind,
+        endpointUrl: tr.target,
+        ringCapacity: 256,
+        lastBatchHash: dist.batchHash,
+        status: tr.status,
+      });
+    }
+
+    const cert = createFormalVucCertificate({
+      domain: 'RING_BUFFER_SYNC',
+      status: 'PASS',
+      inputPayload: { googleUid: googleUser.googleUid, entriesCount: dist.entriesCount, targetsCount: validTargets.length },
+      outputPayload: { batchHash: dist.batchHash, localSnapshotPath: dist.localSnapshotPath },
+      durationMs: Math.max(1, Date.now() - startedAt),
+    });
+    sqliteStore.recordVucProof('RING_BUFFER_SYNC', `${googleUser.email} (${dist.entriesCount} itens)`, {
+      batchHash: dist.batchHash,
+      targets: dist.targetResults,
+    });
+
+    return res.json({ ok: true, ...dist, formalVuc: cert });
+  });
+
+  app.get('/api/diagnostics/turbomachinery-libs', (_req, res) => {
+    const probeBinary = (bin: string, args: string[]): { available: boolean; version?: string } => {
+      try {
+        const out = execFileSync(bin, args, { timeout: 1500, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+        return { available: true, version: out.trim().split('\n')[0]?.slice(0, 80) };
+      } catch {
+        return { available: false };
+      }
+    };
+
+    const binaries = {
+      python3: probeBinary('python3', ['--version']),
+      z3: probeBinary('z3', ['--version']),
+      gh: probeBinary('gh', ['--version']),
+      k6: probeBinary('k6', ['version']),
+      freecadcmd: probeBinary('freecadcmd', ['--version']),
+      lean: probeBinary('lean', ['--version']),
+    };
+
+    const moduleSpecs: { module: string; packageName: string }[] = [
+      { module: 'openmdao', packageName: 'openmdao' },
+      { module: 'pycycle', packageName: 'om-pycycle' },
+      { module: 'pyturbo', packageName: 'pyturbo-aero' },
+      { module: 'turbodesign', packageName: 'turbo-design' },
+      { module: 'cantera', packageName: 'cantera' },
+      { module: 'cadquery', packageName: 'cadquery' },
+    ];
+
+    let pythonModules: Record<string, { available: boolean; version?: string; packageName: string }> = {};
+    if (binaries.python3.available) {
+      try {
+        const pyProbeScript = `
+import importlib, importlib.metadata, json
+specs = ${JSON.stringify(moduleSpecs)}
+res = {}
+for s in specs:
+    mod, pkg = s['module'], s['packageName']
+    try:
+        m = importlib.import_module(mod)
+        try:
+            ver = importlib.metadata.version(pkg)
+        except Exception:
+            ver = getattr(m, '__version__', 'installed')
+        res[mod] = {'available': True, 'version': str(ver), 'packageName': pkg}
+    except Exception:
+        res[mod] = {'available': False, 'packageName': pkg}
+print(json.dumps(res))
+`;
+        const rawOut = execFileSync('python3', ['-c', pyProbeScript], {
+          timeout: 4500,
+          encoding: 'utf8',
+        });
+        pythonModules = JSON.parse(rawOut.trim()) as typeof pythonModules;
+      } catch {
+        for (const s of moduleSpecs) {
+          pythonModules[s.module] = { available: false, packageName: s.packageName };
+        }
+      }
+    }
+
+    const honestLimits = [
+      !binaries.freecadcmd.available && 'freecadcmd não instalado neste container (B-Rep STEP validado via occt-import-js WASM).',
+      !binaries.lean.available && 'lean não instalado neste container.',
+      !pythonModules.cadquery?.available && 'cadquery/vtk omitido neste container devido ao tamanho (>250MB); B-Rep STEP operado via OpenCASCADE WASM.',
+    ].filter(Boolean);
+
+    return res.json({ binaries, pythonModules, honestLimits });
+  });
+
   // Hermes + Qwen 0.5B (32k) + VUC + Compact Search Integration Endpoints
   app.get('/api/hermes/status', async (req, res) => {
     const llamaPort = Number(req.query.llamaPort || 11435);
@@ -4694,6 +4962,55 @@ ${ragBlock}`;
     const enableHmr = process.env.ENABLE_VITE_HMR === 'true' && process.env.DISABLE_HMR !== 'true';
     if (!enableHmr) {
       process.env.DISABLE_HMR = 'true';
+      app.get(['/@vite/client', '/@vite/env'], (req, res) => {
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store');
+        if (req.path === '/@vite/env') {
+          return res.send('export default {};\n');
+        }
+        return res.send(`const sheetsMap = new Map();
+export function createHotContext() {
+  return {
+    data: {},
+    accept() {},
+    acceptExports() {},
+    dispose() {},
+    prune() {},
+    decline() {},
+    invalidate() {},
+    on() {},
+    off() {},
+    send() {},
+  };
+}
+export function injectQuery(id) {
+  return id;
+}
+export function updateStyle(id, content) {
+  if (typeof document === 'undefined') return;
+  let style = sheetsMap.get(id);
+  if (!style) {
+    style = document.createElement('style');
+    style.setAttribute('type', 'text/css');
+    style.setAttribute('data-vite-dev-id', id);
+    style.textContent = content;
+    document.head.appendChild(style);
+    sheetsMap.set(id, style);
+  } else {
+    style.textContent = content;
+  }
+}
+export function removeStyle(id) {
+  const style = sheetsMap.get(id);
+  if (style) {
+    style.remove();
+    sheetsMap.delete(id);
+  }
+}
+export class ErrorOverlay {}
+export default {};
+`);
+      });
     }
     const vite = await createViteServer({
       server: {

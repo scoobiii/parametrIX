@@ -36,6 +36,7 @@ import {
 } from '../src/server/projectWorkspaceManager';
 import {
   buildColabGcloudMcpScript,
+  distributeRingBufferBatch,
   getRamdiskMcpStatus,
   inspectDevShmStatus,
   setColabBridgeUrl,
@@ -592,8 +593,72 @@ describe('ramdiskMcpAccelerator ephemeral worker & Colab/GCloud bridge', () => {
 
       const script = buildColabGcloudMcpScript();
       expect(script).toContain('/dev/shm/parametrix-colab-mcp');
+      expect(script).toContain('/ring/sync-batch');
       expect(script).toContain('uvicorn bridge_app:app');
+
+      // Test distributeRingBufferBatch across HTTP synced, non-ok, network error, empty targets & fallback shmRoot
+      const mockFetch = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }))
+        .mockResolvedValueOnce(new Response('bad gateway', { status: 502 }))
+        .mockRejectedValueOnce(new Error('network offline'))
+        .mockRejectedValueOnce('string rejection');
+
+      setColabBridgeUrl('https://colab.example.run.app');
+      const distRes = await distributeRingBufferBatch({
+        googleUid: 'uid-google-1',
+        entries: [{ step: 1 }],
+        targets: [
+          '',
+          'http://127.0.0.1:8788/ring/sync-batch',
+          'https://gcloud.example.run.app/ring/sync-batch',
+          'https://gcloud2.example.run.app/ring/sync-batch',
+        ],
+        shmRoot: tmpRoot,
+        timeoutMs: 1000,
+      });
+      expect(distRes.batchHash).toHaveLength(64);
+      expect(distRes.entriesCount).toBe(1);
+      expect(fs.existsSync(distRes.localSnapshotPath)).toBe(true);
+      expect(distRes.targetResults.map((t) => t.kind)).toContain('docker-shm');
+      expect(distRes.targetResults.map((t) => t.kind)).toContain('colab');
+      expect(distRes.targetResults.map((t) => t.kind)).toContain('gcloud');
+      expect(distRes.targetResults[0].status).toBe('synced');
+      expect(distRes.targetResults[1].status).toBe('unreachable');
+      expect(distRes.targetResults[2].status).toBe('unreachable');
+      expect(distRes.targetResults[3].status).toBe('unreachable');
+
+      setColabBridgeUrl(undefined);
+      const fallbackDist = await distributeRingBufferBatch({
+        googleUid: '!!!',
+        entries: 'not-array' as unknown as unknown[],
+        shmRoot: path.join(tmpRoot, 'missing-ring-dir'),
+      });
+      expect(fallbackDist.entriesCount).toBe(0);
+      expect(fallbackDist.targetResults).toHaveLength(0);
+
+      // Cover timeout abort callback () => controller.abort()
+      mockFetch.mockImplementationOnce(
+        (_url, init) =>
+          new Promise((_, reject) => {
+            init?.signal?.addEventListener('abort', () => {
+              reject(new Error('Aborted by ring buffer timeout'));
+            });
+          })
+      );
+      const timeoutDist = await distributeRingBufferBatch({
+        googleUid: 'uid-timeout',
+        entries: [{ step: 2 }],
+        targets: ['https://gcloud-slow.example.run.app/ring/sync-batch'],
+        shmRoot: tmpRoot,
+        timeoutMs: 15,
+      });
+      expect(timeoutDist.targetResults[0].status).toBe('unreachable');
+      expect(timeoutDist.targetResults[0].error).toContain('Aborted');
+
+      mockFetch.mockRestore();
     } finally {
+      setColabBridgeUrl(undefined);
       await stopRamdiskMcpWorker(tmpRoot);
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }

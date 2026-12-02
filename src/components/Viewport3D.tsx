@@ -1266,7 +1266,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     renderer.localClippingEnabled = true;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = !isSoftwareGl;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.setSize(container.clientWidth || 800, container.clientHeight || 600);
 
     const canvas = renderer.domElement;

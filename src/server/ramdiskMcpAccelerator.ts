@@ -253,6 +253,19 @@ def rhino_brep(req: RhinoRenderRequest):
         "params": req.params,
         "brep_sha256": hashlib.sha256(payload).hexdigest(),
     }
+
+@app.post("/ring/sync-batch")
+def sync_ring_batch(payload: dict):
+    import json
+    batch_raw = json.dumps(payload, sort_keys=True, ensure_ascii=False)
+    batch_hash = hashlib.sha256(batch_raw.encode("utf-8")).hexdigest()
+    (RAMDISK_DIR / "ring-batch-latest.json").write_text(batch_raw, encoding="utf-8")
+    return {
+        "ok": True,
+        "engine": "colab-gcloud-ring-buffer",
+        "batch_sha256": batch_hash,
+        "ramdisk": str(RAMDISK_DIR / "ring-batch-latest.json"),
+    }
 '''
 
 (RAMDISK_DIR / "bridge_app.py").write_text(app_code, encoding="utf-8")
@@ -260,4 +273,101 @@ print("Worker MCP gravado em /dev/shm/parametrix-colab-mcp/bridge_app.py")
 print("Instale no Colab/Cloud Run: pip install fastapi uvicorn cadquery llama-cpp-python")
 print("Suba o servidor: uvicorn bridge_app:app --app-dir /dev/shm/parametrix-colab-mcp --host 0.0.0.0 --port 8765")
 `;
+}
+
+export interface RingBufferDistributeTargetResult {
+  target: string;
+  kind: 'colab' | 'gcloud' | 'docker-shm';
+  status: 'synced' | 'unreachable';
+  httpStatus?: number;
+  error?: string;
+}
+
+export interface RingBufferDistributeResult {
+  batchHash: string;
+  localSnapshotPath: string;
+  entriesCount: number;
+  targetResults: RingBufferDistributeTargetResult[];
+}
+
+export async function distributeRingBufferBatch(input: {
+  googleUid: string;
+  entries: unknown[];
+  targets?: string[];
+  shmRoot?: string;
+  timeoutMs?: number;
+}): Promise<RingBufferDistributeResult> {
+  const shm = inspectDevShmStatus(input.shmRoot);
+  const safeSlug =
+    input.googleUid
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'google-user';
+
+  const baseRoot = shm.available ? shm.mountPath : os.tmpdir();
+  const ringDir = path.resolve(baseRoot, `parametrix-ring-${safeSlug}`);
+  assertInsideDirectory(baseRoot, ringDir, 'Caminho inválido para Ring Buffer local.');
+  fs.mkdirSync(ringDir, { recursive: true });
+
+  const normalizedEntries = Array.isArray(input.entries) ? input.entries : [];
+  const payloadObj = {
+    googleUid: input.googleUid,
+    entries: normalizedEntries,
+    syncedAt: new Date().toISOString(),
+  };
+  const serialized = JSON.stringify(payloadObj);
+  const batchHash = crypto.createHash('sha256').update(serialized).digest('hex');
+  const localSnapshotPath = path.join(ringDir, 'ring-latest.json');
+  fs.writeFileSync(localSnapshotPath, serialized, 'utf8');
+
+  const candidateTargets = new Set<string>(input.targets ?? []);
+  if (colabBridgeUrlState) {
+    candidateTargets.add(new URL('/ring/sync-batch', colabBridgeUrlState).toString());
+  }
+
+  const targetResults: RingBufferDistributeTargetResult[] = [];
+  const timeoutMs = input.timeoutMs ?? 2500;
+
+  for (const rawTarget of candidateTargets) {
+    const cleanTarget = rawTarget.trim();
+    if (!cleanTarget) continue;
+    const kind: RingBufferDistributeTargetResult['kind'] = cleanTarget.includes('colab')
+      ? 'colab'
+      : cleanTarget.includes('8788')
+        ? 'docker-shm'
+        : 'gcloud';
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const resp = await fetch(cleanTarget, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...payloadObj, batchHash }),
+        signal: controller.signal,
+      });
+      targetResults.push({
+        target: cleanTarget,
+        kind,
+        status: resp.ok ? 'synced' : 'unreachable',
+        httpStatus: resp.status,
+      });
+    } catch (err) {
+      targetResults.push({
+        target: cleanTarget,
+        kind,
+        status: 'unreachable',
+        error: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return {
+    batchHash,
+    localSnapshotPath,
+    entriesCount: normalizedEntries.length,
+    targetResults,
+  };
 }

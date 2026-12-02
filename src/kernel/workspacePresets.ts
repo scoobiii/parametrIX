@@ -18,6 +18,7 @@ import {
   buildRhinoSlaMicrofluidicMoldObj,
   buildRhinoSocInterposerObj,
 } from './rhinoGeometryEngine';
+import { buildBraytonGasTurbineObj } from './turbomachineryCatalog';
 import type {
   ApplicationSegment,
   CadFeatureOperation,
@@ -649,5 +650,54 @@ export const WORKSPACE_PROJECT_PRESETS: FullWorkspacePreset[] = [
     },
     buildImportedModel: () =>
       parseOBJ(buildRhinoIaeUgee1000brTurbineObj(), 'IAE_UGEE1000BR_Turbina_Etanol.obj'),
+  },
+  {
+    id: 'preset-brayton-gas-turbine',
+    title: 'Turbina a Gás Natural (Ciclo Brayton · NASA pyTurbo + pyCycle)',
+    badge: 'ISO 2314 · ASME PTC 22',
+    subtitle: 'Arquitetura open source de turbomáquina a gás natural integrando pyCycle, pyturbo-aero, turbo-design, OpenOrion e matriz de provas VUC (status UNVERIFIED até ensaio).',
+    segment: 'aeroespacial',
+    graphTemplateId: 'tpl-turbine-5axis',
+    designParams: {
+      preset: 'impeller',
+      spanX: 338,
+      spanY: 136,
+      archHeight: 68,
+      waveAmplitude: 16,
+      twistDeg: 40,
+      thicknessMm: 8,
+      uDivisions: 38,
+      vDivisions: 38,
+      ribCountU: 7,
+      ribCountV: 5,
+      ribHeightMm: 18,
+      attractorStrength: 12,
+    },
+    camSettings: {
+      machineType: 'cnc-5axis',
+      strategy: 'isoparm',
+      toolId: 'tool-ball-4',
+      stepoverPct: 14,
+      stepdownMm: 0.8,
+      stockMarginMm: 0.12,
+      safeZMm: 32,
+      cutSpeedMultiplier: 1.0,
+      postFormat: 'fanuc-nc',
+    },
+    feaSettings: {
+      loadNewtons: 11200,
+      supportMode: 'cantilever-u',
+      loadPattern: 'center-point',
+      targetSafetyFactor: 2.5,
+    },
+    materialFinish: 'titanium',
+    displayMode: 'component-pbr',
+    partProfileOverride: {
+      partName: 'Turbina Industrial Ciclo Brayton a Gás Natural',
+      manufacturer: 'ParametrIX + OpenMDAO pyCycle / NASA pyTurbo Ref.',
+      modelCode: 'GT-BRAYTON-NG-VUC',
+    },
+    buildImportedModel: () =>
+      parseOBJ(buildBraytonGasTurbineObj(), 'Turbina_Gas_Natural_Brayton_VUC.obj'),
   },
 ];

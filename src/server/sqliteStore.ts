@@ -43,6 +43,45 @@ export interface SavedSqliteProject {
   updatedAt: string;
 }
 
+export interface GoogleSqlAccountRow {
+  googleUid: string;
+  email: string;
+  displayName: string;
+  role: EcosystemRole;
+  workspaceSlug: string;
+  firestoreDbId: string;
+  syncTarget: string;
+  lastSyncVuc: string;
+  updatedAt: string;
+}
+
+export interface GoogleSqlWorkspaceRecord {
+  id: string;
+  googleUid: string;
+  recordKey: string;
+  category: string;
+  payloadJson: string;
+  vucHash: string;
+  updatedAt: string;
+}
+
+export interface RingBufferSyncTargetRow {
+  targetId: string;
+  googleUid: string;
+  kind: 'colab' | 'gcloud' | 'docker-shm';
+  endpointUrl: string;
+  ringCapacity: number;
+  lastBatchHash: string;
+  lastSyncAt: string;
+  status: string;
+}
+
+export interface GoogleSqlAccountSummary {
+  account: GoogleSqlAccountRow | null;
+  records: GoogleSqlWorkspaceRecord[];
+  syncTargets: RingBufferSyncTargetRow[];
+}
+
 function hashPassword(raw: string): string {
   const salt = 'parametrix_vuc_local_salt_v1';
   return crypto.scryptSync(raw, salt, 32).toString('hex');
@@ -225,6 +264,39 @@ export class ParametrixSqliteStore {
         snapshot_vuc TEXT NOT NULL,
         payload_json TEXT NOT NULL,
         updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS google_sql_accounts (
+        google_uid TEXT PRIMARY KEY,
+        email TEXT NOT NULL,
+        display_name TEXT NOT NULL,
+        role TEXT NOT NULL,
+        workspace_slug TEXT NOT NULL,
+        firestore_db_id TEXT NOT NULL,
+        sync_target TEXT NOT NULL DEFAULT 'colab+gcloud',
+        last_sync_vuc TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS google_sql_workspace_records (
+        id TEXT PRIMARY KEY,
+        google_uid TEXT NOT NULL,
+        record_key TEXT NOT NULL,
+        category TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        vuc_hash TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS ring_buffer_sync_targets (
+        target_id TEXT PRIMARY KEY,
+        google_uid TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        endpoint_url TEXT NOT NULL,
+        ring_capacity INTEGER NOT NULL,
+        last_batch_hash TEXT NOT NULL DEFAULT '',
+        last_sync_at TEXT NOT NULL,
+        status TEXT NOT NULL
       );
     `);
 
@@ -1558,5 +1630,224 @@ export class ParametrixSqliteStore {
       .prepare('SELECT payload_json FROM prevayler_batches ORDER BY updated_at DESC LIMIT ?')
       .all(limit) as { payload_json: string }[];
     return rows.map((r) => JSON.parse(r.payload_json) as PrevaylerBatchQueueState);
+  }
+
+  public upsertGoogleSqlAccount(input: {
+    googleUid: string;
+    email: string;
+    displayName: string;
+    role: EcosystemRole;
+    workspaceSlug: string;
+    firestoreDbId: string;
+    syncTarget?: string;
+    lastSyncVuc?: string;
+  }): GoogleSqlAccountRow {
+    const now = new Date().toISOString();
+    const existing = this.db
+      .prepare('SELECT last_sync_vuc, sync_target FROM google_sql_accounts WHERE google_uid = ?')
+      .get(input.googleUid) as { last_sync_vuc?: string; sync_target?: string } | undefined;
+
+    const syncTarget = input.syncTarget || existing?.sync_target || 'colab+gcloud';
+    const lastSyncVuc =
+      input.lastSyncVuc ||
+      existing?.last_sync_vuc ||
+      computeDeterministicVucHash('GOOGLE_SQL_ACCOUNT', {
+        googleUid: input.googleUid,
+        email: input.email,
+        workspaceSlug: input.workspaceSlug,
+      });
+
+    this.db
+      .prepare(
+        `INSERT INTO google_sql_accounts (
+          google_uid, email, display_name, role, workspace_slug, firestore_db_id, sync_target, last_sync_vuc, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(google_uid) DO UPDATE SET
+          email = excluded.email,
+          display_name = excluded.display_name,
+          role = excluded.role,
+          workspace_slug = excluded.workspace_slug,
+          firestore_db_id = excluded.firestore_db_id,
+          sync_target = excluded.sync_target,
+          last_sync_vuc = excluded.last_sync_vuc,
+          updated_at = excluded.updated_at`
+      )
+      .run(
+        input.googleUid,
+        input.email.toLowerCase(),
+        input.displayName,
+        input.role,
+        input.workspaceSlug,
+        input.firestoreDbId,
+        syncTarget,
+        lastSyncVuc,
+        now
+      );
+
+    return {
+      googleUid: input.googleUid,
+      email: input.email.toLowerCase(),
+      displayName: input.displayName,
+      role: input.role,
+      workspaceSlug: input.workspaceSlug,
+      firestoreDbId: input.firestoreDbId,
+      syncTarget,
+      lastSyncVuc,
+      updatedAt: now,
+    };
+  }
+
+  public saveGoogleSqlWorkspaceRecord(input: {
+    id?: string;
+    googleUid: string;
+    recordKey: string;
+    category: string;
+    payload: unknown;
+  }): GoogleSqlWorkspaceRecord {
+    const now = new Date().toISOString();
+    const id =
+      input.id || `gsql-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const payloadJson = JSON.stringify(input.payload ?? {});
+    const vucHash = computeDeterministicVucHash('GOOGLE_SQL_RECORD', {
+      id,
+      googleUid: input.googleUid,
+      recordKey: input.recordKey,
+      category: input.category,
+      payloadJson,
+    });
+
+    this.db
+      .prepare(
+        `INSERT INTO google_sql_workspace_records (
+          id, google_uid, record_key, category, payload_json, vuc_hash, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          record_key = excluded.record_key,
+          category = excluded.category,
+          payload_json = excluded.payload_json,
+          vuc_hash = excluded.vuc_hash,
+          updated_at = excluded.updated_at`
+      )
+      .run(id, input.googleUid, input.recordKey, input.category, payloadJson, vucHash, now);
+
+    this.db
+      .prepare('UPDATE google_sql_accounts SET last_sync_vuc = ?, updated_at = ? WHERE google_uid = ?')
+      .run(vucHash, now, input.googleUid);
+
+    return {
+      id,
+      googleUid: input.googleUid,
+      recordKey: input.recordKey,
+      category: input.category,
+      payloadJson,
+      vucHash,
+      updatedAt: now,
+    };
+  }
+
+  public deleteGoogleSqlWorkspaceRecord(googleUid: string, recordId: string): boolean {
+    const res = this.db
+      .prepare('DELETE FROM google_sql_workspace_records WHERE id = ? AND google_uid = ?')
+      .run(recordId, googleUid);
+    return Number(res.changes) > 0;
+  }
+
+  public upsertRingBufferSyncTarget(input: {
+    targetId: string;
+    googleUid: string;
+    kind: 'colab' | 'gcloud' | 'docker-shm';
+    endpointUrl: string;
+    ringCapacity: number;
+    lastBatchHash: string;
+    status: string;
+  }): RingBufferSyncTargetRow {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO ring_buffer_sync_targets (
+          target_id, google_uid, kind, endpoint_url, ring_capacity, last_batch_hash, last_sync_at, status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(target_id) DO UPDATE SET
+          kind = excluded.kind,
+          endpoint_url = excluded.endpoint_url,
+          ring_capacity = excluded.ring_capacity,
+          last_batch_hash = excluded.last_batch_hash,
+          last_sync_at = excluded.last_sync_at,
+          status = excluded.status`
+      )
+      .run(
+        input.targetId,
+        input.googleUid,
+        input.kind,
+        input.endpointUrl,
+        input.ringCapacity,
+        input.lastBatchHash,
+        now,
+        input.status
+      );
+
+    return {
+      targetId: input.targetId,
+      googleUid: input.googleUid,
+      kind: input.kind,
+      endpointUrl: input.endpointUrl,
+      ringCapacity: input.ringCapacity,
+      lastBatchHash: input.lastBatchHash,
+      lastSyncAt: now,
+      status: input.status,
+    };
+  }
+
+  public getGoogleSqlAccountSummary(googleUid: string): GoogleSqlAccountSummary {
+    const accRow = this.db
+      .prepare('SELECT * FROM google_sql_accounts WHERE google_uid = ?')
+      .get(googleUid) as Record<string, unknown> | undefined;
+
+    const recordRows = this.db
+      .prepare(
+        'SELECT * FROM google_sql_workspace_records WHERE google_uid = ? ORDER BY updated_at DESC LIMIT 40'
+      )
+      .all(googleUid) as Record<string, unknown>[];
+
+    const targetRows = this.db
+      .prepare(
+        'SELECT * FROM ring_buffer_sync_targets WHERE google_uid = ? ORDER BY last_sync_at DESC LIMIT 20'
+      )
+      .all(googleUid) as Record<string, unknown>[];
+
+    return {
+      account: accRow
+        ? {
+            googleUid: String(accRow.google_uid),
+            email: String(accRow.email),
+            displayName: String(accRow.display_name),
+            role: String(accRow.role) as EcosystemRole,
+            workspaceSlug: String(accRow.workspace_slug),
+            firestoreDbId: String(accRow.firestore_db_id),
+            syncTarget: String(accRow.sync_target),
+            lastSyncVuc: String(accRow.last_sync_vuc),
+            updatedAt: String(accRow.updated_at),
+          }
+        : null,
+      records: recordRows.map((r) => ({
+        id: String(r.id),
+        googleUid: String(r.google_uid),
+        recordKey: String(r.record_key),
+        category: String(r.category),
+        payloadJson: String(r.payload_json),
+        vucHash: String(r.vuc_hash),
+        updatedAt: String(r.updated_at),
+      })),
+      syncTargets: targetRows.map((t) => ({
+        targetId: String(t.target_id),
+        googleUid: String(t.google_uid),
+        kind: String(t.kind) as 'colab' | 'gcloud' | 'docker-shm',
+        endpointUrl: String(t.endpoint_url),
+        ringCapacity: Number(t.ring_capacity),
+        lastBatchHash: String(t.last_batch_hash),
+        lastSyncAt: String(t.last_sync_at),
+        status: String(t.status),
+      })),
+    };
   }
 }

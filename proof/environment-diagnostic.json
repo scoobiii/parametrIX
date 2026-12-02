@@ -6,15 +6,17 @@
   "platform": {
     "os": "linux",
     "arch": "x64",
-    "node": "v22.23.4"
+    "node": "v22.23.5"
   },
-  "backends": [],
+  "backends": [
+    "k6"
+  ],
   "checks": [
     {
       "command": "node",
       "role": "runtime",
       "available": true,
-      "output": "v22.23.4"
+      "output": "v22.23.5"
     },
     {
       "command": "npm",
@@ -55,8 +57,8 @@
     {
       "command": "k6",
       "role": "optional-load-test",
-      "available": false,
-      "reason": "not-installed"
+      "available": true,
+      "output": "k6 v0.55.0 (commit/90bb9415d0, go1.23.3, linux/amd64)"
     }
   ],
   "status": "PASS",

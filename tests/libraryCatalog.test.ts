@@ -45,9 +45,10 @@ describe('libraryCatalog', () => {
     expect(allItems.length).toBe(LIBRARY_CATALOG_ITEMS.length);
 
     const aeroItems = filterLibraryItems('aeroespacial', '');
-    expect(aeroItems.length).toBe(2);
+    expect(aeroItems.length).toBe(3);
     expect(aeroItems.some((a) => a.presetId === 'preset-aero-titanium')).toBe(true);
     expect(aeroItems.some((a) => a.presetId === 'preset-iae-ugee1000br')).toBe(true);
+    expect(aeroItems.some((a) => a.presetId === 'preset-brayton-gas-turbine')).toBe(true);
 
     const gearMatch = filterLibraryItems('industrial-cnc', 'evolvente');
     expect(gearMatch.length).toBe(1);

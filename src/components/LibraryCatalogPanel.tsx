@@ -32,6 +32,12 @@ import {
   loadCertifiedCadModel,
   type CertifiedCadModelSpec,
 } from '../kernel/certifiedCadModels';
+import {
+  GAS_TURBINE_HIX_PIPELINE,
+  GAS_TURBINE_PROOF_MATRIX,
+  GAS_TURBINE_STANDARDS,
+  TURBOMACHINERY_OPEN_SOURCE_REFS,
+} from '../kernel/turbomachineryCatalog';
 import { parseUploadedCadOrImageFile, type FullWorkspacePreset } from '../kernel/workspacePresets';
 import {
   downloadDriveFileContent,
@@ -216,6 +222,38 @@ const ProductStudioPreview: React.FC<{
             {/* Stage 7: Convergent Exhaust Diffuser + Tailcone */}
             <path d="M242 82 L280 94 L280 126 L242 138 Z" fill={`url(#${gradDark})`} stroke="#cbd5e1" strokeWidth="1.4" />
             <path d="M246 98 L272 110 L246 122 Z" fill={`url(#${gradAlloy})`} stroke="#94a3b8" strokeWidth="1.1" />
+          </g>
+        );
+      case 'preset-brayton-gas-turbine':
+        return (
+          <g strokeLinecap="round" strokeLinejoin="round">
+            {/* Outer industrial casing & bellmouth */}
+            <path d="M36 60 L82 72 L212 68 L282 88 L282 132 L212 152 L82 148 L36 160 Z" fill={`url(#${gradDark})`} stroke="#cbd5e1" strokeWidth="1.5" />
+            {/* Rotor central drive shaft */}
+            <rect x="46" y="103" width="218" height="14" rx="3" fill={`url(#${gradAlloy})`} stroke="#e2e8f0" strokeWidth="1.2" />
+            {/* Axial compressor 4-stage airfoil discs */}
+            {[76, 92, 108, 124].map((cx, idx) => {
+              const r = 34 - idx * 3;
+              return (
+                <g key={cx}>
+                  <ellipse cx={cx} cy="110" rx="5.5" ry={r} fill={`url(#${gradAlloy})`} stroke={strokeAccent} strokeWidth="1.3" />
+                  <line x1={cx - 3} y1={110 - r + 5} x2={cx + 3} y2={110 - r + 11} stroke="#f8fafc" strokeWidth="1.1" />
+                  <line x1={cx - 3} y1={110 + r - 11} x2={cx + 3} y2={110 + r - 5} stroke="#f8fafc" strokeWidth="1.1" />
+                </g>
+              );
+            })}
+            {/* Annular Natural Gas Combustor */}
+            <path d="M138 74 L190 74 L196 82 L196 138 L190 146 L138 146 L132 138 L132 82 Z" fill={`url(#${gradCopper})`} stroke="#f59e0b" strokeWidth="1.5" />
+            <ellipse cx="164" cy="110" rx="18" ry="15" fill={`url(#${gradGlow})`} opacity="0.55" />
+            {/* Dual gas fuel manifold nozzles */}
+            <rect x="148" y="64" width="6" height="10" rx="1.5" fill="#fbbf24" />
+            <rect x="172" y="64" width="6" height="10" rx="1.5" fill="#fbbf24" />
+            {/* 2-Stage Axial Power Turbine */}
+            {[206, 224].map((tx, idx) => (
+              <ellipse key={tx} cx={tx} cy="110" rx="6.5" ry={30 + idx * 4} fill={`url(#${gradAlloy})`} stroke="#a78bfa" strokeWidth="1.4" />
+            ))}
+            {/* Exhaust Diffuser */}
+            <path d="M236 84 L282 96 L282 124 L236 136 Z" fill={`url(#${gradDark})`} stroke={strokeAccent} strokeWidth="1.3" />
           </g>
         );
       case 'preset-aero-titanium':
@@ -447,10 +485,25 @@ export const LibraryCatalogPanel: React.FC<LibraryCatalogPanelProps> = ({
   const [selectedDriveId, setSelectedDriveId] = useState<string | null>(null);
   const [showCertifiedStep, setShowCertifiedStep] = useState(false);
   const [selectedCertifiedId, setSelectedCertifiedId] = useState<string | null>(null);
+  const [showTurboStack, setShowTurboStack] = useState(false);
+  const [turboLibsDiag, setTurboLibsDiag] = useState<{
+    binaries?: Record<string, { available: boolean; version?: string }>;
+    pythonModules?: Record<string, { available: boolean; version?: string; packageName?: string }>;
+    honestLimits?: string[];
+  } | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const filterBarRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    void fetch('/api/diagnostics/turbomachinery-libs')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d) setTurboLibsDiag(d);
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     const handlePointerDown = (e: MouseEvent) => {
@@ -965,6 +1018,147 @@ export const LibraryCatalogPanel: React.FC<LibraryCatalogPanelProps> = ({
             </div>
           </div>
 
+          {selectedItem.presetId === 'preset-brayton-gas-turbine' && (
+            <section className="p-5 bg-[#111620] border border-sky-500/25 rounded-xl space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-100">
+                    Ecossistema Open Source de Turbomáquinas · Ciclo Brayton a Gás Natural
+                  </h2>
+                  <p className="text-[11px] text-amber-300 mt-0.5">
+                    Código aberto, validação científica e certificação industrial são etapas distintas — matriz inicia em UNVERIFIED até ensaio medido.
+                  </p>
+                </div>
+                <span className="text-[10px] font-mono-tabular px-2 py-1 rounded bg-[#0c1017] border border-white/10 text-sky-300">
+                  HIX → CAD/CAE/CAM/TESTES → VUC
+                </span>
+              </div>
+
+              {turboLibsDiag && (
+                <div className="p-3 bg-[#0c1017] border border-white/10 rounded-lg space-y-2 text-[11px]">
+                  <div className="font-semibold text-slate-200">
+                    Binários e Bibliotecas Instaladas neste Servidor
+                  </div>
+                  <div className="flex flex-wrap gap-2 font-mono-tabular text-[10px]">
+                    {Object.entries(turboLibsDiag.pythonModules ?? {}).map(([mod, st]) => (
+                      <span
+                        key={mod}
+                        className={`px-2 py-0.5 rounded border ${
+                          st.available
+                            ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                            : 'bg-slate-800 border-white/10 text-slate-400'
+                        }`}
+                      >
+                        {st.packageName || mod}: {st.available ? `OK (${st.version || 'inst'})` : 'AUSENTE'}
+                      </span>
+                    ))}
+                    {Object.entries(turboLibsDiag.binaries ?? {}).map(([bin, st]) => (
+                      <span
+                        key={bin}
+                        className={`px-2 py-0.5 rounded border ${
+                          st.available
+                            ? 'bg-sky-500/15 border-sky-400/40 text-sky-200'
+                            : 'bg-slate-800 border-white/10 text-slate-400'
+                        }`}
+                      >
+                        {bin}: {st.available ? 'OK' : 'AUSENTE'}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {TURBOMACHINERY_OPEN_SOURCE_REFS.map((ref) => (
+                  <div
+                    key={ref.id}
+                    className="p-3 bg-[#0c1017] border border-white/10 rounded-lg space-y-1.5 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-100">{ref.name}</span>
+                      <span className="text-[10px] text-sky-300 font-mono-tabular">{ref.badge}</span>
+                    </div>
+                    <div className="text-[11px] text-slate-300">{ref.domain}</div>
+                    <p className="text-[10px] text-amber-300/90 leading-snug">{ref.scopeCaveat}</p>
+                    <div className="flex flex-wrap gap-2 pt-1 text-[10px]">
+                      <a
+                        href={ref.repoUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-sky-400 hover:underline"
+                      >
+                        GitHub
+                      </a>
+                      {ref.docsUrl && (
+                        <a
+                          href={ref.docsUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-sky-400 hover:underline"
+                        >
+                          Docs
+                        </a>
+                      )}
+                      {ref.paperDoiUrl && (
+                        <a
+                          href={ref.paperDoiUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-emerald-400 hover:underline"
+                        >
+                          DOI Científico
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="p-3 bg-[#0c1017] border border-white/10 rounded-lg space-y-2 text-xs">
+                  <div className="font-semibold text-slate-200">Normas e Ensaios Obrigatórios</div>
+                  <div className="space-y-1.5">
+                    {GAS_TURBINE_STANDARDS.map((std) => (
+                      <div key={std.code} className="flex items-start justify-between gap-2 text-[11px]">
+                        <span className="font-mono-tabular text-sky-300 shrink-0">{std.code}</span>
+                        <span className="text-slate-300 flex-1">{std.application}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="p-3 bg-[#0c1017] border border-white/10 rounded-lg space-y-2 text-xs">
+                  <div className="font-semibold text-slate-200">Fluxo HIX · CAD/CAE/CAM/TESTES · VUC</div>
+                  <div className="space-y-1">
+                    {GAS_TURBINE_HIX_PIPELINE.map((st) => (
+                      <div key={st.stage} className="text-[11px] flex items-start gap-2">
+                        <span className="font-mono-tabular text-emerald-300 w-14 shrink-0">{st.stage}</span>
+                        <span className="text-slate-300">{st.toolchain}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-3 bg-[#0c1017] border border-white/10 rounded-lg space-y-2 text-xs">
+                <div className="font-semibold text-slate-200">
+                  Matriz de Provas Obrigatórias (9 Subconjuntos · Ed25519 + Rastreabilidade)
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {GAS_TURBINE_PROOF_MATRIX.map((row) => (
+                    <div key={row.component} className="p-2 bg-[#111620] border border-white/8 rounded text-[11px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-slate-100">{row.component}</span>
+                        <span className="font-mono-tabular text-[10px] text-amber-300">{row.status}</span>
+                      </div>
+                      <div className="text-slate-400 text-[10px] mt-0.5">{row.requiredProof}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </section>
+          )}
+
           {/* Related Products in Category */}
           {relatedItems.length > 0 && (
             <section className="space-y-3 pt-4 border-t border-white/10">
@@ -1434,6 +1628,73 @@ export const LibraryCatalogPanel: React.FC<LibraryCatalogPanelProps> = ({
                   </div>
                 );
               })}
+            </div>
+          )}
+        </section>
+
+        {/* Natural Gas Turbine Open-Source Ecosystem & Host Libraries Diagnostics */}
+        <section className="pt-4 border-t border-white/10 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs">
+              <span className="font-semibold text-slate-200 inline-flex items-center gap-2">
+                <Cpu className="w-4 h-4 text-emerald-400" />
+                Ecossistema Turbomáquinas &amp; Bibliotecas Instaladas (NASA pyTurbo + pyCycle + ISO/ASME)
+              </span>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Referências open source integradas, normas ISO 2314 / ASME PTC 22 e telemetria real dos módulos instalados no container.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowTurboStack((prev) => !prev)}
+              className="min-h-[34px] px-3 py-1.5 text-[11px] font-medium bg-[#111620] border border-white/12 hover:border-emerald-400/50 text-slate-200 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <span>{showTurboStack ? 'Ocultar Stack Turbomáquinas' : 'Ver Stack & Diagnóstico Real'}</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 transition-transform ${showTurboStack ? 'rotate-180' : ''}`}
+              />
+            </button>
+          </div>
+
+          {showTurboStack && (
+            <div className="p-4 bg-[#111620] border border-white/10 rounded-xl space-y-3 text-xs">
+              {turboLibsDiag && (
+                <div className="flex flex-wrap gap-2 font-mono-tabular text-[10px]">
+                  {Object.entries(turboLibsDiag.pythonModules ?? {}).map(([mod, st]) => (
+                    <span
+                      key={mod}
+                      className={`px-2 py-0.5 rounded border ${
+                        st.available
+                          ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                          : 'bg-slate-800 border-white/10 text-slate-400'
+                      }`}
+                    >
+                      {st.packageName || mod}: {st.available ? `OK (${st.version || 'inst'})` : 'AUSENTE'}
+                    </span>
+                  ))}
+                  {Object.entries(turboLibsDiag.binaries ?? {}).map(([bin, st]) => (
+                    <span
+                      key={bin}
+                      className={`px-2 py-0.5 rounded border ${
+                        st.available
+                          ? 'bg-sky-500/15 border-sky-400/40 text-sky-200'
+                          : 'bg-slate-800 border-white/10 text-slate-400'
+                      }`}
+                    >
+                      {bin}: {st.available ? 'OK' : 'AUSENTE'}
+                    </span>
+                  ))}
+                </div>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {TURBOMACHINERY_OPEN_SOURCE_REFS.map((ref) => (
+                  <div key={ref.id} className="p-2.5 bg-[#0c1017] border border-white/8 rounded-lg space-y-1">
+                    <div className="font-semibold text-slate-100">{ref.name}</div>
+                    <div className="text-[11px] text-slate-400">{ref.domain}</div>
+                    <div className="text-[10px] text-amber-300/90">{ref.scopeCaveat}</div>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </section>

@@ -1036,6 +1036,77 @@ describe('ecosystemErpLogistics & ParametrixSqliteStore', () => {
     expect(migratedStore.listPrevaylerBatches(10)).toHaveLength(1);
     expect(migratedStore.listPrevaylerBatches()[0]?.status).toBe('completed');
 
+    // Google-linked relational SQL tables + Ring Buffer targets
+    expect(migratedStore.getGoogleSqlAccountSummary('missing-google-uid').account).toBeNull();
+    const gAcc1 = migratedStore.upsertGoogleSqlAccount({
+      googleUid: 'uid-google-100',
+      email: 'ENG@GMAIL.COM',
+      displayName: 'Eng Google',
+      role: 'client',
+      workspaceSlug: 'eng-gmail',
+      firestoreDbId: 'ai-studio-parametricforge-ac5fa4c1-e94e-4093-bf82-d61cfafbd0bd',
+    });
+    expect(gAcc1.email).toBe('eng@gmail.com');
+    expect(gAcc1.syncTarget).toBe('colab+gcloud');
+
+    const gAcc2 = migratedStore.upsertGoogleSqlAccount({
+      googleUid: 'uid-google-100',
+      email: 'eng@gmail.com',
+      displayName: 'Eng Google Updated',
+      role: 'cam_provider',
+      workspaceSlug: 'eng-gmail',
+      firestoreDbId: 'ai-studio-parametricforge-ac5fa4c1-e94e-4093-bf82-d61cfafbd0bd',
+      syncTarget: 'gcloud',
+      lastSyncVuc: 'VUC-GSQL-2',
+    });
+    expect(gAcc2.lastSyncVuc).toBe('VUC-GSQL-2');
+
+    const gAcc3 = migratedStore.upsertGoogleSqlAccount({
+      googleUid: 'uid-google-100',
+      email: 'eng@gmail.com',
+      displayName: 'Eng Google Reused',
+      role: 'cam_provider',
+      workspaceSlug: 'eng-gmail',
+      firestoreDbId: 'ai-studio-parametricforge-ac5fa4c1-e94e-4093-bf82-d61cfafbd0bd',
+    });
+    expect(gAcc3.syncTarget).toBe('gcloud');
+    expect(gAcc3.lastSyncVuc).toBe('VUC-GSQL-2');
+
+    const gRec1 = migratedStore.saveGoogleSqlWorkspaceRecord({
+      id: 'rec-fixed-1',
+      googleUid: 'uid-google-100',
+      recordKey: 'turbina-brayton',
+      category: 'turbine-vuc',
+      payload: { powerMw: 4.5 },
+    });
+    expect(gRec1.id).toBe('rec-fixed-1');
+    const gRec2 = migratedStore.saveGoogleSqlWorkspaceRecord({
+      googleUid: 'uid-google-100',
+      recordKey: 'auto-key',
+      category: 'cad-snapshot',
+      payload: undefined,
+    });
+    expect(gRec2.payloadJson).toBe('{}');
+
+    const rbTarget = migratedStore.upsertRingBufferSyncTarget({
+      targetId: 'rb-t1',
+      googleUid: 'uid-google-100',
+      kind: 'colab',
+      endpointUrl: 'https://colab.example.run.app/ring/sync-batch',
+      ringCapacity: 256,
+      lastBatchHash: 'hash-1',
+      status: 'synced',
+    });
+    expect(rbTarget.kind).toBe('colab');
+
+    const gSummary = migratedStore.getGoogleSqlAccountSummary('uid-google-100');
+    expect(gSummary.account?.email).toBe('eng@gmail.com');
+    expect(gSummary.records).toHaveLength(2);
+    expect(gSummary.syncTargets).toHaveLength(1);
+
+    expect(migratedStore.deleteGoogleSqlWorkspaceRecord('uid-google-100', 'rec-fixed-1')).toBe(true);
+    expect(migratedStore.deleteGoogleSqlWorkspaceRecord('uid-google-100', 'rec-fixed-1')).toBe(false);
+
     migratedStore.db.close();
 
     fs.rmSync(tmpDir, { recursive: true, force: true });

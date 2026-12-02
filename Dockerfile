@@ -18,10 +18,11 @@ COPY --from=build --chown=node:node /app/serverCadParser.ts ./serverCadParser.ts
 COPY --from=build --chown=node:node /app/src ./src
 COPY --from=build --chown=node:node /app/docs ./docs
 COPY --from=build --chown=node:node /app/scripts ./scripts
+COPY --from=build --chown=node:node /app/docker ./docker
 COPY --from=build --chown=node:node /app/models ./models
 COPY --from=build --chown=node:node /app/firebase-applet-config.json ./firebase-applet-config.json
 COPY --from=build --chown=node:node /app/package.json ./package.json
-RUN mkdir -p /app/data /app/proof && chown -R node:node /app/data /app/proof /app/models
+RUN mkdir -p /app/data /app/proof /dev/shm/parametrix-ring-buffer && chown -R node:node /app/data /app/proof /app/models /dev/shm/parametrix-ring-buffer
 
 USER node
 EXPOSE 3000

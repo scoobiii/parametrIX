@@ -39,6 +39,7 @@ const GrasshopperCanvas = lazy(() => import('./components/GrasshopperCanvas').th
 const LibraryCatalogPanel = lazy(() => import('./components/LibraryCatalogPanel').then(m => ({ default: m.LibraryCatalogPanel })));
 const McpToolsPanel = lazy(() => import('./components/McpToolsPanel').then(m => ({ default: m.McpToolsPanel })));
 const MediaStudioPanel = lazy(() => import('./components/MediaStudioPanel').then(m => ({ default: m.MediaStudioPanel })));
+import { GoogleSqlAccountCard } from './components/GoogleSqlAccountCard';
 import { OfflineAuthModal } from './components/OfflineAuthModal';
 import { OnboardingHelpView } from './components/OnboardingHelpView';
 import { ParametricSidebar } from './components/ParametricSidebar';
@@ -357,6 +358,27 @@ export default function App() {
   const [camRestartCount, setCamRestartCount] = useState(0);
   const [lastVoiceStatus, setLastVoiceStatus] = useState<string | null>(null);
   const [lastServerVucHex, setLastServerVucHex] = useState<string | null>(null);
+  const lastVerifiedVucHexRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!lastServerVucHex || lastServerVucHex === lastVerifiedVucHexRef.current) {
+      return;
+    }
+    let cancelled = false;
+    lastVerifiedVucHexRef.current = lastServerVucHex;
+    void fetch('/api/vuc/latest-proof')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((payload: { certificate?: FormalVucCertificate } | null) => {
+        if (cancelled || !payload?.certificate?.assinatura_ed25519) return;
+        void verifyFormalVucAndNotify(payload.certificate, {
+          domain: payload.certificate.domain || 'CAD_OPERATION',
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [lastServerVucHex]);
   const [ghBadges, setGhBadges] = useState<{
     production: GitHubWorkflowBuildBadge;
     development: GitHubWorkflowBuildBadge;
@@ -2324,8 +2346,15 @@ export default function App() {
       body: JSON.stringify({ partName: partProfile.partName }),
     })
       .then((r) => (r.ok ? r.json() : null))
-      .then((resData: { vucHash?: string } | null) => {
+      .then((resData: { vucHash?: string; formalVuc?: FormalVucCertificate } | null) => {
+        if (resData?.formalVuc) {
+          lastVerifiedVucHexRef.current = resData.formalVuc.vuc_id;
+          void verifyFormalVucAndNotify(resData.formalVuc, { domain: 'CAM_BASELINE_RESET' });
+        }
         if (resData?.vucHash) {
+          if (!resData.formalVuc) {
+            lastVerifiedVucHexRef.current = null;
+          }
           setLastServerVucHex(resData.vucHash);
         }
       })
@@ -3425,6 +3454,7 @@ export default function App() {
         .then((r) => (r.ok ? r.json() : null))
         .then(async (resData: { certificate?: FormalVucCertificate } | null) => {
           if (resData?.certificate?.vuc_id) {
+            lastVerifiedVucHexRef.current = resData.certificate.vuc_id;
             const verified = await verifyFormalVucAndNotify(resData.certificate, {
               domain: 'VOICE_CAM_VERIFICATION',
             });
@@ -3490,21 +3520,25 @@ export default function App() {
       }).catch(() => null),
     ]);
 
-    if (resp.ok) {
-      const data = (await resp.json()) as { entry?: { vucHash?: string } };
-      if (data.entry?.vucHash) {
-        setLastServerVucHex(data.entry.vucHash);
-        pushMcpEyeEvent('agent-feedback', `VUC.${domain}`, summary, data.entry);
-      }
-    }
-
     if (formalResp && formalResp.ok) {
       const formalData = (await formalResp.json()) as { certificate?: FormalVucCertificate };
       if (formalData.certificate?.vuc_id) {
+        lastVerifiedVucHexRef.current = formalData.certificate.vuc_id;
         const verified = await verifyFormalVucAndNotify(formalData.certificate, { domain });
         if (verified.valid) {
           setLastServerVucHex(formalData.certificate.vuc_id);
         }
+      }
+    }
+
+    if (resp.ok) {
+      const data = (await resp.json()) as { entry?: { vucHash?: string } };
+      if (data.entry?.vucHash) {
+        if (!formalResp || !formalResp.ok) {
+          lastVerifiedVucHexRef.current = null;
+        }
+        setLastServerVucHex(data.entry.vucHash);
+        pushMcpEyeEvent('agent-feedback', `VUC.${domain}`, summary, data.entry);
       }
     }
   };
@@ -4129,12 +4163,12 @@ export default function App() {
             <button
               type="button"
               onClick={() => setOfflineAuthOpen(true)}
-              aria-label="Iniciar sessão"
+              aria-label="Entrar com Google"
               className="min-h-[44px] flex items-center gap-2 px-3 sm:px-3.5 py-1.5 text-xs font-semibold text-slate-100 hover:bg-white/10 border border-white/15 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              title="Iniciar sessão (Google Pop-up ou E-mail e Senha)"
+              title="Entrar com Conta Google (Reaproveitamento Automático ou Pop-up)"
             >
               <User className="w-4 h-4 text-sky-400 shrink-0" />
-              <span className="hidden sm:inline">Iniciar sessão</span>
+              <span className="hidden sm:inline">Entrar com Google</span>
             </button>
           )}
         </div>
@@ -5258,7 +5292,7 @@ export default function App() {
                   className="w-full min-h-[46px] px-4 py-2.5 bg-[#0091ff] hover:bg-[#0284c7] text-white text-xs font-semibold rounded-xl flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <LogIn className="w-4 h-4" />
-                  Iniciar sessão (Google / E-mail)
+                  Entrar com Conta Google
                 </button>
               )}
 
@@ -5432,6 +5466,7 @@ export default function App() {
               if (resp.ok) {
                 const payload = (await resp.json()) as { certificate?: FormalVucCertificate };
                 if (payload.certificate?.vuc_id) {
+                  lastVerifiedVucHexRef.current = payload.certificate.vuc_id;
                   setLastServerVucHex(payload.certificate.vuc_id);
                   await verifyFormalVucAndNotify(payload.certificate, {
                     domain: 'SCOOBIII_100PCT_MATRIX',
@@ -5563,8 +5598,14 @@ export default function App() {
               </div>
 
               <p className="text-[11px] text-slate-400 leading-relaxed">
-                Sessão autenticada ativa com acesso liberado ao módulo ERP, CRM &amp; BI e salvamento isolado na sua conta.
+                Sessão Google autenticada ativa com acesso liberado ao módulo ERP, CRM &amp; BI e salvamento isolado na sua conta.
               </p>
+
+              <GoogleSqlAccountCard
+                compact
+                activePartName={partProfile.partName}
+                activePresetId={activePresetId}
+              />
 
               <div className="flex items-center justify-between gap-2 pt-1">
                 {user && (
