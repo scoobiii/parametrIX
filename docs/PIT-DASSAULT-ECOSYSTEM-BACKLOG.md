@@ -143,3 +143,30 @@ Não há meta numérica de cobertura declarada até baseline e toolchains serem 
 Escopo: casos de uso prioritários, formatos, modelo neutro, owners, riscos de IP/licenciamento, interface de dados e critérios G0.  
 Bloqueios: confirmar interlocutor PIT/LEL–IPT, identificar produtos/licenças Dassault e selecionar demonstrador.  
 Não incluir ainda integração API proprietária ou controle de máquinas.
+
+
+## Atualização PDX-001 — 2026-12-02
+
+**Estado:** IMPLEMENTAÇÃO DOCUMENTAL + CONTRATO DE DADOS SUBMETIDOS; G0 ainda BLOCKED aguardando aprovação humana.
+
+| Entrega | Artefato | Estado |
+|---|---|---|
+| ADR neutro | `docs/adr/ADR-001-neutral-engineering-interoperability.md` | PROPOSED |
+| Requisitos e aceitação | `docs/requirements/PDX-001-requirements-acceptance.md` | PROPOSED |
+| Schema canônico Draft 2020-12 | `schemas/engineering-artifact-1.0.0.schema.json` | IMPLEMENTED; CI pendente |
+| Fixtures | `tests/contracts/pdx-001/` | 1 válida + 5 inválidas |
+| Validador | `scripts/validate_pdx001_contract.py` | IMPLEMENTED; CI pendente |
+| Workflow | `.github/workflows/pdx-001-contract.yml` | IMPLEMENTED; execução pendente |
+
+**PR de execução:** será aberto como PR dedicado a partir deste backlog. O PDX-001 não implementa conexão Dassault, solver, CAM, comando de máquina ou conexão laboratorial. Integrações reais permanecem UNVERIFIED.
+
+### Critérios G0 atualizados
+
+- [ ] Aprovar ADR-001 (PO + arquitetura + líderes de domínio).
+- [ ] Nomear owners e aprovadores.
+- [ ] Selecionar demonstrador e dataset autorizado.
+- [ ] Aprovar matriz de formatos, política de IP e segregação.
+- [ ] CI do schema e das fixtures PASS.
+- [ ] Confirmar escopo de APIs/licenças Dassault e interlocutor PIT/LEL–IPT.
+
+**Próximo:** PDX-002 catálogo Dassault/licenças e PDX-003 diligência PIT/LEL–IPT, em paralelo após G0.
