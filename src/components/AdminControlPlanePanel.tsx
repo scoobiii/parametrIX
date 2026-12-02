@@ -1,3 +1,18 @@
+/**
+ * GOS3
+ * file: AdminControlPlanePanel.tsx
+ * responsibility: ADM control-plane HMI for environment diagnostics, agent governance and turbine-lab readiness
+ * owner: turbix-platform / parametrIX-integration
+ * version: 0.1.0
+ * date: 2026-12-02
+ * directory: src/components
+ * status: experimental
+ * tests: component, accessibility, integration, failure-state
+ * gates: gos3-header, mock-detector, coverage-100-lines-branches, vuc
+ * consumers: ParametrIX ADM, HIX agent governance, VUC evidence workflow
+ * notes: Diagnostics are read-only; no database secret handling or physical test-bench control is implemented.
+ */
+
 import { useState } from 'react';
 import {
   Activity, AlertTriangle, CheckCircle2, Database, Gauge, LockKeyhole,
