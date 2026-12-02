@@ -30,6 +30,7 @@ import {
 import { AgentVoiceCommandBar } from './components/AgentVoiceCommandBar';
 import { CadFilesPanel } from './components/CadFilesPanel';
 const AdditiveCamConfigPanel = lazy(() => import('./components/AdditiveCamConfigPanel').then(m => ({ default: m.AdditiveCamConfigPanel })));
+const AdminControlPlanePanel = lazy(() => import('./components/AdminControlPlanePanel').then(m => ({ default: m.AdminControlPlanePanel })));
 const CamRoboticsPanel = lazy(() => import('./components/CamRoboticsPanel').then(m => ({ default: m.CamRoboticsPanel })));
 import type { CamServiceSubmissionInput } from './components/CamRoboticsPanel';
 const EcosystemHubPanel = lazy(() => import('./components/EcosystemHubPanel').then(m => ({ default: m.EcosystemHubPanel })));
@@ -3841,6 +3842,7 @@ export default function App() {
     { id: 'plugins', label: 'Plugins SDK' },
     { id: 'files', label: 'Arquivos CAD' },
     { id: 'media-studio', label: 'Media Studio 1.0' },
+    { id: 'admin', label: 'ADM · Administração' },
   ];
 
   const primaryDesktopNavIds: WorkspaceTab[] = isAuthenticatedSession
@@ -3854,6 +3856,7 @@ export default function App() {
     'mcp',
     'plugins',
     'files',
+    'admin',
   ];
 
   const handleTabSwitch = (tab: WorkspaceTab) => {
@@ -5186,6 +5189,7 @@ export default function App() {
             harnessDockProps={makeHarnessDockProps('studio')}
           />
         )}
+        {activeTab === 'admin' && <AdminControlPlanePanel />}
       </main>
 
       {/* Single Unified "3 Barrinhas" Mobile Navigation Drawer (< 1024px) */}
@@ -5340,6 +5344,7 @@ export default function App() {
                     { id: 'mcp', label: 'Agente RAG + MCP', icon: Terminal },
                     { id: 'plugins', label: 'Plugins SDK', icon: Puzzle },
                     { id: 'files', label: 'Arquivos CAD', icon: FolderOpen },
+                    { id: 'admin', label: 'ADM · Administração', icon: ShieldCheck },
                   ] as const
                 ).map((mod) => {
                   const Icon = mod.icon;
