@@ -24,9 +24,10 @@ jobs:
       - name: Install CAD and cycle packages
         run: |
           python -m pip install --upgrade pip
-          python -m pip install cadquery openmdao meshio
+          python -m pip install cadquery openmdao om-pycycle turbo-design meshio
       - name: Validate machine-readable example
         run: |
+          python -c "import pycycle, turbodesign, pyturbo, cadquery, meshio; print('engineering adapters: PASS')"
           python -m json.tool library/engineering/gas-turbine/example.json >/dev/null
           python -m json.tool library/engineering/gas-turbine/evidence-template.json >/dev/null
           python -m json.tool library/engineering/gas-turbine/sources.json >/dev/null
