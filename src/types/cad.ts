@@ -12,7 +12,8 @@ export type WorkspaceTab =
   | 'mcp'
   | 'plugins'
   | 'files'
-  | 'media-studio';
+  | 'media-studio'
+  | 'admin';
 
 export type PresetId = 'shell' | 'impeller' | 'cavity' | 'diagrid';
 
