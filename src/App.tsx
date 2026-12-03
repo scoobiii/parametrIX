@@ -1,3 +1,17 @@
+/**
+ * GOS3
+ * file: App.tsx
+ * responsibility: ParametrIX application shell, navigation and ADM integration entry point
+ * owner: turbix-platform / parametrIX-integration
+ * version: 0.1.0
+ * date: 2026-12-02
+ * directory: src
+ * status: experimental
+ * tests: component, navigation, integration, accessibility
+ * gates: gos3-header, mock-detector, coverage-100-lines-branches, vuc
+ * consumers: ParametrIX HMI, ADM Control Plane, CAD/CAE/CAM workspaces
+ */
+
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
@@ -30,6 +44,7 @@ import {
 import { AgentVoiceCommandBar } from './components/AgentVoiceCommandBar';
 import { CadFilesPanel } from './components/CadFilesPanel';
 const AdditiveCamConfigPanel = lazy(() => import('./components/AdditiveCamConfigPanel').then(m => ({ default: m.AdditiveCamConfigPanel })));
+const AdminControlPlanePanel = lazy(() => import('./components/AdminControlPlanePanel').then(m => ({ default: m.AdminControlPlanePanel })));
 const CamRoboticsPanel = lazy(() => import('./components/CamRoboticsPanel').then(m => ({ default: m.CamRoboticsPanel })));
 import type { CamServiceSubmissionInput } from './components/CamRoboticsPanel';
 const EcosystemHubPanel = lazy(() => import('./components/EcosystemHubPanel').then(m => ({ default: m.EcosystemHubPanel })));
@@ -3875,6 +3890,7 @@ export default function App() {
     { id: 'plugins', label: 'Plugins SDK' },
     { id: 'files', label: 'Arquivos CAD' },
     { id: 'media-studio', label: 'Media Studio 1.0' },
+    { id: 'admin', label: 'ADM · Administração' },
   ];
 
   const primaryDesktopNavIds: WorkspaceTab[] = isAuthenticatedSession
@@ -3888,6 +3904,7 @@ export default function App() {
     'mcp',
     'plugins',
     'files',
+    'admin',
   ];
 
   const handleTabSwitch = (tab: WorkspaceTab) => {
@@ -5220,6 +5237,7 @@ export default function App() {
             harnessDockProps={makeHarnessDockProps('studio')}
           />
         )}
+        {activeTab === 'admin' && <AdminControlPlanePanel />}
       </main>
 
       {/* Single Unified "3 Barrinhas" Mobile Navigation Drawer (< 1024px) */}
@@ -5374,6 +5392,7 @@ export default function App() {
                     { id: 'mcp', label: 'Agente RAG + MCP', icon: Terminal },
                     { id: 'plugins', label: 'Plugins SDK', icon: Puzzle },
                     { id: 'files', label: 'Arquivos CAD', icon: FolderOpen },
+                    { id: 'admin', label: 'ADM · Administração', icon: ShieldCheck },
                   ] as const
                 ).map((mod) => {
                   const Icon = mod.icon;
