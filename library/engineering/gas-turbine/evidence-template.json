@@ -1,0 +1,12 @@
+{
+  "schema_version": "1.0",
+  "artifact_id": "GT-EXAMPLE-REPLACE-ME",
+  "discipline": "CAE",
+  "source": {"uri": "REPLACE_WITH_IMMUTABLE_SOURCE_URI"},
+  "toolchain": {"name": "REPLACE_WITH_SOLVER", "version": "REQUIRED"},
+  "inputs_sha256": "REPLACE_WITH_64_LOWERCASE_HEX",
+  "result_sha256": "REPLACE_WITH_64_LOWERCASE_HEX",
+  "status": "UNVERIFIED",
+  "limitations": ["replace with explicit limitations"],
+  "independent_review": false
+}
