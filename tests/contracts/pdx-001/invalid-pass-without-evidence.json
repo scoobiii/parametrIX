@@ -29,6 +29,7 @@
   "provenance": {
     "origin_uri": null,
     "acquisition_method": "neutral_exchange",
+    "evidence_ids": [],
     "signature_ref": null
   },
   "validation_status": "PASS",
