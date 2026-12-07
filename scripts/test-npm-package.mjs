@@ -9,7 +9,6 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const temp = mkdtempSync(path.join(os.tmpdir(), 'parametrix-npm-smoke-'));
 const installDir = path.join(temp, 'consumer');
-const packDir = path.join(temp, 'pack');
 const run = (command, args, cwd = root) => execFileSync(command, args, {
   cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: process.env,
 });
@@ -43,6 +42,7 @@ try {
   const help = run(path.join(binDir, 'parametrix-studio'), ['--help'], installDir);
   assert.match(version, /^@scoobiii\/parametrix@/);
   assert.match(help, /parametrix serve/);
+  assert.match(help, /parametrix mcp-stdio/);
 
   console.log(JSON.stringify({
     status: 'PASS',
