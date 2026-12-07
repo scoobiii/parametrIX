@@ -28,7 +28,19 @@
     "revision": { "type": "string", "minLength": 1 },
     "units": {
       "type": "object",
-      "additionalProperties": { "type": "string", "minLength": 1 }
+      "properties": {
+        "length": { "enum": ["mm", "cm", "m", "in", "ft"] },
+        "angle": { "enum": ["deg", "rad"] },
+        "mass": { "enum": ["mg", "g", "kg", "t"] },
+        "time": { "enum": ["ms", "s", "min", "h"] },
+        "temperature": { "enum": ["K", "degC"] },
+        "force": { "enum": ["N", "kN"] },
+        "pressure": { "enum": ["Pa", "kPa", "MPa", "GPa", "bar"] },
+        "stress": { "enum": ["Pa", "kPa", "MPa", "GPa"] },
+        "density": { "enum": ["kg/m3", "g/cm3"] }
+      },
+      "additionalProperties": false,
+      "minProperties": 1
     },
     "coordinate_system": {
       "type": ["object", "null"],
@@ -69,7 +81,7 @@
       "properties": {
         "origin_uri": { "type": ["string", "null"] },
         "acquisition_method": { "enum": ["native_export", "neutral_exchange", "manual_record", "laboratory_capture", "generated"] },
-        "evidence_ids": { "type": "array", "items": { "type": "string" } },
+        "evidence_ids": { "type": "array", "items": { "type": "string", "minLength": 1 } },
         "signature_ref": { "type": ["string", "null"] }
       },
       "additionalProperties": false
@@ -85,5 +97,30 @@
       },
       "additionalProperties": false
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "validation_status": { "const": "PASS" } },
+        "required": ["validation_status"]
+      },
+      "then": {
+        "required": ["validation"],
+        "properties": {
+          "provenance": {
+            "properties": { "evidence_ids": { "minItems": 1 } }
+          },
+          "validation": {
+            "required": ["criteria", "validator", "validated_at", "report_uri"],
+            "properties": {
+              "criteria": { "minItems": 1 },
+              "validator": { "type": "string", "minLength": 1 },
+              "validated_at": { "type": "string", "format": "date-time" },
+              "report_uri": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      }
+    }
+  ]
 }
