@@ -399,4 +399,39 @@ describe('Qwen 0.5B + SimpleTool Harness Kernel', () => {
     expect(studioJersey.geometryValidation.nurbsValid).toBe(false);
     expect(studioJersey.geometryValidation.validated).toBe(false);
   });
+
+  it('repete a decisão semântica do SimpleTool com entrada congelada (sem chamar Qwen)', () => {
+    const dynamicProjects = listHarnessDynamicProjects([
+      { id: 'honda-tornado-boxxer-adapter', name: 'Honda Tornado BoXXer adapter' },
+    ]);
+    const input = {
+      layer: 'cad' as const,
+      prompt: 'abrir projeto Honda Tornado BoXXer adapter',
+      engineId: 'local-llm' as const,
+      projects: dynamicProjects,
+      context: baseContext,
+    };
+    const first = executeQwenSimpleToolHarness(input);
+    const second = executeQwenSimpleToolHarness(input);
+    const semanticProjection = (result: typeof first) => ({
+      engineId: result.engineId,
+      layer: result.layer,
+      activeProject: result.activeProject,
+      actionsToApply: result.actionsToApply,
+      trajectory: result.trajectory.map(({ phase, toolName, args, status }) => ({
+        phase,
+        toolName,
+        args,
+        status,
+      })),
+      reply: result.reply,
+      vucHash: result.vucHash,
+      geometryValidation: result.geometryValidation,
+    });
+
+    expect(first.activeProject.id).toBe('honda-tornado-boxxer-adapter');
+    expect(first.trajectory.some((step) => step.toolName === 'cad_switch_project')).toBe(true);
+    expect(semanticProjection(first)).toEqual(semanticProjection(second));
+  });
 });
+

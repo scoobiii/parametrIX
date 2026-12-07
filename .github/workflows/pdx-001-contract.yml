@@ -1,0 +1,36 @@
+# GOS3
+# ARQUIVO: .github/workflows/pdx-001-contract.yml
+# RESPONSABILIDADE: CI do contrato neutro PDX-001
+# OWNER: parametrIX-quality (a designar)
+# VERSAO: 1.0.0
+# DATA: 2026-12-02
+# STATUS: IMPLEMENTED
+# GATES: schema Draft 2020-12 e fixtures positivas/negativas
+# CONSUMIDORES: PR PDX-001
+name: PDX-001 Contract
+on:
+  pull_request:
+    paths:
+      - "schemas/engineering-artifact-1.0.0.schema.json"
+      - "tests/contracts/pdx-001/**"
+      - "scripts/validate_pdx001_contract.py"
+      - ".github/workflows/pdx-001-contract.yml"
+  push:
+    branches: [main]
+    paths:
+      - "schemas/engineering-artifact-1.0.0.schema.json"
+      - "tests/contracts/pdx-001/**"
+      - "scripts/validate_pdx001_contract.py"
+      - ".github/workflows/pdx-001-contract.yml"
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --disable-pip-version-check jsonschema
+      - run: python scripts/validate_pdx001_contract.py

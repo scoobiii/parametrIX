@@ -1,0 +1,76 @@
+{
+  "schema": "parametrix-honda-tornado-boxxer-adapter/0.1",
+  "projectId": "honda-tornado-boxxer-adapter",
+  "title": "Estudo de adaptação RockShox BoXXer à Honda Tornado",
+  "lifecycle": "PROTOTYPE_REQUIREMENTS_INCOMPLETE",
+  "releaseAllowed": false,
+  "conformityClaim": "NOT_ASSESSED",
+  "engineeringStatus": "BLOCKED",
+  "geometryStrategy": {
+    "sourceOfTruth": "user-supplied STEP is immutable reference assembly only",
+    "prototypeOnly": true,
+    "noManufacturingGeometryClaim": true,
+    "noCamRelease": true
+  },
+  "userIntent": {
+    "vehicle": "Honda Tornado",
+    "forkFamily": "RockShox BoXXer, exact model/year/serial unconfirmed",
+    "customParts": ["upper triple clamp", "lower triple clamp"],
+    "preserveCentralDimensions": true,
+    "requestedSideBoreDiameterMm": 37.5,
+    "reportedTubeMeasurementMm": 37.5,
+    "measurementInstrument": "caliper, user-reported",
+    "measurementUncertaintyMm": null,
+    "fitToleranceMm": null
+  },
+  "sourceStep": {
+    "filename": "RockShoxBoxxerUltimate27(1).stp",
+    "location": "user-supplied attachment; not committed",
+    "sha256": "648f52682c6154fad7e4f1cb4ab0dd03578de5dc02cafbb4a2eb2ceefc26849d",
+    "bytes": 25212245,
+    "schema": "AP214 / AUTOMOTIVE_DESIGN",
+    "manifoldSolidBrepEntities": 18,
+    "assemblyTopLevelComponents": 6,
+    "importedMeshCount": 22,
+    "approximateAssemblyEnvelopeMm": [90.3, 426.3, 192.6],
+    "envelopeIsNotClampOrCustomPartDimension": true
+  },
+  "referenceConflict": {
+    "officialCandidateModelId": "FS-BXR-ULT-C2",
+    "officialUpperTubeDiameterMm": 35,
+    "userReportedDiameterMm": 37.5,
+    "status": "UNRESOLVED_MODEL_ID_AND_MEASUREMENT",
+    "note": "O modelo/serial exatos do STEP e a peça efetivamente medida precisam ser confirmados. Não dimensionar o furo usando esta diferença isoladamente."
+  },
+  "requiredInputs": {
+    "exactForkModelIdAndSerial": null,
+    "upperAndLowerClampSourceGeometry": null,
+    "centralDimensionsWithDatumsAndTolerances": null,
+    "forkTubeMeasurementLocationsAndCalibration": null,
+    "holeFunctionAndAxisDefinition": null,
+    "clampSplitAndFastenerGeometry": null,
+    "materialAndHeatTreatment": null,
+    "manufacturingProcess": null,
+    "vehicleLoadsAndLoadCases": null,
+    "fatigueLifeAndAcceptanceCriteria": null,
+    "applicableStandardsAndResponsibleEngineer": null
+  },
+  "validationGates": [
+    "requirements-and-measurement-baseline",
+    "geometry-and-datum-freeze",
+    "parametric-brep-and-independent-dimension-check",
+    "material-and-process-traceability",
+    "validated-fem-with-contact-and-convergence",
+    "fatigue-and-impact-review",
+    "independent-engineering-review",
+    "instrumented-physical-test",
+    "drawing-and-metrology-plan",
+    "cam-machine-postprocessor-and-collision-qualification"
+  ],
+  "releaseControls": {
+    "noStrengthClaimWithoutValidatedAnalysisAndTests": true,
+    "noCamNcUntilIndependentEngineeringApproval": true,
+    "noModificationToSourceStep": true,
+    "statusForMissingEvidence": "UNVERIFIED"
+  }
+}

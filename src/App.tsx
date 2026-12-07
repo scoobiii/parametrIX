@@ -65,6 +65,7 @@ import { ScoobiiiVucModal } from './components/ScoobiiiVucModal';
 import { VucCertificateToast } from './components/VucCertificateToast';
 const Viewport3D = lazy(() => import('./components/Viewport3D').then(m => ({ default: m.Viewport3D })));
 const SustainabilityDashboard = lazy(() => import('./components/SustainabilityDashboard').then(m => ({ default: m.SustainabilityDashboard })));
+const PlmCompliancePanel = lazy(() => import('./components/PlmCompliancePanel').then(m => ({ default: m.PlmCompliancePanel })));
 import { useAuth } from './contexts/AuthContext';
 import {
   buildAgentProvenanceMetadata,
@@ -142,6 +143,12 @@ import {
 } from './kernel/mcpServer';
 import { buildNurbsSurfaceFromParams, tessellateNurbsSurface } from './kernel/nurbs';
 import { calculateCarbonFootprint } from './kernel/carbonFootprint';
+import { evaluateComponentFatigueCycles } from './kernel/fatigueAnalysis';
+import {
+  evaluateMultiphysicsCae,
+  getDefaultMultiphysicsBoundary,
+} from './kernel/multiphysicsCae';
+import { evaluateCamCertification } from './kernel/camCertification';
 import { DEFAULT_PLUGINS, applyActivePlugins } from './kernel/plugins';
 import { computeScoobiiiVucProof } from './kernel/scoobiiiVuc';
 import { buildScoobiiiFullTelemetry } from './kernel/scoobiiiProofTelemetry';
@@ -217,11 +224,14 @@ import type {
   LocalLlmRecommendation,
   LogisticsModal,
   LogisticsTelemetryNode,
+  MachineEnvelopeSpec,
   MachineType,
   MaterialFinish,
   McpEyeEvent,
+  MultiphysicsBoundaryInput,
   ParametricDesignParams,
   PartEngineeringProfile,
+  PlmLifecycleState,
   PostProcessorFormat,
   ProductionSessionLogRecord,
   PublicChatThemeId,
@@ -231,6 +241,7 @@ import type {
   SessionActionKind,
   SessionDeliverable,
   SessionInteractionEvent,
+  ShopFloorVerificationEvidence,
   SystemResourceSnapshot,
   ViewportDisplayState,
   VoiceActionIntent,
@@ -495,6 +506,14 @@ export default function App() {
   const [partProfileOverride, setPartProfileOverride] = useState<Partial<PartEngineeringProfile>>(
     {}
   );
+  const [multiphysicsBoundary, setMultiphysicsBoundary] = useState<MultiphysicsBoundaryInput>(() =>
+    getDefaultMultiphysicsBoundary('arquitetura-bim')
+  );
+  const [shopFloorEvidence, setShopFloorEvidence] =
+    useState<ShopFloorVerificationEvidence | null>(null);
+  const [plmPartNumber, setPlmPartNumber] = useState<string>('PMX-ASSY-01');
+  const [plmRevisionCode, setPlmRevisionCode] = useState<string>('Rev-A');
+  const [plmLifecycleState, setPlmLifecycleState] = useState<PlmLifecycleState>('IN_WORK');
 
   // Structural FEA & Optimization state
   const [feaSettings, setFeaSettings] = useState<FeaSettings>({
@@ -1063,6 +1082,57 @@ export default function App() {
     [meshData, importedModel, display.materialFinish, effectiveCamSettings, toolpath, featureOps]
   );
 
+  const multiphysicsReport = useMemo(
+    () =>
+      evaluateMultiphysicsCae({
+        meshData,
+        feaResult,
+        feaSettings,
+        materialFinish: display.materialFinish,
+        boundary: multiphysicsBoundary,
+        partProfile,
+        importedModel,
+      }),
+    [meshData, feaResult, feaSettings, display.materialFinish, multiphysicsBoundary, partProfile, importedModel]
+  );
+
+  const fatigueReportForPlm = useMemo(
+    () =>
+      evaluateComponentFatigueCycles({
+        feaResult,
+        feaSettings,
+        materialFinish: display.materialFinish,
+        partProfile,
+        loadRatio: 0,
+        dynamicLoadFactor: 1.0,
+        mqttTelemetryFeed,
+        camServiceJobs,
+        vucLedger,
+        mcpEyeEvents,
+      }),
+    [
+      feaResult,
+      feaSettings,
+      display.materialFinish,
+      partProfile,
+      mqttTelemetryFeed,
+      camServiceJobs,
+      vucLedger,
+      mcpEyeEvents,
+    ]
+  );
+
+  const camCertReport = useMemo(
+    () =>
+      evaluateCamCertification({
+        camSettings: effectiveCamSettings,
+        toolpath,
+        materialFinish: display.materialFinish,
+        shopFloor: shopFloorEvidence,
+      }),
+    [effectiveCamSettings, toolpath, display.materialFinish, shopFloorEvidence]
+  );
+
   const activeEngineeringArea: EngineeringArea =
     activeTab === 'cam' || activeTab === 'frostbite'
       ? 'cam'
@@ -1574,6 +1644,7 @@ export default function App() {
 
   const handleSetSegment = (seg: ApplicationSegment) => {
     setActiveSegment(seg);
+    setMultiphysicsBoundary(getDefaultMultiphysicsBoundary(seg));
     const segDef = SEGMENT_CATALOG.find((s) => s.id === seg);
     if (segDef) {
       setFeaSettings((prev) => ({
@@ -3558,6 +3629,74 @@ export default function App() {
     }
   };
 
+  const emitFormalVucToast = (cert: FormalVucCertificate, domain: string) => {
+    lastVerifiedVucHexRef.current = cert.vuc_id;
+    void verifyFormalVucAndNotify(cert, { domain });
+    setLastServerVucHex(cert.vuc_id);
+  };
+
+  const handleVerifyMultiphysicsOnServer = async (boundary: MultiphysicsBoundaryInput) => {
+    const resp = await fetch('/api/cae/multiphysics', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        segment: partProfile.segment,
+        materialFinish: display.materialFinish,
+        designParams: effectiveDesignParams,
+        feaSettings,
+        boundary,
+        partName: partProfile.partName,
+      }),
+    });
+    if (!resp.ok) {
+      throw new Error(`Erro HTTP ${resp.status} ao validar multifísica CAE`);
+    }
+    const data = (await resp.json()) as { formalVuc?: FormalVucCertificate };
+    if (data.formalVuc) {
+      emitFormalVucToast(data.formalVuc, 'MULTIPHYSICS_CAE');
+      recordDeliverable({
+        filename: `${partProfile.modelCode}_multifisica_vuc.json`,
+        kind: 'REPORT',
+        summary: `Multifísica CAE (${multiphysicsReport.overallVerdict}) · SF=${multiphysicsReport.thermal.coupledSafetyFactor}× · VUC ${data.formalVuc.vuc_id}`,
+      });
+    }
+    return data;
+  };
+
+  const handleCertifyCamOnServer = async (payload: {
+    envelope: Partial<MachineEnvelopeSpec>;
+    shopFloor: ShopFloorVerificationEvidence | null;
+  }) => {
+    const resp = await fetch('/api/cam/certify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        materialFinish: display.materialFinish,
+        designParams: effectiveDesignParams,
+        camSettings: effectiveCamSettings,
+        toolpath,
+        envelope: payload.envelope,
+        shopFloor: payload.shopFloor,
+      }),
+    });
+    if (!resp.ok) {
+      throw new Error(`Erro HTTP ${resp.status} ao certificar CAM`);
+    }
+    const data = (await resp.json()) as {
+      report: typeof camCertReport;
+      formalVuc?: FormalVucCertificate;
+    };
+    if (data.formalVuc) {
+      emitFormalVucToast(data.formalVuc, 'CAM_CERTIFICATION');
+      recordDeliverable({
+        filename: `${partProfile.modelCode}_cam_cert_vuc.json`,
+        kind: 'REPORT',
+        summary: `CAM ${data.report.releaseVerdict} · ${data.report.machineType} · VUC ${data.formalVuc.vuc_id}`,
+      });
+    }
+    return data;
+  };
+
   const handleFlushSessionLog = async () => {
     try {
       const resp = await fetch('/api/sqlite/session-logs', {
@@ -3882,6 +4021,7 @@ export default function App() {
     { id: 'viewport', label: 'CAD 3D' },
     { id: 'sustainability', label: 'CAE / LCA' },
     { id: 'cam', label: 'CAM & Robô' },
+    { id: 'plm', label: 'PLM & Normas' },
     { id: 'ecosystem', label: 'ERP / CRM / BI' },
     { id: 'library', label: 'Biblioteca' },
     { id: 'frostbite', label: 'Frostbite 1MW' },
@@ -3897,6 +4037,7 @@ export default function App() {
     ? ['onboarding', 'viewport', 'sustainability', 'cam', 'ecosystem']
     : ['onboarding', 'viewport', 'sustainability', 'cam'];
   const secondaryDesktopNavIds: WorkspaceTab[] = [
+    'plm',
     'media-studio',
     'library',
     'frostbite',
@@ -4963,6 +5104,10 @@ export default function App() {
                     setWizardOpen(true);
                   }}
                   harnessDockProps={makeHarnessDockProps('cam')}
+                  materialFinish={display.materialFinish}
+                  shopFloorEvidence={shopFloorEvidence}
+                  onChangeShopFloorEvidence={setShopFloorEvidence}
+                  onCertifyCamOnServer={handleCertifyCamOnServer}
                 />
               </div>
               <div
@@ -5144,6 +5289,57 @@ export default function App() {
             }}
             onResetCaeArea={handleResetCaeArea}
             harnessDockProps={makeHarnessDockProps('cae')}
+            components={components}
+            designParams={effectiveDesignParams}
+            partNumber={plmPartNumber}
+            revisionCode={plmRevisionCode}
+            lifecycleState={plmLifecycleState}
+            onChangePlmMeta={(patch) => {
+              if (patch.partNumber !== undefined) setPlmPartNumber(patch.partNumber);
+              if (patch.revisionCode !== undefined) setPlmRevisionCode(patch.revisionCode);
+              if (patch.lifecycleState !== undefined) setPlmLifecycleState(patch.lifecycleState);
+            }}
+            multiphysicsBoundary={multiphysicsBoundary}
+            onChangeMultiphysicsBoundary={(patch) =>
+              setMultiphysicsBoundary((prev) => ({ ...prev, ...patch }))
+            }
+            camCertReport={camCertReport}
+            layerComplianceReport={layerComplianceReport}
+            scoobiiiProof={scoobiiiProof}
+            userEmail={user?.email || sqliteProfile.email}
+            sessionToken={sessionToken}
+            onVerifyMultiphysicsServer={handleVerifyMultiphysicsOnServer}
+            onRecordDeliverable={recordDeliverable}
+            onFormalVucEmitted={emitFormalVucToast}
+          />
+        )}
+
+        {activeTab === 'plm' && (
+          <PlmCompliancePanel
+            partProfile={partProfile}
+            meshData={meshData}
+            components={components}
+            materialFinish={display.materialFinish}
+            feaResult={feaResult}
+            layerComplianceReport={layerComplianceReport}
+            scoobiiiProof={scoobiiiProof}
+            multiphysicsReport={multiphysicsReport}
+            fatigueReport={fatigueReportForPlm}
+            camCertReport={camCertReport}
+            importedModel={importedModel}
+            partNumber={plmPartNumber}
+            revisionCode={plmRevisionCode}
+            lifecycleState={plmLifecycleState}
+            onChangeMeta={(patch) => {
+              if (patch.partNumber !== undefined) setPlmPartNumber(patch.partNumber);
+              if (patch.revisionCode !== undefined) setPlmRevisionCode(patch.revisionCode);
+              if (patch.lifecycleState !== undefined) setPlmLifecycleState(patch.lifecycleState);
+            }}
+            userEmail={user?.email || sqliteProfile.email}
+            sessionToken={sessionToken}
+            onRecordDeliverable={recordDeliverable}
+            onFormalVucEmitted={emitFormalVucToast}
+            harnessDockProps={makeHarnessDockProps('erp')}
           />
         )}
 

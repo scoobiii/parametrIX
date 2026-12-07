@@ -1,0 +1,106 @@
+{
+  "schema": "parametrix-engine-capability-matrix/0.1",
+  "caseId": "honda-tornado-boxxer-adapter",
+  "status": "NOT_CERTIFIED",
+  "scope": "Código-fonte e ambiente desta tarefa; não é avaliação de todos os ambientes/integrações externos do ParametrIX.",
+  "capabilities": [
+    {
+      "id": "harness-simpletool-rules",
+      "domain": "orchestration",
+      "availabilityInRepository": "IMPLEMENTED",
+      "qwenInference": false,
+      "executionInTask": "SOURCE_INSPECTED; regression test added, not run here",
+      "evidence": ["src/kernel/qwenSimpleToolHarness.ts", "tests/qwenSimpleToolHarness.test.ts"],
+      "claimAllowed": "Regras e ações podem ser testadas para repetibilidade semântica com entradas congeladas.",
+      "claimForbidden": "Não alegar que essa rota chamou Qwen, provou geometria ou certificou engenharia."
+    },
+    {
+      "id": "qwen-local-0.5b",
+      "domain": "language-model-inference",
+      "availabilityInRepository": "IMPLEMENTED_OPTIONAL_RUNTIME",
+      "qwenVariants": ["qwen2.5-0.5b-instruct-q4", "qwen2.5-coder-0.5b-instruct-q4"],
+      "executionInTask": "MODEL_AND_LLAMA_CPP_BINARY_NOT_INSTALLED_OR_EXECUTED",
+      "sampling": {"temperature": 0.2, "topP": 0.9, "seedPinned": false},
+      "evidence": ["src/server/localQwenRunner.ts", "src/kernel/qwenProjectRagFinetune.ts", "scripts/install_qwen_local.sh"],
+      "additionalLimit": "O certificado VUC desta inferência é criado com status PASS após execução do processo; esse status não avalia a verdade/conformidade semântica da resposta.",
+      "claimAllowed": "Inferência local pode ser solicitada quando binário e pesos compatíveis estão instalados.",
+      "claimForbidden": "Resposta idêntica entre repetições/modelos/dispositivos não está garantida."
+    },
+    {
+      "id": "qwen-openai-compatible-7b-runner",
+      "domain": "language-model-tool-proposal",
+      "availabilityInRepository": "CLIENT_IMPLEMENTED_EXTERNAL_ENDPOINT_REQUIRED",
+      "defaultModelLabel": "qwen2.5-coder-7b-instruct",
+      "executionInTask": "SERVER_AND_WEIGHTS_NOT_CONNECTED_OR_EXECUTED",
+      "sampling": {"temperature": 0, "seedPinned": false, "modelWeightsHashPinned": false},
+      "defaultAllowlistIncludes": ["cad_run_structural_fea"],
+      "argumentSchemaValidatedLocallyBeforeCall": false,
+      "evidence": ["scripts/molt/parametrix_molt_runner.py", "src/kernel/mcpServer.ts"],
+      "claimAllowed": "Runner pede uma tool call e restringe o nome da ferramenta à allowlist configurada.",
+      "claimForbidden": "Não usar o modo --prompt para este caso enquanto a allowlist não for restrita e os argumentos não forem validados; temperatura zero não garante chamada idêntica."
+    },
+    {
+      "id": "step-import-and-tessellation",
+      "domain": "cad-ingestion",
+      "availabilityInRepository": "IMPLEMENTED_SOURCE; APP_EXECUTION_UNVERIFIED",
+      "executionInTask": "SOURCE_INSPECTED; STEP imported with temporary external OCCT package, not through ParametrIX app",
+      "evidence": ["src/bridge/step-to-three.ts", "serverCadParser.ts", "src/kernel/cadFormats.ts"],
+      "claimAllowed": "Montagem de referência pode ser inspecionada preliminarmente.",
+      "claimForbidden": "Envelope/malha importados não definem interfaces das mesas customizadas nem provam B-Rep de fabricação."
+    },
+    {
+      "id": "parametric-solid-cad",
+      "domain": "cad-modeling",
+      "availabilityInRepository": "PARTIAL_ADAPTERS; TARGET_GENERATOR_MISSING",
+      "executionInTask": "FREECAD_COMMAND_NOT_INSTALLED; no adapter model generated",
+      "evidence": ["src/backends/freecad-engine.ts", "cad/generate.py"],
+      "claimAllowed": "Há ponte e geradores para outras geometrias/projetos.",
+      "claimForbidden": "Não existe, no escopo revisado, modelo paramétrico verificado das mesas Honda–BoXXer."
+    },
+    {
+      "id": "structural-cae",
+      "domain": "structural-analysis",
+      "availabilityInRepository": "HEURISTIC_ESTIMATOR_ONLY_FOR_THIS_PATH",
+      "executionInTask": "NO_VALIDATED_SOLVER_OR_CASE_SPECIFIED",
+      "evidence": ["src/kernel/structuralFea.ts", "src/types/cad.ts"],
+      "claimAllowed": "Estimativa preliminar pode ser usada apenas para triagem claramente rotulada.",
+      "claimForbidden": "Não chamar de FEM validado; não emitir tensão/fator de segurança como prova de resistência do adaptador."
+    },
+    {
+      "id": "cam-toolpath-and-release",
+      "domain": "manufacturing",
+      "availabilityInRepository": "PRELIMINARY_TOOLPATH_AND_FAIL_CLOSED_PREFLIGHT",
+      "executionInTask": "NO_MACHINE_POSTPROCESSOR_FIXTURE_COLLISION_OR_NC_QUALIFICATION",
+      "evidence": ["src/kernel/camRobotics.ts", "src/types/cad.ts"],
+      "claimAllowed": "Planejamento preliminar somente.",
+      "claimForbidden": "Não gerar/liberar NC/G-code para esta adaptação."
+    },
+    {
+      "id": "physical-validation-and-metrology",
+      "domain": "test-and-inspection",
+      "availabilityInRepository": "NOT_PROVIDED_FOR_CASE",
+      "executionInTask": "NO_CALIBRATED_MEASUREMENTS_OR_TESTS",
+      "evidence": ["projects/honda-tornado-boxxer-adapter/ENGINEERING_VALIDATION_PLAN.md"],
+      "claimAllowed": "Definir plano futuro de medição e ensaio.",
+      "claimForbidden": "Não alegar ensaio, certificação ou conformidade normativa executada."
+    }
+  ],
+  "additionalKnownLimitations": [
+    "validateGeometryWithVuc classifica geometrias por volume, contagem de triângulos e um valor informado de fator de segurança; não faz verificação NURBS/IFC/DAG real.",
+    "A etiqueta ISO 2768-mK/c nesse helper é derivada de limiar de triângulos, não de tolerâncias de desenho ou inspeção metrológica.",
+    "createFormalVucCertificate cria par Ed25519 novo por certificado; a assinatura é verificável, mas não está ancorada numa identidade confiável do emissor."
+  ],
+  "verdict": {
+    "allRequiredEnginesAvailableAndQualified": false,
+    "releaseAllowed": false,
+    "missingForRelease": [
+      "geometria medida das mesas e datums das cotas centrais",
+      "modelo/serial exatos e identificação da superfície medida",
+      "CAD paramétrico B-Rep específico com inspeção independente",
+      "solver FEM verificado para contatos, cargas e convergência",
+      "avaliação de fadiga/impacto com material/processo rastreáveis",
+      "teste físico instrumentado e revisão independente",
+      "CAM qualificado por máquina, fixação, pós-processador, colisões e inspeção"
+    ]
+  }
+}

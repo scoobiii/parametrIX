@@ -38,6 +38,19 @@ import {
   buildDeterministicCamAgentReply,
   type CamAgentContextSummary,
 } from './src/kernel/camAgentSystemInstruction';
+import { evaluateMultiphysicsCae, getDefaultMultiphysicsBoundary } from './src/kernel/multiphysicsCae';
+import { evaluateCamCertification } from './src/kernel/camCertification';
+import {
+  evaluateLayerToleranceCompliance,
+  inferDefaultLayerSpecs,
+} from './src/kernel/layerTolerances';
+import {
+  ENGINEERING_STANDARDS_REGISTRY,
+  createPlmChangeOrder,
+  createPlmRevisionSnapshot,
+  evaluatePlmComplianceDossier,
+  transitionPlmEcoStatus,
+} from './src/kernel/plmStandards';
 import { buildCamOpenApiSpec, buildSwaggerHtml } from './src/server/camSwaggerSpec';
 import {
   OAuthCallbackManager,
@@ -126,9 +139,35 @@ import {
   fractionatePromptToPrevaylerBatch,
   resumePrevaylerBatchFromCrash,
 } from './src/kernel/prevaylerRingBufferQueue';
+import {
+  evaluateAutomatedDrawingAudit,
+  evaluateFastenerPreload,
+  evaluateIso286Fit,
+  evaluateStructuralProfile,
+  METRIC_FASTENERS_CATALOG,
+  STRUCTURAL_PROFILES_CATALOG,
+} from './src/kernel/engineeringStandardsLibrary';
+import {
+  evaluateNurbsContinuityAndSurfaceQuality,
+  solveAssemblyAndInterference,
+} from './src/kernel/assemblyInterferenceAndSurfaces';
+import {
+  authorizePlmAction,
+  evaluateVirtualTwinTick,
+  generateSolverDecks,
+  PLM_VARIANT_OPTIONS_CATALOG,
+  resolveEffectivePlmRole,
+  resolveVariantConfiguration,
+} from './src/kernel/plmGovernanceAndTwin';
+import {
+  executeExternalCalculixDeck,
+  probeExternalEngineeringToolchain,
+} from './src/server/externalSolverBridge';
 import type {
   AgentProviderId,
   ApplicationSegment,
+  AssemblyMateConstraint,
+  AssemblyPartTransform,
   AuthProviderKind,
   AuthUserProfile,
   CamProgramTargetCategory,
@@ -136,15 +175,24 @@ import type {
   CamSettings,
   EcosystemRole,
   FeaSettings,
+  Iso286FitCode,
   LogisticsModal,
+  MachineEnvelopeSpec,
   MachineType,
   MaterialFinish,
+  MultiphysicsBoundaryInput,
   ParametricDesignParams,
+  PlmChangeOrder,
+  PlmComplianceDossier,
+  PlmLifecycleState,
+  PlmUserRole,
   PostProcessorFormat,
   ProductionSessionLogRecord,
   PublicChatThemeId,
   RemoteMachineTarget,
   RtcPeerPresence,
+  ShopFloorVerificationEvidence,
+  VirtualTwinTelemetrySample,
 } from './src/types/cad';
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -963,6 +1011,21 @@ async function startServer() {
         path: '/api/rag-mcp-agent',
         purpose: 'Agente conversacional Gemini + RAG + Function Calling integrado à sessão CAD.',
       },
+      {
+        method: 'POST',
+        path: '/api/cae/multiphysics',
+        purpose: 'Simulação multifísica acoplada (Térmica + Termo-Elástica + Fluido + Modal) com VUC Ed25519.',
+      },
+      {
+        method: 'POST',
+        path: '/api/cam/certify',
+        purpose: 'Auditoria e certificação CAM (Envelope, G00, Potência/Ra/VED, Pós-processador, CMM/Piso de Fábrica).',
+      },
+      {
+        method: 'GET',
+        path: '/api/plm/state',
+        purpose: 'Lista revisões PLM, ECOs e matriz normativa ISO/ASME/ABNT/ASTM/SAE/NASA.',
+      },
     ],
     statelessServerTools: SERVER_MCP_TOOLS.map((t) => t.name).concat([
       'cad_run_structural_fea',
@@ -970,6 +1033,9 @@ async function startServer() {
       'cad_optimize_surface_curvature',
       'cad_generate_optimized_geometry',
       'cad_get_scoobiii_vuc_proof',
+      'cae_run_multiphysics',
+      'cam_certify_release',
+      'plm_audit_standards',
     ]),
     hermesIntegration: {
       statusEndpoint: `${baseUrl}/api/hermes/status`,
@@ -1030,6 +1096,7 @@ LLMs não conseguem ler binários proprietários do Autodesk Inventor (\`.ipt\` 
   - \`POST ${baseUrl}/api/cam/services/:id/restart\` (Reinicia qualquer processo CAM do começo ao fim com VUC)
 - **Bridge de Sessão Visual 3D (Browser + Relay /ws):** \`window.__PARAMETRIX_MCP__\` (para isolar peças, explodir vista IX, Caneta Mágica, comandos Rhino, Máscara de Objetos e exportar \`.3dm\`/\`.stl\`/\`.dxf\`/\`.nc\`/\`.src\`).
 - **Prova Formal VUC (SHA-256 + Ed25519):** \`POST ${baseUrl}/api/vuc/formal-proof\`, \`POST ${baseUrl}/api/vuc/formal-verify\` e \`GET ${baseUrl}/api/vuc/latest-proof\`.
+- **Simulação Multifísica (CAE), CAM Certificado & PLM/Normas:** \`POST ${baseUrl}/api/cae/multiphysics\`, \`POST ${baseUrl}/api/cam/certify\`, \`GET ${baseUrl}/api/plm/state\`, \`POST ${baseUrl}/api/plm/revisions\`, \`POST ${baseUrl}/api/plm/ecos\`.
 - **Chat Voz & Texto CAM Multi-Agente:** \`POST ${baseUrl}/api/agent/multi-chat\` (usa System Instruction canônica do Parametric Forge / FrostbiteEngine com Olho MCP).
 
 ## Limite Honesto sobre Autodesk Inventor (.IPT) & FrostbiteEngine
@@ -1169,6 +1236,9 @@ LLMs não conseguem ler binários proprietários do Autodesk Inventor (\`.ipt\` 
                 'cad_optimize_surface_curvature',
                 'cad_generate_optimized_geometry',
                 'cad_get_scoobiii_vuc_proof',
+                'cae_run_multiphysics',
+                'cam_certify_release',
+                'plm_audit_standards',
               ].includes(t.name)
                 ? 'server-stateless + browser'
                 : readyBridges > 0
@@ -1414,6 +1484,161 @@ LLMs não conseguem ler binários proprietários do Autodesk Inventor (\`.ipt\` 
           });
           return rpcOk({
             content: [{ type: 'text', text: JSON.stringify({ mode: 'server-stateless', proof }, null, 2) }],
+          });
+        }
+
+        if (toolName === 'cae_run_multiphysics') {
+          const params = mergeParams();
+          const surf = buildNurbsSurfaceFromParams(params);
+          const mesh = tessellateNurbsSurface(
+            surf,
+            params.ribCountU,
+            params.ribCountV,
+            params.ribHeightMm
+          );
+          const profile = resolveSegmentProfile(args.segment);
+          const fea = evaluateStructuralFea(
+            surf,
+            mesh,
+            params,
+            material,
+            DEFAULT_STATELESS_FEA,
+            'all',
+            profile
+          );
+          const defaults = getDefaultMultiphysicsBoundary(profile.segment);
+          const boundary: MultiphysicsBoundaryInput = {
+            ...defaults,
+            ...(typeof args.operatingTempC === 'number' ? { operatingTempC: args.operatingTempC } : {}),
+            ...(typeof args.fluidMedium === 'string'
+              ? { fluidMedium: args.fluidMedium as MultiphysicsBoundaryInput['fluidMedium'] }
+              : {}),
+            ...(typeof args.fluidVelocityMs === 'number'
+              ? { fluidVelocityMs: args.fluidVelocityMs }
+              : {}),
+            ...(typeof args.vibrationRpm === 'number' ? { vibrationRpm: args.vibrationRpm } : {}),
+          };
+          const report = evaluateMultiphysicsCae({
+            meshData: mesh,
+            feaResult: fea,
+            feaSettings: DEFAULT_STATELESS_FEA,
+            materialFinish: material,
+            boundary,
+            partProfile: profile,
+          });
+          return rpcOk({
+            content: [{ type: 'text', text: JSON.stringify({ mode: 'server-stateless', report }, null, 2) }],
+            structuredContent: report,
+          });
+        }
+
+        if (toolName === 'cam_certify_release') {
+          const params = mergeParams();
+          const surf = buildNurbsSurfaceFromParams(params);
+          const mesh = tessellateNurbsSurface(
+            surf,
+            params.ribCountU,
+            params.ribCountV,
+            params.ribHeightMm
+          );
+          const camCfg: CamSettings = {
+            machineType: 'cnc-5axis',
+            strategy: 'isoparm',
+            toolId: 'tool-ball-8',
+            stepoverPct: 24,
+            stepdownMm: 2,
+            stockMarginMm: 0.15,
+            safeZMm: 25,
+            cutSpeedMultiplier: 1,
+            postFormat: 'fanuc-nc',
+          };
+          const toolpath = generateCamToolpath(surf, mesh, camCfg);
+          const shopFloor: ShopFloorVerificationEvidence | null =
+            typeof args.inspectorName === 'string' && args.inspectorName.trim()
+              ? {
+                  inspectorName: args.inspectorName.trim(),
+                  workpieceSerial: String(args.workpieceSerial ?? 'SN-001'),
+                  dryRunVerified: Boolean(args.dryRunVerified),
+                  cmmInspectionPassed: Boolean(args.cmmInspectionPassed),
+                  cmmMaxDeviationMm: Number(args.cmmMaxDeviationMm ?? 0.02),
+                  cmmAllowedToleranceMm: Number(args.cmmAllowedToleranceMm ?? 0.05),
+                }
+              : null;
+          const certReport = evaluateCamCertification({
+            camSettings: camCfg,
+            toolpath,
+            materialFinish: material,
+            envelope: {
+              ...(typeof args.maxSpindleRpm === 'number' ? { maxSpindleRpm: args.maxSpindleRpm } : {}),
+              ...(typeof args.targetRoughnessRaUm === 'number'
+                ? { targetRoughnessRaUm: args.targetRoughnessRaUm }
+                : {}),
+            },
+            shopFloor,
+          });
+          return rpcOk({
+            content: [{ type: 'text', text: JSON.stringify({ mode: 'server-stateless', certReport }, null, 2) }],
+            structuredContent: certReport,
+          });
+        }
+
+        if (toolName === 'plm_audit_standards') {
+          const params = mergeParams();
+          const surf = buildNurbsSurfaceFromParams(params);
+          const mesh = tessellateNurbsSurface(
+            surf,
+            params.ribCountU,
+            params.ribCountV,
+            params.ribHeightMm
+          );
+          const profile = resolveSegmentProfile(args.segment);
+          const fea = evaluateStructuralFea(
+            surf,
+            mesh,
+            params,
+            material,
+            DEFAULT_STATELESS_FEA,
+            'all',
+            profile
+          );
+          const proof = computeScoobiiiVucProof({
+            surface: surf,
+            meshData: mesh,
+            designParams: params,
+            materialFinish: material,
+            feaSettings: DEFAULT_STATELESS_FEA,
+            feaResult: fea,
+            partProfile: profile,
+            featureOps: [],
+          });
+          const specs = inferDefaultLayerSpecs({
+            importedModel: null,
+            components: [],
+            partProfile: profile,
+          });
+          const layerReport = evaluateLayerToleranceCompliance({
+            surface: surf,
+            specs,
+            feaResult: fea,
+            partProfile: profile,
+          });
+          const dossier = evaluatePlmComplianceDossier({
+            partNumber: String(args.partNumber ?? profile.modelCode),
+            revisionCode: String(args.revisionCode ?? 'Rev-A'),
+            lifecycleState: (typeof args.lifecycleState === 'string'
+              ? args.lifecycleState
+              : 'IN_WORK') as PlmLifecycleState,
+            partProfile: profile,
+            meshData: mesh,
+            components: [],
+            materialFinish: material,
+            feaResult: fea,
+            layerComplianceReport: layerReport,
+            scoobiiiProof: proof,
+          });
+          return rpcOk({
+            content: [{ type: 'text', text: JSON.stringify({ mode: 'server-stateless', dossier }, null, 2) }],
+            structuredContent: dossier,
           });
         }
 
@@ -3602,6 +3827,747 @@ ${ragBlock}`;
       jobs: result.jobs,
       vucHash: result.vucHash,
       formalVuc: cert,
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Multiphysics CAE, Certified CAM Verification & PLM/Standards Endpoints
+  // ---------------------------------------------------------------------------
+  app.post('/api/cae/multiphysics', (req, res) => {
+    const startedAt = Date.now();
+    try {
+      const body = req.body ?? {};
+      const validSegments: ApplicationSegment[] = [
+        'ciclismo-mobilidade',
+        'automotivo',
+        'aeroespacial',
+        'arquitetura-bim',
+        'industrial-cnc',
+        'robotica',
+        'medico',
+      ];
+      const segment: ApplicationSegment =
+        typeof body.segment === 'string' && validSegments.includes(body.segment as ApplicationSegment)
+          ? (body.segment as ApplicationSegment)
+          : 'industrial-cnc';
+      const materialFinish: MaterialFinish =
+        typeof body.materialFinish === 'string'
+          ? (body.materialFinish as MaterialFinish)
+          : 'aluminum';
+      const designParams: ParametricDesignParams = {
+        ...DEFAULT_STATELESS_PARAMS,
+        ...(body.designParams && typeof body.designParams === 'object' ? body.designParams : {}),
+      };
+      const feaSettings: FeaSettings = {
+        ...DEFAULT_STATELESS_FEA,
+        ...(body.feaSettings && typeof body.feaSettings === 'object' ? body.feaSettings : {}),
+      };
+      const surface = buildNurbsSurfaceFromParams(designParams);
+      const meshData = tessellateNurbsSurface(
+        surface,
+        designParams.ribCountU,
+        designParams.ribCountV,
+        designParams.ribHeightMm
+      );
+      const partProfile = resolvePartEngineeringProfile({
+        segmentOverride: segment,
+        preset: designParams.preset,
+      });
+      const feaResult = evaluateStructuralFea(
+        surface,
+        meshData,
+        designParams,
+        materialFinish,
+        feaSettings,
+        'all',
+        partProfile
+      );
+      const boundary: MultiphysicsBoundaryInput = {
+        ...getDefaultMultiphysicsBoundary(segment),
+        ...(body.boundary && typeof body.boundary === 'object' ? body.boundary : {}),
+      };
+      const report = evaluateMultiphysicsCae({
+        meshData,
+        feaResult,
+        feaSettings,
+        materialFinish,
+        boundary,
+        partProfile,
+      });
+      const formalVuc = createFormalVucCertificate({
+        domain: 'MULTIPHYSICS_CAE',
+        status: report.overallVerdict === 'PASS' ? 'PASS' : 'FAIL',
+        inputPayload: { segment, materialFinish, designParams, boundary },
+        outputPayload: report,
+        durationMs: Math.max(1, Date.now() - startedAt),
+      });
+      const savedRun = sqliteStore.saveMultiphysicsRun({
+        partName: typeof body.partName === 'string' && body.partName.trim() ? body.partName.trim() : partProfile.partName,
+        segment,
+        material: materialFinish,
+        report,
+        formalVucId: formalVuc.vuc_id,
+      });
+      return res.json({ ok: true, report, savedRun, formalVuc });
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/cam/certify', (req, res) => {
+    const startedAt = Date.now();
+    try {
+      const body = req.body ?? {};
+      const materialFinish: MaterialFinish =
+        typeof body.materialFinish === 'string'
+          ? (body.materialFinish as MaterialFinish)
+          : 'aluminum';
+      const designParams: ParametricDesignParams = {
+        ...DEFAULT_STATELESS_PARAMS,
+        ...(body.designParams && typeof body.designParams === 'object' ? body.designParams : {}),
+      };
+      const camSettings: CamSettings = {
+        machineType: 'cnc-5axis',
+        strategy: 'isoparm',
+        toolId: 'tool-ball-8',
+        stepoverPct: 24,
+        stepdownMm: 2,
+        stockMarginMm: 0.15,
+        safeZMm: 25,
+        cutSpeedMultiplier: 1,
+        postFormat: 'fanuc-nc',
+        ...(body.camSettings && typeof body.camSettings === 'object' ? body.camSettings : {}),
+      };
+      const surface = buildNurbsSurfaceFromParams(designParams);
+      const meshData = tessellateNurbsSurface(
+        surface,
+        designParams.ribCountU,
+        designParams.ribCountV,
+        designParams.ribHeightMm
+      );
+      const toolpath =
+        body.toolpath &&
+        typeof body.toolpath === 'object' &&
+        Array.isArray(body.toolpath.points) &&
+        typeof body.toolpath.postCode === 'string'
+          ? body.toolpath
+          : generateCamToolpath(surface, meshData, camSettings);
+      const envelope = (body.envelope && typeof body.envelope === 'object'
+        ? body.envelope
+        : undefined) as Partial<MachineEnvelopeSpec> | undefined;
+      const shopFloor = (body.shopFloor && typeof body.shopFloor === 'object'
+        ? body.shopFloor
+        : null) as ShopFloorVerificationEvidence | null;
+
+      const report = evaluateCamCertification({
+        camSettings,
+        toolpath,
+        materialFinish,
+        envelope,
+        shopFloor,
+      });
+      const formalVuc = createFormalVucCertificate({
+        domain: 'CAM_CERTIFICATION',
+        status: report.overallVerdict === 'FAIL' ? 'FAIL' : 'PASS',
+        inputPayload: { camSettings, materialFinish, envelope, hasShopFloor: Boolean(shopFloor) },
+        outputPayload: report,
+        durationMs: Math.max(1, Date.now() - startedAt),
+      });
+      const savedCert = sqliteStore.saveCamCertification({
+        report,
+        formalVucId: formalVuc.vuc_id,
+      });
+      return res.json({ ok: true, report, savedCert, formalVuc });
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  const resolveVerifiedActorForPlm = (req: express.Request): {
+    authenticated: boolean;
+    email: string | null;
+    role: PlmUserRole;
+  } => {
+    const token = extractSessionTokenFromHeaders(req.headers.authorization, req.headers.cookie);
+    if (token) {
+      const claims = verifySessionToken(token);
+      if (claims && claims.email) {
+        const assignments = sqliteStore.listPlmRoleAssignments();
+        return {
+          authenticated: true,
+          email: claims.email,
+          role: resolveEffectivePlmRole(claims.email, assignments),
+        };
+      }
+    }
+    return { authenticated: false, email: null, role: 'ENGINEER' };
+  };
+
+  app.get('/api/plm/state', (req, res) => {
+    const actor = resolveVerifiedActorForPlm(req);
+    return res.json({
+      revisions: sqliteStore.listPlmRevisions(),
+      ecos: sqliteStore.listPlmEcos(),
+      standardsCatalog: ENGINEERING_STANDARDS_REGISTRY,
+      recentCaeRuns: sqliteStore.listMultiphysicsRuns(10),
+      recentCamCerts: sqliteStore.listCamCertifications(10),
+      recentAssemblies: sqliteStore.listAssemblyAnalyses(10),
+      roleAssignments: sqliteStore.listPlmRoleAssignments(),
+      variantCatalog: PLM_VARIANT_OPTIONS_CATALOG,
+      actor,
+    });
+  });
+
+  app.get('/api/plm/rbac', (req, res) => {
+    const actor = resolveVerifiedActorForPlm(req);
+    return res.json({
+      actor,
+      assignments: sqliteStore.listPlmRoleAssignments(),
+    });
+  });
+
+  app.post('/api/plm/rbac/assign', (req, res) => {
+    const actor = resolveVerifiedActorForPlm(req);
+    if (!actor.authenticated) {
+      return res.status(401).json({ error: 'Autenticação Google/sessão obrigatória para atribuir perfis PLM.' });
+    }
+    const authz = authorizePlmAction(actor.role, 'ASSIGN_ROLE');
+    if (!authz.allowed) {
+      return res.status(403).json({ error: authz.reason });
+    }
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const role = String(req.body?.role || '') as PlmUserRole;
+    const validRoles: PlmUserRole[] = ['ENGINEER', 'QUALITY_AUDITOR', 'CAM_OPERATOR', 'PLM_ADMIN'];
+    if (!email || !email.includes('@') || !validRoles.includes(role)) {
+      return res.status(400).json({ error: 'Informe um e-mail válido e perfil PLM válido.' });
+    }
+    const saved = sqliteStore.savePlmRoleAssignment({
+      email,
+      role,
+      assignedBy: actor.email || 'admin',
+    });
+    return res.json({ ok: true, assignment: saved });
+  });
+
+  app.post('/api/plm/variants', (req, res) => {
+    const startedAt = Date.now();
+    try {
+      const body = req.body ?? {};
+      const partNumber = String(body.partNumber || 'PMX-ASSY-01');
+      const baseRevision = String(body.baseRevision || 'Rev-A');
+      const selectedOptionCodes = Array.isArray(body.selectedOptionCodes)
+        ? body.selectedOptionCodes.map(String)
+        : [];
+      const baseBom = Array.isArray(body.baseBom)
+        ? body.baseBom
+        : [
+            {
+              itemNo: 1,
+              componentId: 'ROOT-PART',
+              partNumber,
+              name: 'Conjunto Base ParametrIX',
+              material: 'aluminum' as MaterialFinish,
+              processLabel: 'CNC 5-Eixos',
+              toleranceSpec: 'ISO 2768-fH',
+              estimatedMassKg: 1.85,
+            },
+          ];
+      const variant = resolveVariantConfiguration({
+        partNumber,
+        baseRevision,
+        baseBom,
+        selectedOptionCodes,
+      });
+      const formalVuc = createFormalVucCertificate({
+        domain: 'PLM_VARIANT_CONFIG',
+        status: 'PASS',
+        inputPayload: { partNumber, baseRevision, selectedOptionCodes },
+        outputPayload: variant,
+        durationMs: Math.max(1, Date.now() - startedAt),
+      });
+      return res.json({ ok: true, variant, formalVuc });
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/plm/revisions', (req, res) => {
+    const startedAt = Date.now();
+    try {
+      const body = req.body ?? {};
+      const validSegments: ApplicationSegment[] = [
+        'ciclismo-mobilidade',
+        'automotivo',
+        'aeroespacial',
+        'arquitetura-bim',
+        'industrial-cnc',
+        'robotica',
+        'medico',
+      ];
+      const segment: ApplicationSegment =
+        typeof body.segment === 'string' && validSegments.includes(body.segment as ApplicationSegment)
+          ? (body.segment as ApplicationSegment)
+          : 'industrial-cnc';
+      const materialFinish: MaterialFinish =
+        typeof body.materialFinish === 'string'
+          ? (body.materialFinish as MaterialFinish)
+          : 'aluminum';
+      const partNumber =
+        typeof body.partNumber === 'string' && body.partNumber.trim()
+          ? body.partNumber.trim().slice(0, 64)
+          : 'PMX-ASSY-01';
+      const revisionCode =
+        typeof body.revisionCode === 'string' && body.revisionCode.trim()
+          ? body.revisionCode.trim().slice(0, 24)
+          : 'Rev-A';
+      const lifecycleState: PlmLifecycleState =
+        body.lifecycleState === 'IN_REVIEW' ||
+        body.lifecycleState === 'RELEASED' ||
+        body.lifecycleState === 'OBSOLETE'
+          ? body.lifecycleState
+          : 'IN_WORK';
+
+      const actor = resolveVerifiedActorForPlm(req);
+      if (lifecycleState === 'RELEASED' || lifecycleState === 'OBSOLETE') {
+        if (!actor.authenticated) {
+          return res.status(401).json({
+            error: 'Autenticação obrigatória para liberar/obsoletar revisão PLM.',
+          });
+        }
+        const authz = authorizePlmAction(actor.role, 'RELEASE_REVISION');
+        if (!authz.allowed) {
+          return res.status(403).json({ error: authz.reason });
+        }
+      }
+
+      let dossier: PlmComplianceDossier;
+      if (
+        body.dossier &&
+        typeof body.dossier === 'object' &&
+        Array.isArray(body.dossier.standardsEvaluated) &&
+        Array.isArray(body.dossier.bom)
+      ) {
+        dossier = body.dossier as PlmComplianceDossier;
+      } else {
+        const designParams: ParametricDesignParams = {
+          ...DEFAULT_STATELESS_PARAMS,
+          ...(body.designParams && typeof body.designParams === 'object' ? body.designParams : {}),
+        };
+        const feaSettings: FeaSettings = {
+          ...DEFAULT_STATELESS_FEA,
+          ...(body.feaSettings && typeof body.feaSettings === 'object' ? body.feaSettings : {}),
+        };
+        const surface = buildNurbsSurfaceFromParams(designParams);
+        const meshData = tessellateNurbsSurface(
+          surface,
+          designParams.ribCountU,
+          designParams.ribCountV,
+          designParams.ribHeightMm
+        );
+        const partProfile = resolvePartEngineeringProfile({
+          segmentOverride: segment,
+          preset: designParams.preset,
+        });
+        const feaResult = evaluateStructuralFea(
+          surface,
+          meshData,
+          designParams,
+          materialFinish,
+          feaSettings,
+          'all',
+          partProfile
+        );
+        const specs = inferDefaultLayerSpecs({
+          importedModel: null,
+          components: [],
+          partProfile,
+        });
+        const layerComplianceReport = evaluateLayerToleranceCompliance({
+          surface,
+          specs,
+          feaResult,
+          partProfile,
+        });
+        const scoobiiiProof = computeScoobiiiVucProof({
+          surface,
+          meshData,
+          designParams,
+          materialFinish,
+          feaSettings,
+          feaResult,
+          partProfile,
+          featureOps: [],
+        });
+        dossier = evaluatePlmComplianceDossier({
+          partNumber,
+          revisionCode,
+          lifecycleState,
+          partProfile,
+          meshData,
+          components: [],
+          materialFinish,
+          feaResult,
+          layerComplianceReport,
+          scoobiiiProof,
+        });
+      }
+
+      const formalVuc = createFormalVucCertificate({
+        domain: 'PLM_REVISION_RELEASE',
+        status: dossier.summary.failCount > 0 ? 'FAIL' : 'PASS',
+        inputPayload: { partNumber, revisionCode, lifecycleState, cadSha256: dossier.cadSha256 },
+        outputPayload: { summary: dossier.summary, vucHash: dossier.vucHash },
+        durationMs: Math.max(1, Date.now() - startedAt),
+      });
+
+      const snapshot = createPlmRevisionSnapshot({
+        dossier,
+        title: typeof body.title === 'string' ? body.title : `${partNumber} ${revisionCode}`,
+        authorEmail: actor.email || (typeof body.authorEmail === 'string' ? body.authorEmail : 'operator@parametrix.local'),
+        notes: typeof body.notes === 'string' ? body.notes : '',
+        formalVucId: formalVuc.vuc_id,
+      });
+      const savedRevision = sqliteStore.savePlmRevision(snapshot);
+      broadcastWs('plm:revision', savedRevision);
+      return res.status(201).json({ ok: true, revision: savedRevision, dossier, formalVuc });
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/plm/ecos', (req, res) => {
+    const startedAt = Date.now();
+    try {
+      const body = req.body ?? {};
+      const actor = resolveVerifiedActorForPlm(req);
+      const eco = createPlmChangeOrder({
+        ecoNumber: typeof body.ecoNumber === 'string' ? body.ecoNumber : undefined,
+        title: String(body.title || 'Alteração de Engenharia (ECO)'),
+        reason: String(body.reason || 'Atualização controlada de geometria/processo.'),
+        targetPartNumber: String(body.targetPartNumber || 'PMX-ASSY-01'),
+        fromRevision: String(body.fromRevision || 'Rev-A'),
+        toRevision: String(body.toRevision || 'Rev-B'),
+        authorEmail: actor.email || String(body.authorEmail || 'operator@parametrix.local'),
+        affectedComponentIds: Array.isArray(body.affectedComponentIds)
+          ? body.affectedComponentIds.map(String)
+          : ['ROOT-PART'],
+        beforeVucHash: String(body.beforeVucHash || 'VUC-INIT'),
+        afterVucHash: String(body.afterVucHash || 'VUC-NEXT'),
+      });
+      const savedEco = sqliteStore.savePlmEco(eco);
+      const formalVuc = createFormalVucCertificate({
+        domain: 'PLM_ECO_CREATE',
+        status: 'PASS',
+        inputPayload: { ecoNumber: savedEco.ecoNumber, targetPartNumber: savedEco.targetPartNumber },
+        outputPayload: savedEco,
+        durationMs: Math.max(1, Date.now() - startedAt),
+      });
+      broadcastWs('plm:eco', savedEco);
+      return res.status(201).json({ ok: true, eco: savedEco, formalVuc });
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.patch('/api/plm/ecos/:id', (req, res) => {
+    const startedAt = Date.now();
+    const rawNext = String(req.body?.nextStatus || '');
+    const validStatuses: PlmChangeOrder['status'][] = [
+      'ECR_OPEN',
+      'CCB_REVIEW',
+      'APPROVED',
+      'REJECTED',
+    ];
+    if (!validStatuses.includes(rawNext as PlmChangeOrder['status'])) {
+      return res.status(400).json({ error: 'Status ECO inválido.' });
+    }
+    const actor = resolveVerifiedActorForPlm(req);
+    if (rawNext === 'APPROVED' || rawNext === 'REJECTED') {
+      if (!actor.authenticated) {
+        return res.status(401).json({
+          error: 'Autenticação obrigatória para aprovar ou rejeitar ECO.',
+        });
+      }
+      const authz = authorizePlmAction(actor.role, 'APPROVE_ECO');
+      if (!authz.allowed) {
+        return res.status(403).json({ error: authz.reason });
+      }
+    }
+    const existing = sqliteStore.listPlmEcos(100).find((e) => e.id === req.params.id);
+    if (!existing) {
+      return res.status(404).json({ error: 'ECO não encontrada.' });
+    }
+    const transitioned = transitionPlmEcoStatus(existing, rawNext as PlmChangeOrder['status']);
+    const updated = sqliteStore.updatePlmEcoStatus(
+      existing.id,
+      transitioned.status,
+      transitioned.vucHash
+    );
+    const formalVuc = createFormalVucCertificate({
+      domain: 'PLM_ECO_TRANSITION',
+      status: 'PASS',
+      inputPayload: { ecoId: existing.id, from: existing.status, to: transitioned.status, actor: actor.email || 'anonymous' },
+      outputPayload: updated,
+      durationMs: Math.max(1, Date.now() - startedAt),
+    });
+    if (updated) broadcastWs('plm:eco', updated);
+    return res.json({ ok: true, eco: updated, formalVuc });
+  });
+
+  app.get('/api/toolchain/probe', (_req, res) => {
+    return res.json(probeExternalEngineeringToolchain());
+  });
+
+  app.post('/api/cae/solver-decks', (req, res) => {
+    const startedAt = Date.now();
+    try {
+      const body = req.body ?? {};
+      const materialFinish: MaterialFinish =
+        typeof body.materialFinish === 'string'
+          ? (body.materialFinish as MaterialFinish)
+          : 'aluminum';
+      const designParams: ParametricDesignParams = {
+        ...DEFAULT_STATELESS_PARAMS,
+        ...(body.designParams && typeof body.designParams === 'object' ? body.designParams : {}),
+      };
+      const feaSettings: FeaSettings = {
+        ...DEFAULT_STATELESS_FEA,
+        ...(body.feaSettings && typeof body.feaSettings === 'object' ? body.feaSettings : {}),
+      };
+      const camSettings: CamSettings = {
+        machineType: 'cnc-5axis',
+        strategy: 'isoparm',
+        toolId: 'tool-ball-8',
+        stepoverPct: 24,
+        stepdownMm: 2,
+        stockMarginMm: 0.15,
+        safeZMm: 25,
+        cutSpeedMultiplier: 1,
+        postFormat: 'fanuc-nc',
+        ...(body.camSettings && typeof body.camSettings === 'object' ? body.camSettings : {}),
+      };
+      const surface = buildNurbsSurfaceFromParams(designParams);
+      const meshData = tessellateNurbsSurface(
+        surface,
+        designParams.ribCountU,
+        designParams.ribCountV,
+        designParams.ribHeightMm
+      );
+      const toolpath = generateCamToolpath(surface, meshData, camSettings);
+      const partName = String(body.partName || surface.name);
+      const decks = generateSolverDecks({
+        partName,
+        meshData,
+        feaSettings,
+        materialFinish,
+        camSettings,
+        toolpath,
+      });
+      const probe = probeExternalEngineeringToolchain();
+      const externalExec = body.executeExternal ? executeExternalCalculixDeck(decks.calculixInp) : null;
+      const formalVuc = createFormalVucCertificate({
+        domain: 'SOLVER_DECK_EXPORT',
+        status: 'PASS',
+        inputPayload: { partName, materialFinish, loadNewtons: feaSettings.loadNewtons },
+        outputPayload: { deckSha256: decks.deckSha256, probe, externalStatus: externalExec?.status ?? 'EXPORT_ONLY' },
+        durationMs: Math.max(1, Date.now() - startedAt),
+      });
+      return res.json({ ok: true, decks, probe, externalExec, formalVuc });
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/standards/evaluate', (req, res) => {
+    const startedAt = Date.now();
+    try {
+      const body = req.body ?? {};
+      const fastener = evaluateFastenerPreload({
+        designation: String(body.fastenerDesignation || 'M10'),
+        propertyClass: body.propertyClass,
+        axialLoadN: Number(body.fastenerAxialLoadN ?? 12000),
+        shearLoadN: Number(body.fastenerShearLoadN ?? 4000),
+        nutFactorK: typeof body.nutFactorK === 'number' ? body.nutFactorK : 0.2,
+      });
+      const profile = evaluateStructuralProfile({
+        designation: String(body.profileDesignation || 'W200x19.3'),
+        spanMm: Number(body.spanMm ?? 2400),
+        axialLoadN: Number(body.profileAxialLoadN ?? 25000),
+        bendingMomentNm: Number(body.bendingMomentNm ?? 4500),
+      });
+      const isoFit = evaluateIso286Fit({
+        fitCode: (typeof body.fitCode === 'string' ? body.fitCode : 'H7/g6') as Iso286FitCode,
+        nominalDiameterMm: Number(body.nominalDiameterMm ?? 25),
+      });
+      const designParams: ParametricDesignParams = {
+        ...DEFAULT_STATELESS_PARAMS,
+        ...(body.designParams && typeof body.designParams === 'object' ? body.designParams : {}),
+      };
+      const camSettings: CamSettings = {
+        machineType: 'cnc-5axis',
+        strategy: 'isoparm',
+        toolId: 'tool-ball-8',
+        stepoverPct: 24,
+        stepdownMm: 2,
+        stockMarginMm: 0.15,
+        safeZMm: 25,
+        cutSpeedMultiplier: 1,
+        postFormat: 'fanuc-nc',
+        ...(body.camSettings && typeof body.camSettings === 'object' ? body.camSettings : {}),
+      };
+      const surface = buildNurbsSurfaceFromParams(designParams);
+      const meshData = tessellateNurbsSurface(
+        surface,
+        designParams.ribCountU,
+        designParams.ribCountV,
+        designParams.ribHeightMm
+      );
+      const partProfile = resolvePartEngineeringProfile({
+        segmentOverride: 'industrial-cnc',
+        preset: designParams.preset,
+      });
+      const drawingAudit = evaluateAutomatedDrawingAudit({
+        partName: String(body.partName || partProfile.partName),
+        designParams,
+        meshData,
+        camSettings,
+        partProfile,
+      });
+      const formalVuc = createFormalVucCertificate({
+        domain: 'STANDARDS_HARDWARE_AUDIT',
+        status:
+          fastener.verdict === 'PASS' && profile.verdict === 'PASS' && drawingAudit.overallVerdict === 'PASS'
+            ? 'PASS'
+            : 'FAIL',
+        inputPayload: {
+          fastenerDesignation: fastener.designation,
+          profileDesignation: profile.designation,
+          fitCode: isoFit.fitCode,
+        },
+        outputPayload: { fastener, profile, isoFit, drawingAudit },
+        durationMs: Math.max(1, Date.now() - startedAt),
+      });
+      return res.json({
+        ok: true,
+        fastener,
+        profile,
+        isoFit,
+        drawingAudit,
+        fastenerCatalog: METRIC_FASTENERS_CATALOG,
+        profileCatalog: STRUCTURAL_PROFILES_CATALOG,
+        formalVuc,
+      });
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/assembly/interference', (req, res) => {
+    const startedAt = Date.now();
+    try {
+      const body = req.body ?? {};
+      const designParams: ParametricDesignParams = {
+        ...DEFAULT_STATELESS_PARAMS,
+        ...(body.designParams && typeof body.designParams === 'object' ? body.designParams : {}),
+      };
+      const surface = buildNurbsSurfaceFromParams(designParams);
+      const meshData = tessellateNurbsSurface(
+        surface,
+        designParams.ribCountU,
+        designParams.ribCountV,
+        designParams.ribHeightMm
+      );
+      const half = meshData.boundingBox.size.map((s) => s / 2) as [number, number, number];
+      const gap = typeof body.clearanceGapMm === 'number' ? body.clearanceGapMm : 5;
+      const parts: AssemblyPartTransform[] = Array.isArray(body.parts)
+        ? (body.parts as AssemblyPartTransform[])
+        : [
+            {
+              partId: 'PRIMARY-PART',
+              name: surface.name,
+              translationMm: [0, 0, 0],
+              rotationDeg: [0, 0, 0],
+              localBoundsMinMm: [-half[0], -half[1], -half[2]],
+              localBoundsMaxMm: [half[0], half[1], half[2]],
+            },
+            {
+              partId: 'MOUNTING-BRACKET',
+              name: 'Suporte / Flange Secundário',
+              translationMm: [0, 0, half[2] + gap + 12],
+              rotationDeg: [0, 0, 0],
+              localBoundsMinMm: [-half[0] * 0.55, -half[1] * 0.55, -12],
+              localBoundsMaxMm: [half[0] * 0.55, half[1] * 0.55, 12],
+            },
+          ];
+      const constraints: AssemblyMateConstraint[] = Array.isArray(body.constraints)
+        ? (body.constraints as AssemblyMateConstraint[])
+        : [
+            {
+              id: 'MATE-Z-GAP',
+              type: 'distance',
+              partAId: 'PRIMARY-PART',
+              partBId: 'MOUNTING-BRACKET',
+              anchorAMm: [0, 0, half[2]],
+              anchorBMm: [0, 0, -12],
+              targetDistanceMm: gap,
+            },
+          ];
+      const assembly = solveAssemblyAndInterference(parts, constraints);
+      const continuity = evaluateNurbsContinuityAndSurfaceQuality(surface, surface.name);
+      sqliteStore.saveAssemblyAnalysis(assembly);
+      const formalVuc = createFormalVucCertificate({
+        domain: 'ASSEMBLY_INTERFERENCE',
+        status: assembly.overallVerdict === 'PASS' ? 'PASS' : 'FAIL',
+        inputPayload: { partCount: parts.length, constraintCount: constraints.length },
+        outputPayload: { assembly, continuity },
+        durationMs: Math.max(1, Date.now() - startedAt),
+      });
+      return res.json({ ok: true, assembly, continuity, formalVuc });
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/twin/telemetry', (req, res) => {
+    const startedAt = Date.now();
+    try {
+      const body = req.body ?? {};
+      const machineId = String(body.machineId || 'cnc-5axis-01').slice(0, 64);
+      const prevDamage = sqliteStore.getLatestVirtualTwinDamage(machineId);
+      const sample: VirtualTwinTelemetrySample = {
+        sourceProtocol: body.sourceProtocol || 'MQTT',
+        machineId,
+        spindleTempC: Number(body.spindleTempC ?? 64),
+        ambientTempC: Number(body.ambientTempC ?? 24),
+        vibrationRmsMmS: Number(body.vibrationRmsMmS ?? 2.1),
+        motorCurrentA: Number(body.motorCurrentA ?? 9.2),
+        coolantFlowLpm: Number(body.coolantFlowLpm ?? 8.5),
+        loopPressureBar: Number(body.loopPressureBar ?? 3.1),
+        dutySeconds: Number(body.dutySeconds ?? 60),
+      };
+      const report = evaluateVirtualTwinTick({
+        sample,
+        previousCumulativeDamage: prevDamage,
+      });
+      const saved = sqliteStore.saveVirtualTwinTick(report);
+      const formalVuc = createFormalVucCertificate({
+        domain: 'VIRTUAL_TWIN_TICK',
+        status: report.healthStatus === 'CRITICAL_STOP' ? 'FAIL' : 'PASS',
+        inputPayload: sample,
+        outputPayload: report,
+        durationMs: Math.max(1, Date.now() - startedAt),
+      });
+      broadcastWs('twin:telemetry', report);
+      return res.json({ ok: true, id: saved.id, report, formalVuc });
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.get('/api/twin/state', (req, res) => {
+    const machineId = typeof req.query.machineId === 'string' ? req.query.machineId : undefined;
+    return res.json({
+      ticks: sqliteStore.listVirtualTwinTicks(machineId, 25),
     });
   });
 

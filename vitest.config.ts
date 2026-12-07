@@ -69,6 +69,13 @@ export default defineConfig({
         'src/bridge/step-to-three.ts',
         'src/orchestrator/turbine.ts',
         'src/kernel/opticalPhotonics.ts',
+        'src/kernel/multiphysicsCae.ts',
+        'src/kernel/camCertification.ts',
+        'src/kernel/plmStandards.ts',
+        'src/kernel/engineeringStandardsLibrary.ts',
+        'src/kernel/assemblyInterferenceAndSurfaces.ts',
+        'src/kernel/plmGovernanceAndTwin.ts',
+        'src/server/externalSolverBridge.ts',
       ],
       thresholds: {
         lines: 100,
