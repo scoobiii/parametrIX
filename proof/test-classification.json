@@ -1,6 +1,6 @@
 {
   "schema": "parametrix.test-classification.v1",
-  "files": 45,
+  "files": 47,
   "rows": [
     {
       "file": "tests/agentProvenanceHeader.test.ts",
@@ -169,6 +169,13 @@
       "productionMockRisk": false
     },
     {
+      "file": "tests/mobileConnectors.test.ts",
+      "classification": [
+        "integração-real"
+      ],
+      "productionMockRisk": false
+    },
+    {
       "file": "tests/nurbs_curvature_scoobiii.test.ts",
       "classification": [
         "unitário-determinístico"
@@ -229,6 +236,14 @@
       "file": "tests/publicChatSignaling.test.ts",
       "classification": [
         "integração-real"
+      ],
+      "productionMockRisk": false
+    },
+    {
+      "file": "tests/qwenNative06bEngine.test.ts",
+      "classification": [
+        "mock",
+        "fixture-determinística"
       ],
       "productionMockRisk": false
     },

@@ -45,7 +45,7 @@ export default defineConfig(() => {
         workbox: {
           globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
-          navigateFallbackDenylist: [/^\/api\//, /^\/swagger/, /^\/openapi/, /^\/gitpage/],
+          navigateFallbackDenylist: [/^\/api\//, /^\/health/, /^\/privacy/, /^\/\.well-known\//, /^\/swagger/, /^\/openapi/, /^\/gitpage/],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.(?:googleapis|gstatic)\.com\/.*/i,

@@ -292,17 +292,17 @@ export const AgentVoiceCommandBar: React.FC<AgentVoiceCommandBarProps> = ({
   };
 
   return (
-    <div className="border-b border-white/10 bg-[#0d121a] px-3 sm:px-5 py-1.5 shrink-0 relative z-20">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="border-b border-white/10 bg-[#0d121a] px-2.5 sm:px-5 py-1.5 shrink-0 relative z-20">
+      <div className="flex items-center justify-between gap-2 overflow-x-auto scrollbar-none flex-nowrap md:flex-wrap">
         {/* Left: Agent Dropdown + Traditional Auth + Local Bootstrap Readout */}
-        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-wrap">
-          <div className="flex items-center gap-1.5 bg-[#141a24] border border-white/12 rounded px-2 py-1">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-nowrap md:flex-wrap shrink-0">
+          <div className="min-h-[38px] md:min-h-0 flex items-center gap-1.5 bg-[#141a24] border border-white/12 rounded-lg px-2 py-1 shrink-0">
             <Bot className="w-3.5 h-3.5 text-sky-400 shrink-0" />
             <select
               aria-label="Selecionar Agente IA MCP"
               value={selectedAgentId}
               onChange={(e) => onSelectAgent(e.target.value as AgentProviderId)}
-              className="bg-transparent text-xs font-medium text-slate-100 outline-none cursor-pointer max-w-[165px] sm:max-w-[230px]"
+              className="bg-transparent text-xs font-medium text-slate-100 outline-none cursor-pointer max-w-[130px] sm:max-w-[230px]"
             >
               {AGENT_PROVIDER_CATALOG.map((ag) => (
                 <option key={ag.id} value={ag.id} className="bg-[#0d121a] text-slate-100">
@@ -315,36 +315,38 @@ export const AgentVoiceCommandBar: React.FC<AgentVoiceCommandBarProps> = ({
           <button
             type="button"
             onClick={() => setAuthConfigOpen((v) => !v)}
-            className={`px-2 py-1 text-[11px] font-medium rounded border flex items-center gap-1 cursor-pointer transition-colors ${
+            aria-label="Configurar login do agente IA"
+            className={`min-h-[38px] md:min-h-0 px-2.5 py-1 text-[11px] font-medium rounded-lg border flex items-center gap-1 cursor-pointer transition-colors shrink-0 ${
               authConfigOpen
                 ? 'border-sky-400 bg-sky-500/15 text-sky-200'
                 : 'border-white/12 bg-[#141a24] text-slate-300 hover:text-white'
             }`}
             title="Login tradicional / endpoint do agente"
           >
-            <KeyRound className="w-3 h-3 text-amber-400" />
+            <KeyRound className="w-3.5 h-3.5 text-amber-400" />
             <span className="hidden sm:inline">Login Agente</span>
           </button>
 
           <button
             type="button"
             onClick={() => setHarnessDrawerOpen((v) => !v)}
-            className={`flex items-center gap-1.5 px-2 py-1 border rounded text-[11px] font-mono-tabular cursor-pointer transition-colors ${
+            aria-label="Abrir Qwen 0.5B Harness"
+            className={`min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 flex items-center justify-center gap-1.5 px-2 sm:px-2.5 py-1 border rounded-xl sm:rounded-lg text-[11px] font-mono-tabular cursor-pointer transition-colors shrink-0 whitespace-nowrap ${
               harnessDrawerOpen
                 ? 'border-emerald-300 bg-emerald-500/25 text-emerald-100'
                 : 'border-emerald-400/45 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200'
             }`}
             title="Abrir Qwen 0.5B + SimpleTool Harness (Chat, Trajetória e Troca Dinâmica de Projetos)"
           >
-            <Sparkles className="w-3 h-3 shrink-0 text-emerald-300" />
-            <span>
+            <Sparkles className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0 text-emerald-300" />
+            <span className="hidden sm:inline">
               {offlineMode ? 'Offline: ' : ''}Qwen 0.5B Harness
             </span>
           </button>
 
           {googleUserEmail && (
             <div
-              className={`flex items-center gap-1.5 px-2 py-1 border rounded text-[11px] font-mono-tabular ${
+              className={`hidden md:flex items-center gap-1.5 px-2 py-1 border rounded text-[11px] font-mono-tabular ${
                 googleAccessToken
                   ? 'border-sky-400/45 bg-sky-500/15 text-sky-200'
                   : 'border-amber-400/35 bg-amber-500/10 text-amber-200'
@@ -389,53 +391,63 @@ export const AgentVoiceCommandBar: React.FC<AgentVoiceCommandBarProps> = ({
         </div>
 
         {/* Right: MCP Eye, Voice Control, Wizard, Restart CAM */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setEyeDrawerOpen((v) => !v)}
-            className={`px-2 py-1 text-[11px] font-mono-tabular rounded border flex items-center gap-1 cursor-pointer transition-colors ${
+            aria-label={`Abrir Olho MCP (${mcpEyeEvents.length} eventos)`}
+            className={`min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 px-2 py-1 text-[11px] font-mono-tabular rounded-xl sm:rounded-lg border flex items-center justify-center gap-1 cursor-pointer transition-colors shrink-0 ${
               eyeDrawerOpen
                 ? 'border-emerald-400 bg-emerald-500/15 text-emerald-200'
                 : 'border-white/12 bg-[#141a24] text-slate-300 hover:text-white'
             }`}
             title="Olho MCP: entradas MCP + saídas visuais CAM/Viewport"
           >
-            <Eye className="w-3.5 h-3.5 text-emerald-400" />
-            <span className="hidden sm:inline">Olho MCP</span>
-            <span>({mcpEyeEvents.length})</span>
+            <Eye className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-emerald-400" />
+            <span className="hidden sm:inline">Olho MCP ({mcpEyeEvents.length})</span>
           </button>
 
           <button
             type="button"
             onClick={handleToggleVoice}
-            className={`px-2.5 py-1 text-[11px] font-semibold rounded border flex items-center gap-1 cursor-pointer transition-colors ${
+            aria-label={listening ? 'Parar comando de voz' : 'Ativar comando de voz'}
+            className={`min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 px-2 sm:px-2.5 py-1 text-[11px] font-semibold rounded-xl sm:rounded-lg border flex items-center justify-center gap-1 cursor-pointer transition-colors shrink-0 ${
               listening
                 ? 'border-rose-400 bg-rose-500/20 text-rose-200'
                 : 'border-sky-400/40 bg-sky-500/12 text-sky-200 hover:bg-sky-500/20'
             }`}
             title="Acionar comandos de voz PT-BR/EN para toda a aplicação"
           >
-            {listening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+            {listening ? <MicOff className="w-4 h-4 sm:w-3.5 sm:h-3.5" /> : <Mic className="w-4 h-4 sm:w-3.5 sm:h-3.5" />}
             <span className="hidden sm:inline">{listening ? 'Ouvindo...' : 'Voz'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setTtsEnabled((v) => !v)}
-            className="p-1 rounded border border-white/12 bg-[#141a24] text-slate-300 hover:text-white cursor-pointer"
+            aria-label={ttsEnabled ? 'Desativar resposta por voz' : 'Ativar resposta por voz'}
+            className="min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 p-1.5 rounded-xl sm:rounded-lg border border-white/12 bg-[#141a24] text-slate-300 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
             title={ttsEnabled ? 'Resposta falada ativada' : 'Resposta falada silenciada'}
           >
-            {ttsEnabled ? <Volume2 className="w-3.5 h-3.5 text-sky-400" /> : <VolumeX className="w-3.5 h-3.5 text-slate-500" />}
+            {ttsEnabled ? <Volume2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-sky-400" /> : <VolumeX className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-slate-500" />}
           </button>
 
           <button
             type="button"
             onClick={() => onOpenWizard(activeArea)}
-            className="px-2 sm:px-2.5 py-1 text-[11px] font-semibold rounded border border-sky-400/50 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25 flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+            aria-label={
+              activeArea === 'cad'
+                ? 'Novo projeto CAD'
+                : activeArea === 'cae'
+                  ? 'Novo estudo CAE'
+                  : 'Novo processo CAM'
+            }
+            className="min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 px-2 sm:px-2.5 py-1 text-[11px] font-semibold rounded-xl sm:rounded-lg border border-sky-400/50 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25 flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
             title={`Abrir assistente de novo projeto específico para a área ${activeArea.toUpperCase()}`}
           >
-            <Sparkles className="w-3.5 h-3.5 shrink-0" />
-            <span>
+            <span className="sm:hidden text-sm leading-none" aria-hidden="true">✨</span>
+            <Sparkles className="hidden sm:inline w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">
               {activeArea === 'cad'
                 ? 'Novo CAD'
                 : activeArea === 'cae'
@@ -455,7 +467,14 @@ export const AgentVoiceCommandBar: React.FC<AgentVoiceCommandBarProps> = ({
                 onRestartCam();
               }
             }}
-            className="px-2 sm:px-2.5 py-1 text-[11px] font-semibold rounded border border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25 flex items-center gap-1 cursor-pointer font-mono-tabular whitespace-nowrap shrink-0"
+            aria-label={
+              activeArea === 'cad'
+                ? 'Reiniciar geometria CAD'
+                : activeArea === 'cae'
+                  ? 'Reiniciar estudo CAE'
+                  : 'Reiniciar processo CAM'
+            }
+            className="min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 px-2 sm:px-2.5 py-1 text-[11px] font-semibold rounded-xl sm:rounded-lg border border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25 flex items-center justify-center gap-1 cursor-pointer font-mono-tabular whitespace-nowrap shrink-0"
             title={
               activeArea === 'cad'
                 ? 'Reiniciar apenas geometria CAD e features (sem zerar CAM/CAE)'
@@ -464,7 +483,7 @@ export const AgentVoiceCommandBar: React.FC<AgentVoiceCommandBarProps> = ({
                   : 'Reiniciar processo produtivo CAM do zero com prova VUC'
             }
           >
-            <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+            <RotateCcw className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
             <span className="hidden sm:inline">
               {activeArea === 'cad'
                 ? 'Reiniciar CAD'
@@ -472,22 +491,16 @@ export const AgentVoiceCommandBar: React.FC<AgentVoiceCommandBarProps> = ({
                   ? 'Reiniciar CAE'
                   : 'Reiniciar CAM'}
             </span>
-            <span className="sm:hidden">
-              {activeArea === 'cad'
-                ? 'Zero CAD'
-                : activeArea === 'cae'
-                  ? 'Zero CAE'
-                  : 'Zero CAM'}
-            </span>
-            {activeArea === 'cad' && cadResetCount > 0 && <span>#{cadResetCount}</span>}
-            {activeArea === 'cae' && caeResetCount > 0 && <span>#{caeResetCount}</span>}
-            {activeArea === 'cam' && camRestartCount > 0 && <span>#{camRestartCount}</span>}
+            {activeArea === 'cad' && cadResetCount > 0 && <span className="hidden sm:inline">#{cadResetCount}</span>}
+            {activeArea === 'cae' && caeResetCount > 0 && <span className="hidden sm:inline">#{caeResetCount}</span>}
+            {activeArea === 'cam' && camRestartCount > 0 && <span className="hidden sm:inline">#{camRestartCount}</span>}
           </button>
 
           <button
             type="button"
             onClick={() => setBarExpanded((v) => !v)}
-            className="p-1 rounded border border-white/12 bg-[#141a24] text-slate-400 hover:text-white cursor-pointer"
+            aria-label="Expandir campo de comando do agente"
+            className="min-h-[38px] min-w-[38px] md:min-h-0 md:min-w-0 p-1.5 rounded-lg border border-white/12 bg-[#141a24] text-slate-400 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
             title="Expandir prompt de voz / texto para agente"
           >
             {barExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
