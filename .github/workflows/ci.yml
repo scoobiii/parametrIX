@@ -43,7 +43,7 @@ jobs:
       - name: Verify Node >= 24.15.0 and Environment Contracts
         run: |
           node --version
-          node -e "const [maj,min]=process.versions.node.split('.').map(Number); if (maj < 24 || (maj === 24 && min < 12)) { console.error('Node.js >=24.15.0 is required'); process.exit(1); }"
+          node -e "const [maj,min]=process.versions.node.split('.').map(Number); if (maj < 24 || (maj === 24 && min < 15)) { console.error('Node.js >=24.15.0 is required'); process.exit(1); }"
           grep -q "data/parametrix.db" .gitignore
 
       - name: TypeScript Strict Check (lint)
