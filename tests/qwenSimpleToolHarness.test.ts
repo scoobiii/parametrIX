@@ -401,14 +401,14 @@ describe('Qwen 0.5B + SimpleTool Harness Kernel', () => {
   });
 
   it('repete a decisão semântica do SimpleTool com entrada congelada (sem chamar Qwen)', () => {
-    const projects = listHarnessDynamicProjects([
+    const dynamicProjects = listHarnessDynamicProjects([
       { id: 'honda-tornado-boxxer-adapter', name: 'Honda Tornado BoXXer adapter' },
     ]);
     const input = {
       layer: 'cad' as const,
       prompt: 'abrir projeto Honda Tornado BoXXer adapter',
       engineId: 'local-llm' as const,
-      projects,
+      projects: dynamicProjects,
       context: baseContext,
     };
     const first = executeQwenSimpleToolHarness(input);

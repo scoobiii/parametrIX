@@ -31,8 +31,29 @@ export function buildCamOpenApiSpec(baseUrl: string) {
       },
     ],
     paths: {
+      '/health': {
+        get: {
+          operationId: 'getHealthStatus',
+          tags: ['Frostbite 1MW & VUC'],
+          summary: 'Healthcheck do servidor ParametrIX para Cloud Run e Docker',
+          responses: { '200': { description: 'Servidor saudável.' } },
+        },
+      },
+      '/api/connectors/bundle': {
+        get: {
+          operationId: 'getConnectorsBundle',
+          tags: ['CAD Translators & MCP'],
+          summary: 'Gera manifesto TWA/App Mobile e conectores para Claude, Manus e ChatGPT/GPT',
+          parameters: [
+            { name: 'packageId', in: 'query', required: false, schema: { type: 'string' } },
+            { name: 'sha256', in: 'query', required: false, schema: { type: 'string' } },
+          ],
+          responses: { '200': { description: 'Pacote unificado mobile e conectores externos.' } },
+        },
+      },
       '/api/cam/programs': {
         get: {
+          operationId: 'listCamPrograms',
           tags: ['CAM Programs (Datacenter & Humanoides)'],
           summary: 'Lista processos CAM pré-programados (Datacenter e Robôs Humanoides)',
           parameters: [
@@ -61,6 +82,7 @@ export function buildCamOpenApiSpec(baseUrl: string) {
       },
       '/api/cam/services': {
         get: {
+          operationId: 'listCamServices',
           tags: ['CAM Services (Upload · URL · API)'],
           summary: 'Lista serviços CAM persistidos no SQLite com hash VUC',
           responses: {
@@ -70,6 +92,7 @@ export function buildCamOpenApiSpec(baseUrl: string) {
           },
         },
         post: {
+          operationId: 'submitCamService',
           tags: ['CAM Services (Upload · URL · API)'],
           summary: 'Envia um novo serviço CAM via Upload de Arquivo, URL ou API JSON',
           description:
@@ -123,6 +146,7 @@ export function buildCamOpenApiSpec(baseUrl: string) {
       },
       '/api/cam/services/{id}/restart': {
         post: {
+          operationId: 'restartCamService',
           tags: ['CAM Services (Upload · URL · API)'],
           summary: 'Reinicia um serviço CAM do começo ao fim (0% → 100%)',
           parameters: [
@@ -142,6 +166,7 @@ export function buildCamOpenApiSpec(baseUrl: string) {
       },
       '/api/vuc/verify': {
         post: {
+          operationId: 'verifyVucLedger',
           tags: ['Frostbite 1MW & VUC'],
           summary: 'Registra e valida hash determinístico SHA-256 VUC no SQLite',
           requestBody: {
@@ -164,15 +189,49 @@ export function buildCamOpenApiSpec(baseUrl: string) {
       },
       '/api/cad/llm-briefing': {
         post: {
+          operationId: 'cadInspectLlmBriefing',
           tags: ['CAD Translators & MCP'],
           summary: 'Converte arquivos .IPT/.STEP em briefing compacto (<600 tokens) para LLMs',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    filename: { type: 'string', example: 'turbina.stp' },
+                    base64Data: { type: 'string' },
+                    url: { type: 'string' },
+                  },
+                },
+              },
+            },
+          },
           responses: { '200': { description: 'Briefing geométrico estruturado.' } },
         },
       },
       '/api/mcp': {
         post: {
+          operationId: 'executeMcpJsonRpc',
           tags: ['CAD Translators & MCP'],
           summary: 'Endpoint MCP JSON-RPC 2.0 (initialize, tools/list, tools/call)',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['jsonrpc', 'method'],
+                  properties: {
+                    jsonrpc: { type: 'string', example: '2.0' },
+                    id: { type: 'integer', example: 1 },
+                    method: { type: 'string', example: 'tools/list' },
+                    params: { type: 'object' },
+                  },
+                },
+              },
+            },
+          },
           responses: { '200': { description: 'Resposta JSON-RPC 2.0.' } },
         },
       },

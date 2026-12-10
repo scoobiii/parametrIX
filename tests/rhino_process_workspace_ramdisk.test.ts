@@ -587,7 +587,7 @@ describe('ramdiskMcpAccelerator ephemeral worker & Colab/GCloud bridge', () => {
       await expect(
         startRamdiskMcpWorker('timeout-worker', tmpRoot, {
           workerScriptOverride: 'process.stdout.write("partial-no-newline"); setInterval(() => {}, 1000);',
-          readyTimeoutMs: 250,
+          readyTimeoutMs: 900,
         })
       ).rejects.toThrow(/Timeout/);
 

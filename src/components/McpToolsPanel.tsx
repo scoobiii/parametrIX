@@ -1,23 +1,53 @@
 import React, { useRef, useState } from 'react';
 import {
   Activity,
+  Banknote,
+  BarChart3,
   Bot,
   Box,
   Check,
   Copy,
+  CreditCard,
+  Database,
+  Download,
+  Factory,
+  FileText,
   FileUp,
   Globe,
   HardDrive,
+  Landmark,
   Link2,
   Loader2,
+  Lock,
+  MessageCircle,
+  Network,
+  Package,
+  PenTool,
   Play,
+  Plug,
+  Radar,
+  Receipt,
+  Repeat,
   Send,
   ShieldCheck,
+  Smartphone,
+  Sparkles,
   Terminal,
   Trash2,
+  Truck,
   Wrench,
+  Zap,
 } from 'lucide-react';
 import { SEGMENT_CATALOG } from '../kernel/componentClassifier';
+import {
+  ECOSYSTEM_20_CONNECTORS,
+  type ConnectorClientTarget,
+  type EcosystemConnectorCategory,
+  type EcosystemConnectorId,
+  buildEcosystemConnectorPayload,
+  buildUnifiedConnectorsBundle,
+} from '../kernel/mobileConnectors';
+import { PWAInstallButton } from './PWAInstallBanner';
 import { verifyFormalVucAndNotify } from '../kernel/vucToastNotifier';
 import type { FormalVucCertificate } from '../types/cad';
 import {
@@ -50,6 +80,19 @@ interface McpToolsPanelProps {
   chatMessages: AgentChatMessage[];
   onAddChatMessage: (msg: AgentChatMessage) => void;
   onOpenViewport: () => void;
+  requestedSubView?: 'agent' | 'rpc' | 'connectors';
+  requestedSubViewTrigger?: number;
+  liveQuoteSummary?: {
+    batchQty: number;
+    unitPriceBrl: number | null;
+    batchTotalBrl: number | null;
+    freightBrl: number | null;
+    cargoMassKg: number;
+    commercialDisclosureBlocked: boolean;
+    modelCode: string;
+    partName: string;
+  };
+  onOpenErpMonetization?: () => void;
 }
 
 const MCP_CLIENT_CONFIG = JSON.stringify(
@@ -108,6 +151,29 @@ function extractToolPayloadFromLog(log: McpExecutionLog): Record<string, unknown
   return { raw: log.responseJson };
 }
 
+const ECOSYSTEM_ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
+  'credit-card': CreditCard,
+  landmark: Landmark,
+  banknote: Banknote,
+  repeat: Repeat,
+  receipt: Receipt,
+  'bar-chart-3': BarChart3,
+  package: Package,
+  truck: Truck,
+  factory: Factory,
+  radar: Radar,
+  'pen-tool': PenTool,
+  'file-text': FileText,
+  lock: Lock,
+  'shield-check': ShieldCheck,
+  plug: Plug,
+  database: Database,
+  network: Network,
+  zap: Zap,
+  'message-circle': MessageCircle,
+  wrench: Wrench,
+};
+
 export const McpToolsPanel: React.FC<McpToolsPanelProps> = ({
   runtimeContext,
   ragDocs,
@@ -116,10 +182,37 @@ export const McpToolsPanel: React.FC<McpToolsPanelProps> = ({
   chatMessages,
   onAddChatMessage,
   onOpenViewport,
+  requestedSubView,
+  requestedSubViewTrigger = 0,
+  liveQuoteSummary,
+  onOpenErpMonetization,
 }) => {
-  const [subView, setSubView] = useState<'agent' | 'rpc'>('agent');
+  const [subView, setSubView] = useState<'agent' | 'rpc' | 'connectors'>(
+    requestedSubView ?? 'agent'
+  );
   // Mobile pane switcher prevents side-by-side column crushing on phones
   const [mobilePane, setMobilePane] = useState<'left' | 'right'>('right');
+  const [connectorTarget, setConnectorTarget] = useState<ConnectorClientTarget>('claude');
+  const [connectorOrigin, setConnectorOrigin] = useState<string>(() =>
+    typeof window !== 'undefined' ? window.location.origin : 'https://parametrix-cad-studio.run.app'
+  );
+  const [androidPackageId, setAndroidPackageId] = useState<string>('br.com.parametrix.studio');
+  const [androidSha256, setAndroidSha256] = useState<string>('');
+  const [connectorCopiedKey, setConnectorCopiedKey] = useState<string | null>(null);
+  const [connectorProbeResult, setConnectorProbeResult] = useState<string | null>(null);
+  const [connectorProbeBusy, setConnectorProbeBusy] = useState(false);
+  const [ecosystemFilter, setEcosystemFilter] = useState<'all' | EcosystemConnectorCategory>('all');
+  const [selectedEcoId, setSelectedEcoId] = useState<EcosystemConnectorId>('mollie');
+  const [ecoWebhookUrl, setEcoWebhookUrl] = useState<string>('');
+  const [ecoExecBusy, setEcoExecBusy] = useState(false);
+  const [ecoDispatchedIds, setEcoDispatchedIds] = useState<Record<string, string>>({});
+  const [ecoLastResponse, setEcoLastResponse] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (requestedSubView) {
+      setSubView(requestedSubView);
+    }
+  }, [requestedSubView, requestedSubViewTrigger]);
 
   // RAG ingestion state
   const [urlInput, setUrlInput] = useState('');
@@ -667,31 +760,52 @@ export const McpToolsPanel: React.FC<McpToolsPanelProps> = ({
   return (
     <div className="w-full h-full flex flex-col bg-[#0b0e14] overflow-hidden">
       {/* Top Sub-navigation Bar + Segment Selector */}
-      <div className="px-3 sm:px-5 py-2.5 border-b border-white/10 bg-[#111620] flex flex-wrap items-center justify-between gap-2.5 shrink-0">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="px-3 sm:px-5 py-2 border-b border-white/10 bg-[#111620] flex items-center justify-between gap-2 overflow-x-auto scrollbar-none shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap shrink-0">
           <button
             type="button"
             onClick={() => setSubView('agent')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+            aria-label="Agente RAG + MCP"
+            title="Agente RAG + MCP"
+            className={`min-h-[40px] sm:min-h-0 flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold rounded-xl transition-colors cursor-pointer shrink-0 ${
               subView === 'agent'
                 ? 'bg-sky-500 text-slate-950'
                 : 'bg-[#0c1017] border border-white/10 text-slate-300 hover:text-white'
             }`}
           >
+            <span aria-hidden="true">🤖</span>
             <Bot className="w-3.5 h-3.5" />
-            Agente RAG + MCP
+            <span className="hidden sm:inline">Agente RAG + MCP</span>
           </button>
           <button
             type="button"
             onClick={() => setSubView('rpc')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+            aria-label={`Console JSON-RPC (${MCP_TOOLS_CATALOG.length} ferramentas)`}
+            title={`JSON-RPC (${MCP_TOOLS_CATALOG.length})`}
+            className={`min-h-[40px] sm:min-h-0 flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold rounded-xl transition-colors cursor-pointer shrink-0 ${
               subView === 'rpc'
                 ? 'bg-amber-500 text-slate-950'
                 : 'bg-[#0c1017] border border-white/10 text-slate-300 hover:text-white'
             }`}
           >
+            <span aria-hidden="true">⚡</span>
             <Terminal className="w-3.5 h-3.5" />
-            JSON-RPC ({MCP_TOOLS_CATALOG.length})
+            <span className="hidden sm:inline">JSON-RPC ({MCP_TOOLS_CATALOG.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubView('connectors')}
+            aria-label="20 Conectores Ecossistema e App Mobile"
+            title="Conectores Ecossistema (20) · Monetização · App"
+            className={`min-h-[40px] sm:min-h-0 flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold rounded-xl transition-colors cursor-pointer shrink-0 ${
+              subView === 'connectors'
+                ? 'bg-emerald-500 text-slate-950'
+                : 'bg-[#0c1017] border border-emerald-500/35 text-emerald-200 hover:text-white'
+            }`}
+          >
+            <span aria-hidden="true">🧩</span>
+            <Smartphone className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Conectores (20) &amp; App</span>
           </button>
 
           {/* Segment Selector for Segment-Specific MCP Tools & Standards */}
@@ -699,11 +813,11 @@ export const McpToolsPanel: React.FC<McpToolsPanelProps> = ({
             aria-label="Segmento de aplicação para MCP Tools"
             value={activeSegment}
             onChange={(e) => runtimeContext.onSetSegment(e.target.value as ApplicationSegment)}
-            className="px-2.5 py-1.5 text-xs bg-[#0c1017] border border-emerald-500/35 text-emerald-200 rounded-lg focus:outline-none focus:border-emerald-400"
+            className="min-h-[40px] sm:min-h-0 px-2 py-1.5 text-xs bg-[#0c1017] border border-emerald-500/35 text-emerald-200 rounded-xl focus:outline-none focus:border-emerald-400 shrink-0"
           >
             {SEGMENT_CATALOG.map((seg) => (
               <option key={seg.id} value={seg.id}>
-                Seg: {seg.shortLabel}
+                {seg.shortLabel}
               </option>
             ))}
           </select>
@@ -711,70 +825,540 @@ export const McpToolsPanel: React.FC<McpToolsPanelProps> = ({
           <button
             type="button"
             onClick={onOpenViewport}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-sky-500/15 border border-sky-400/40 text-sky-200 hover:bg-sky-500/25 rounded-lg cursor-pointer"
+            aria-label="Abrir Editor 3D"
+            title="Editor 3D"
+            className="min-h-[40px] sm:min-h-0 flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium bg-sky-500/15 border border-sky-400/40 text-sky-200 hover:bg-sky-500/25 rounded-xl cursor-pointer shrink-0"
           >
+            <span aria-hidden="true">🧊</span>
             <Box className="w-3.5 h-3.5" />
-            Editor 3D
+            <span className="hidden sm:inline">Editor 3D</span>
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono-tabular text-slate-300">
-          <span className="hidden sm:inline truncate max-w-[200px] text-sky-300">
-            {partProfile.manufacturer}
-          </span>
-          <span>
-            Peça: <strong className="text-amber-300">{runtimeContext.display.isolationTarget}</strong>
-          </span>
-          <span>
-            σ: <strong className="text-rose-300">{feaResult.maxStressMpa} MPa</strong>
-          </span>
-          <span>
-            SF:{' '}
-            <strong
-              className={
-                feaResult.status === 'seguro'
-                  ? 'text-emerald-400'
-                  : feaResult.status === 'alerta'
-                    ? 'text-amber-400'
-                    : 'text-rose-400'
-              }
-            >
-              {feaResult.safetyFactor}
-            </strong>
-          </span>
-          <span>
-            RAG: <strong className="text-sky-300">{ragDocs.length}</strong>
-          </span>
-        </div>
+        {subView !== 'connectors' && (
+          <div className="hidden md:flex flex-wrap items-center gap-3 text-[11px] font-mono-tabular text-slate-300 shrink-0">
+            <span className="truncate max-w-[200px] text-sky-300">
+              {partProfile.manufacturer}
+            </span>
+            <span>
+              Peça: <strong className="text-amber-300">{runtimeContext.display.isolationTarget}</strong>
+            </span>
+            <span>
+              σ: <strong className="text-rose-300">{feaResult.maxStressMpa} MPa</strong>
+            </span>
+            <span>
+              SF:{' '}
+              <strong
+                className={
+                  feaResult.status === 'seguro'
+                    ? 'text-emerald-400'
+                    : feaResult.status === 'alerta'
+                      ? 'text-amber-400'
+                      : 'text-rose-400'
+                }
+              >
+                {feaResult.safetyFactor}
+              </strong>
+            </span>
+            <span>
+              RAG: <strong className="text-sky-300">{ragDocs.length}</strong>
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Mobile Sub-Pane Switcher (< md only) */}
-      <div className="flex md:hidden border-b border-white/10 bg-[#0e131c] px-3 py-1.5 gap-2 shrink-0">
-        <button
-          type="button"
-          onClick={() => setMobilePane('right')}
-          className={`flex-1 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
-            mobilePane === 'right'
-              ? 'bg-sky-500/20 border border-sky-400/50 text-sky-200'
-              : 'text-slate-400'
-          }`}
-        >
-          {subView === 'agent' ? 'Chat Agente + FEA' : 'Execução JSON-RPC'}
-        </button>
-        <button
-          type="button"
-          onClick={() => setMobilePane('left')}
-          className={`flex-1 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
-            mobilePane === 'left'
-              ? 'bg-sky-500/20 border border-sky-400/50 text-sky-200'
-              : 'text-slate-400'
-          }`}
-        >
-          {subView === 'agent' ? `Upload / RAG (${ragDocs.length})` : 'Catálogo MCP'}
-        </button>
-      </div>
+      {subView !== 'connectors' && (
+        <div className="flex md:hidden border-b border-white/10 bg-[#0e131c] px-3 py-1.5 gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setMobilePane('right')}
+            className={`flex-1 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
+              mobilePane === 'right'
+                ? 'bg-sky-500/20 border border-sky-400/50 text-sky-200'
+                : 'text-slate-400'
+            }`}
+          >
+            {subView === 'agent' ? 'Chat Agente + FEA' : 'Execução JSON-RPC'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobilePane('left')}
+            className={`flex-1 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
+              mobilePane === 'left'
+                ? 'bg-sky-500/20 border border-sky-400/50 text-sky-200'
+                : 'text-slate-400'
+            }`}
+          >
+            {subView === 'agent' ? `Upload / RAG (${ragDocs.length})` : 'Catálogo MCP'}
+          </button>
+        </div>
+      )}
 
-      {subView === 'agent' ? (
+      {subView === 'connectors' ? (() => {
+        const unifiedBundle = buildUnifiedConnectorsBundle({
+          baseUrl: connectorOrigin,
+          packageId: androidPackageId,
+          sha256Fingerprint: androidSha256,
+        });
+        const activeConnector = unifiedBundle.connectors[connectorTarget];
+        const filteredEcoConnectors = ECOSYSTEM_20_CONNECTORS.filter(
+          (item) => ecosystemFilter === 'all' || item.category === ecosystemFilter
+        );
+        const activeEco =
+          ECOSYSTEM_20_CONNECTORS.find((item) => item.id === selectedEcoId) ??
+          ECOSYSTEM_20_CONNECTORS[0];
+        const liveEcoPayload = buildEcosystemConnectorPayload(activeEco.id, {
+          baseUrl: unifiedBundle.baseUrl,
+          partName: liveQuoteSummary?.partName ?? partProfile.partName,
+          modelCode: liveQuoteSummary?.modelCode ?? partProfile.modelCode,
+          segment: activeSegment,
+          machineType: runtimeContext.camSettings.machineType,
+          batchQty: liveQuoteSummary?.batchQty ?? 1,
+          unitPriceBrl: liveQuoteSummary?.unitPriceBrl ?? 0,
+          batchTotalBrl: liveQuoteSummary?.batchTotalBrl ?? 0,
+          freightBrl: liveQuoteSummary?.freightBrl ?? 0,
+          cargoMassKg: liveQuoteSummary?.cargoMassKg ?? feaResult.totalMassKg,
+          safetyFactor: feaResult.safetyFactor,
+          commercialDisclosureBlocked: liveQuoteSummary?.commercialDisclosureBlocked ?? false,
+        });
+        const liveEcoPayloadJson = JSON.stringify(liveEcoPayload, null, 2);
+
+        const copyValue = async (key: string, value: string) => {
+          try {
+            await navigator.clipboard.writeText(value);
+            setConnectorCopiedKey(key);
+            setTimeout(() => setConnectorCopiedKey(null), 1800);
+          } catch {
+            // Clipboard permission fallback
+          }
+        };
+
+        const downloadJsonArtifact = (filename: string, contents: string) => {
+          const blob = new Blob([contents], { type: 'application/json;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = filename;
+          a.click();
+          URL.revokeObjectURL(url);
+        };
+
+        const executeEcosystemConnector = async () => {
+          setEcoExecBusy(true);
+          try {
+            const resp = await fetch('/api/connectors/execute', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                connectorId: activeEco.id,
+                webhookUrl: ecoWebhookUrl.trim() || undefined,
+                context: {
+                  baseUrl: unifiedBundle.baseUrl,
+                  partName: liveQuoteSummary?.partName ?? partProfile.partName,
+                  modelCode: liveQuoteSummary?.modelCode ?? partProfile.modelCode,
+                  segment: activeSegment,
+                  machineType: runtimeContext.camSettings.machineType,
+                  batchQty: liveQuoteSummary?.batchQty ?? 1,
+                  unitPriceBrl: liveQuoteSummary?.unitPriceBrl ?? 0,
+                  batchTotalBrl: liveQuoteSummary?.batchTotalBrl ?? 0,
+                  freightBrl: liveQuoteSummary?.freightBrl ?? 0,
+                  cargoMassKg: liveQuoteSummary?.cargoMassKg ?? feaResult.totalMassKg,
+                  safetyFactor: feaResult.safetyFactor,
+                  commercialDisclosureBlocked: liveQuoteSummary?.commercialDisclosureBlocked ?? false,
+                },
+              }),
+            });
+            const data = (await resp.json()) as {
+              ok?: boolean;
+              vucCertificate?: FormalVucCertificate;
+              webhookDelivery?: Record<string, unknown>;
+              payload?: Record<string, unknown>;
+              error?: string;
+            };
+            if (data.vucCertificate) {
+              void verifyFormalVucAndNotify(data.vucCertificate, {
+                domain: `CONNECTOR_${activeEco.id.toUpperCase()}`,
+              });
+              setEcoDispatchedIds((prev) => ({
+                ...prev,
+                [activeEco.id]: data.vucCertificate?.vuc_id ?? 'PASS',
+              }));
+            }
+            setEcoLastResponse(JSON.stringify(data, null, 2));
+          } catch (err) {
+            setEcoLastResponse(
+              JSON.stringify(
+                { error: err instanceof Error ? err.message : String(err) },
+                null,
+                2
+              )
+            );
+          } finally {
+            setEcoExecBusy(false);
+          }
+        };
+
+        const runConnectorHealthProbe = async () => {
+          setConnectorProbeBusy(true);
+          try {
+            const params = new URLSearchParams({
+              baseUrl: unifiedBundle.baseUrl,
+              packageId: unifiedBundle.mobileApp.packageId,
+            });
+            if (androidSha256.trim()) params.set('sha256', androidSha256.trim());
+            const [bundleResp, healthResp, catalogResp] = await Promise.all([
+              fetch(`/api/connectors/bundle?${params.toString()}`),
+              fetch('/health'),
+              fetch('/api/connectors/catalog'),
+            ]);
+            const healthJson = healthResp.ok ? await healthResp.json() : { status: `HTTP ${healthResp.status}` };
+            const bundleJson = bundleResp.ok ? await bundleResp.json() : { status: `HTTP ${bundleResp.status}` };
+            const catalogJson = catalogResp.ok ? await catalogResp.json() : { total: 0 };
+            setConnectorProbeResult(
+              JSON.stringify(
+                {
+                  health: healthJson,
+                  bundleSchema: bundleJson.schema,
+                  ecosystemConnectors: catalogJson.total,
+                  profile: bundleJson.recursiveMobile?.profile,
+                  keystoreStatus: bundleJson.mobileApp?.keystoreStatus,
+                  aiClients: Object.keys(bundleJson.connectors ?? {}),
+                },
+                null,
+                2
+              )
+            );
+          } catch (err) {
+            setConnectorProbeResult(`Erro de rede: ${err instanceof Error ? err.message : String(err)}`);
+          } finally {
+            setConnectorProbeBusy(false);
+          }
+        };
+
+        const ActiveEcoIcon = ECOSYSTEM_ICON_MAP[activeEco.iconKey] ?? Zap;
+
+        return (
+          <div className="flex-1 overflow-y-auto p-3 sm:p-5 space-y-4">
+            {/* Zero-Text Emoji + Icon Hub (20 Real CAD/CAE/CAM + Monetization Connectors) */}
+            <div className="bg-[#111620] border border-white/10 rounded-2xl p-3 sm:p-4 space-y-3">
+              {/* Top Icon+Emoji Filter & Action Bar (0-Text Controls) */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5" role="group" aria-label="Filtrar 20 conectores por categoria">
+                  {(
+                    [
+                      { id: 'all', emoji: '✨', icon: Sparkles, label: 'Todos os 20 conectores' },
+                      { id: 'monetize', emoji: '💰', icon: CreditCard, label: 'Monetização e pagamentos CAD/CAM' },
+                      { id: 'logistics', emoji: '📦', icon: Truck, label: 'Logística e entrega de peças' },
+                      { id: 'legal', emoji: '⚖️', icon: ShieldCheck, label: 'Contratos, assinatura e prova VUC' },
+                      { id: 'engineering', emoji: '⚙️', icon: Plug, label: 'APIs CAD/CAE/CAM, SQL e WhatsApp' },
+                    ] as const
+                  ).map((cat) => {
+                    const CatIcon = cat.icon;
+                    const active = ecosystemFilter === cat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setEcosystemFilter(cat.id)}
+                        aria-label={cat.label}
+                        title={cat.label}
+                        className={`min-h-[44px] min-w-[44px] px-2.5 rounded-xl border inline-flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-emerald-500/20 border-emerald-400 text-emerald-100'
+                            : 'bg-[#080a0f] border-white/10 text-slate-300 hover:border-white/25'
+                        }`}
+                      >
+                        <span className="text-base leading-none" aria-hidden="true">{cat.emoji}</span>
+                        <CatIcon className="w-3.5 h-3.5 opacity-80" aria-hidden="true" />
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <PWAInstallButton compact />
+                  {onOpenErpMonetization && (
+                    <button
+                      type="button"
+                      onClick={onOpenErpMonetization}
+                      aria-label="Abrir painel completo de monetização ERP/CRM"
+                      title="Abrir painel ERP, orçamento e cobrança"
+                      className="min-h-[44px] min-w-[44px] px-2.5 rounded-xl bg-amber-500/15 border border-amber-400/45 text-amber-200 hover:bg-amber-500/25 inline-flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <span className="text-base leading-none" aria-hidden="true">🪙</span>
+                      <Banknote className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void runConnectorHealthProbe()}
+                    disabled={connectorProbeBusy}
+                    aria-label="Validar endpoints reais dos conectores e servidor"
+                    title="Validar /health, /api/connectors/catalog e /api/connectors/bundle"
+                    className="min-h-[44px] min-w-[44px] px-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
+                  >
+                    {connectorProbeBusy ? (
+                      <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <>
+                        <span className="text-base leading-none" aria-hidden="true">✅</span>
+                        <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* 20 Ecosystem Connector Tiles — Strictly 0 Visible Text (Emoji + Icon Only) */}
+              <div
+                className="grid grid-cols-4 sm:grid-cols-5 lg:grid-cols-10 gap-2"
+                role="grid"
+                aria-label="Grade de 20 conectores visuais com ícones e emojis"
+              >
+                {filteredEcoConnectors.map((conn) => {
+                  const TileIcon = ECOSYSTEM_ICON_MAP[conn.iconKey] ?? Zap;
+                  const isSelected = activeEco.id === conn.id;
+                  const isExecuted = Boolean(ecoDispatchedIds[conn.id]);
+                  return (
+                    <button
+                      key={conn.id}
+                      type="button"
+                      onClick={() => setSelectedEcoId(conn.id)}
+                      aria-label={`${conn.name} · ${conn.category} · ${conn.transport}`}
+                      title={`${conn.name} (${conn.transport})`}
+                      className={`relative min-h-[60px] rounded-2xl border flex items-center justify-center transition-transform active:scale-95 cursor-pointer ${
+                        isSelected
+                          ? 'bg-sky-500/20 border-sky-400 shadow-sm'
+                          : isExecuted
+                            ? 'bg-emerald-500/10 border-emerald-400/50'
+                            : 'bg-[#080a0f] border-white/10 hover:border-white/25'
+                      }`}
+                    >
+                      <span className="text-2xl leading-none select-none" aria-hidden="true">
+                        {conn.emoji}
+                      </span>
+                      <TileIcon
+                        className={`w-3 h-3 absolute bottom-1.5 right-1.5 ${
+                          isSelected ? 'text-sky-300' : 'text-slate-400'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      {conn.monetizes && (
+                        <span
+                          className="text-[10px] leading-none absolute top-1.5 left-1.5"
+                          aria-hidden="true"
+                        >
+                          💵
+                        </span>
+                      )}
+                      {isExecuted && (
+                        <Check
+                          className="w-3 h-3 text-emerald-400 absolute top-1.5 right-1.5"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Action Sheet for Tapped Connector */}
+              <div className="p-3 bg-[#080a0f] border border-white/10 rounded-xl space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-xl leading-none" aria-hidden="true">{activeEco.emoji}</span>
+                    <ActiveEcoIcon className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
+                    <span className="text-xs font-semibold text-slate-100 truncate">
+                      {activeEco.name}
+                    </span>
+                    <span className="text-[11px] font-mono-tabular text-slate-400 truncate">
+                      · {activeEco.transport}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={ecoExecBusy}
+                      onClick={() => void executeEcosystemConnector()}
+                      aria-label={`Executar conector ${activeEco.name} com prova VUC`}
+                      title={`Disparar ${activeEco.name} via /api/connectors/execute + VUC Ed25519`}
+                      className="min-h-[42px] px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 inline-flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      {ecoExecBusy ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <>
+                          <span aria-hidden="true">⚡</span>
+                          <Zap className="w-3.5 h-3.5" aria-hidden="true" />
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void copyValue(`eco-${activeEco.id}`, liveEcoPayloadJson)}
+                      aria-label={`Copiar payload JSON de ${activeEco.name}`}
+                      title="Copiar payload CAD/CAM/Monetização"
+                      className="min-h-[42px] min-w-[42px] px-2.5 rounded-xl bg-[#111620] border border-white/15 hover:border-sky-400 text-slate-200 inline-flex items-center justify-center cursor-pointer"
+                    >
+                      {connectorCopiedKey === `eco-${activeEco.id}` ? (
+                        <Check className="w-4 h-4 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-4 h-4" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => downloadJsonArtifact(`${activeEco.id}-parametrix.json`, liveEcoPayloadJson)}
+                      aria-label={`Baixar configuração JSON de ${activeEco.name}`}
+                      title={`Baixar ${activeEco.id}-parametrix.json`}
+                      className="min-h-[42px] min-w-[42px] px-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 inline-flex items-center justify-center cursor-pointer"
+                    >
+                      <Download className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="url"
+                    aria-label="URL de Webhook HTTPS opcional para despacho real"
+                    value={ecoWebhookUrl}
+                    onChange={(e) => setEcoWebhookUrl(e.target.value)}
+                    placeholder={`Webhook HTTPS ${activeEco.name} (opcional)`}
+                    className="flex-1 min-h-[40px] px-3 py-1.5 text-xs font-mono-tabular bg-[#111620] border border-white/12 rounded-lg text-slate-100 focus:outline-none focus:border-sky-400"
+                  />
+                  <div className="flex items-center gap-2 px-3 py-1.5 bg-[#111620] border border-white/10 rounded-lg text-[11px] font-mono-tabular text-emerald-300 shrink-0">
+                    <span aria-hidden="true">💰</span>
+                    <span>
+                      {liveQuoteSummary?.commercialDisclosureBlocked
+                        ? 'FROSTBITE_NDA'
+                        : `R$ ${(liveQuoteSummary?.batchTotalBrl ?? 0).toFixed(2)}`}
+                    </span>
+                  </div>
+                </div>
+
+                <pre className="p-2.5 bg-[#05070B] border border-white/10 rounded-lg font-mono-tabular text-[11px] text-slate-200 max-h-40 overflow-auto">
+                  {ecoLastResponse ?? liveEcoPayloadJson}
+                </pre>
+              </div>
+            </div>
+
+            {connectorProbeResult && (
+              <pre className="p-3 bg-[#080a0f] border border-emerald-500/30 rounded-xl font-mono-tabular text-[11px] text-emerald-300 overflow-x-auto">
+                {connectorProbeResult}
+              </pre>
+            )}
+
+            {/* 4 Zero-Text Emoji+Icon AI & Mobile Targets (Claude, Manus, GPT, App Android) */}
+            <div className="grid grid-cols-4 gap-2" role="tablist" aria-label="Clientes MCP e App Android">
+              {(
+                [
+                  { id: 'claude', emoji: '🤖', icon: Bot, label: 'Claude App/Web/Desktop MCP' },
+                  { id: 'manus', emoji: '🦾', icon: Sparkles, label: 'Manus Streamable MCP' },
+                  { id: 'gpt', emoji: '🧠', icon: Plug, label: 'ChatGPT OpenAPI Actions + MCP' },
+                  { id: 'app', emoji: '📱', icon: Smartphone, label: 'App Mobile PWA / TWA .aab' },
+                ] as const
+              ).map((opt) => {
+                const OptIcon = opt.icon;
+                const active = connectorTarget === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    aria-label={opt.label}
+                    title={opt.label}
+                    onClick={() => setConnectorTarget(opt.id)}
+                    className={`min-h-[56px] rounded-2xl border flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-sky-500/20 border-sky-400 text-slate-100'
+                        : 'bg-[#111620] border-white/10 text-slate-300 hover:border-white/25'
+                    }`}
+                  >
+                    <span className="text-xl leading-none" aria-hidden="true">{opt.emoji}</span>
+                    <OptIcon className="w-4 h-4 opacity-80" aria-hidden="true" />
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Active AI / TWA Bundle Inspector + Mobile Params */}
+            <div className="bg-[#111620] border border-white/10 rounded-2xl p-3 sm:p-4 space-y-3">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                <input
+                  id="connector-base-url"
+                  aria-label="URL Base Pública Cloud Run ou Domínio"
+                  type="url"
+                  value={connectorOrigin}
+                  onChange={(e) => setConnectorOrigin(e.target.value)}
+                  placeholder="https://..."
+                  className="w-full min-h-[42px] px-3 py-1.5 text-xs font-mono-tabular bg-[#080a0f] border border-white/15 rounded-lg text-slate-100 focus:outline-none focus:border-sky-400"
+                />
+                <input
+                  id="android-pkg-id"
+                  aria-label="Android Package ID para Play Store"
+                  type="text"
+                  value={androidPackageId}
+                  onChange={(e) => setAndroidPackageId(e.target.value)}
+                  placeholder="br.com.parametrix.studio"
+                  className="w-full min-h-[42px] px-3 py-1.5 text-xs font-mono-tabular bg-[#080a0f] border border-white/15 rounded-lg text-slate-100 focus:outline-none focus:border-sky-400"
+                />
+                <input
+                  id="android-sha256"
+                  aria-label="SHA-256 Keystore Release"
+                  type="text"
+                  value={androidSha256}
+                  onChange={(e) => setAndroidSha256(e.target.value)}
+                  placeholder="SHA-256 Keystore (.aab)"
+                  className="w-full min-h-[42px] px-3 py-1.5 text-xs font-mono-tabular bg-[#080a0f] border border-white/15 rounded-lg text-slate-100 focus:outline-none focus:border-sky-400"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-semibold text-sky-300 truncate">
+                  {activeConnector.title}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void copyValue('endpoint', activeConnector.endpointUrl)}
+                    aria-label="Copiar URL do conector"
+                    title="Copiar URL MCP/OpenAPI"
+                    className="min-h-[40px] min-w-[40px] px-2.5 rounded-lg bg-[#0c1017] border border-white/15 hover:border-sky-400 text-slate-200 inline-flex items-center justify-center cursor-pointer"
+                  >
+                    {connectorCopiedKey === 'endpoint' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Link2 className="w-3.5 h-3.5" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void copyValue('json', activeConnector.configJson)}
+                    aria-label="Copiar JSON de configuração"
+                    title="Copiar JSON"
+                    className="min-h-[40px] min-w-[40px] px-2.5 rounded-lg bg-[#0c1017] border border-white/15 hover:border-emerald-400 text-slate-200 inline-flex items-center justify-center cursor-pointer"
+                  >
+                    {connectorCopiedKey === 'json' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => downloadJsonArtifact(activeConnector.configFilename, activeConnector.configJson)}
+                    aria-label={`Baixar ${activeConnector.configFilename}`}
+                    title={`Baixar ${activeConnector.configFilename}`}
+                    className="min-h-[40px] min-w-[40px] px-2.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 inline-flex items-center justify-center cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <pre className="p-3 bg-[#080a0f] border border-white/10 rounded-lg font-mono-tabular text-[11px] text-slate-200 max-h-56 overflow-auto">
+                {activeConnector.configJson}
+              </pre>
+            </div>
+          </div>
+        );
+      })() : subView === 'agent' ? (
         <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
           {/* Left: RAG Sources Ingestion (Upload, URL & Google Drive Link) */}
           <aside

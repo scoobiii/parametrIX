@@ -1,0 +1,67 @@
+{
+  "packageId": "br.com.parametrix.studio",
+  "appName": "ParametrIX CAD Studio",
+  "shortName": "ParametrIX C",
+  "baseUrl": "https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app",
+  "manifestUrl": "https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/manifest.webmanifest",
+  "healthUrl": "https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/health",
+  "privacyUrl": "https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/privacy",
+  "keystoreStatus": "AWAITING_RELEASE_KEYSTORE_SHA256",
+  "keytoolCommand": "keytool -genkey -v -keystore android-release.keystore -alias parametrix-release -keyalg RSA -keysize 2048 -validity 10000 && keytool -list -v -keystore android-release.keystore -alias parametrix-release",
+  "bubblewrapCommand": "npx @bubblewrap/cli init --manifest=https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/manifest.webmanifest && npx @bubblewrap/cli build",
+  "twaManifest": {
+    "packageId": "br.com.parametrix.studio",
+    "host": "ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app",
+    "name": "ParametrIX CAD Studio",
+    "launcherName": "ParametrIX C",
+    "display": "standalone",
+    "themeColor": "#05070B",
+    "themeColorDark": "#05070B",
+    "navigationColor": "#05070B",
+    "navigationColorDark": "#05070B",
+    "backgroundColor": "#05070B",
+    "enableNotifications": true,
+    "startUrl": "/",
+    "iconUrl": "https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/pwa-512x512.png",
+    "maskableIconUrl": "https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/pwa-maskable-512x512.png",
+    "monochromeIconUrl": "https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/pwa-192x192.png",
+    "webManifestUrl": "https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/manifest.webmanifest",
+    "shortcuts": [
+      {
+        "name": "Editor 3D CAD",
+        "shortName": "Editor 3D",
+        "url": "https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/?tab=viewport",
+        "chosenIconUrl": "https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/pwa-192x192.png"
+      },
+      {
+        "name": "Conectores MCP",
+        "shortName": "MCP & App",
+        "url": "https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/?tab=mcp",
+        "chosenIconUrl": "https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/pwa-192x192.png"
+      }
+    ],
+    "fallbackType": "customtabs",
+    "orientation": "any",
+    "appVersionName": "1.0.0",
+    "appVersionCode": 1,
+    "signingKey": {
+      "path": "./android-release.keystore",
+      "alias": "parametrix-release"
+    }
+  },
+  "capacitorConfig": {
+    "appId": "br.com.parametrix.studio",
+    "appName": "ParametrIX CAD Studio",
+    "webDir": "dist",
+    "server": {
+      "url": "https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app",
+      "cleartext": false,
+      "androidScheme": "https"
+    },
+    "android": {
+      "allowMixedContent": false,
+      "captureInput": true
+    }
+  },
+  "assetLinks": []
+}
