@@ -1,0 +1,226 @@
+{
+  "schema": "parametrix.ecosystem-connectors.v1",
+  "total": 20,
+  "connectors": [
+    {
+      "id": "mollie",
+      "emoji": "💳",
+      "iconKey": "credit-card",
+      "name": "Mollie",
+      "category": "monetize",
+      "transport": "Webhook / OAuth",
+      "monetizes": true,
+      "endpointPath": "/api/connectors/execute",
+      "mcpTool": "cad_export_deliverable"
+    },
+    {
+      "id": "gocardless",
+      "emoji": "🏦",
+      "iconKey": "landmark",
+      "name": "GoCardless",
+      "category": "monetize",
+      "transport": "REST / Direct Debit",
+      "monetizes": true,
+      "endpointPath": "/api/connectors/execute",
+      "mcpTool": "cad_detect_part_context"
+    },
+    {
+      "id": "razorpay",
+      "emoji": "💸",
+      "iconKey": "banknote",
+      "name": "Razorpay",
+      "category": "monetize",
+      "transport": "MCP HTTP + Checkout",
+      "monetizes": true,
+      "endpointPath": "/api/connectors/execute",
+      "mcpTool": "cad_generate_cam_toolpath"
+    },
+    {
+      "id": "chargebee",
+      "emoji": "🔁",
+      "iconKey": "repeat",
+      "name": "Chargebee",
+      "category": "monetize",
+      "transport": "Billing API + MCP",
+      "monetizes": true,
+      "endpointPath": "/api/connectors/execute",
+      "mcpTool": "cad_run_structural_fea"
+    },
+    {
+      "id": "payhawk",
+      "emoji": "🧾",
+      "iconKey": "receipt",
+      "name": "Payhawk",
+      "category": "monetize",
+      "transport": "Expense Sync REST",
+      "monetizes": true,
+      "endpointPath": "/api/connectors/execute",
+      "mcpTool": "cad_set_material_finish"
+    },
+    {
+      "id": "datarails",
+      "emoji": "📊",
+      "iconKey": "bar-chart-3",
+      "name": "Datarails FinanceOS",
+      "category": "monetize",
+      "transport": "FP&A Telemetry",
+      "monetizes": true,
+      "endpointPath": "/api/connectors/execute",
+      "mcpTool": "cad_generate_optimized_geometry"
+    },
+    {
+      "id": "shipbob",
+      "emoji": "📦",
+      "iconKey": "package",
+      "name": "ShipBob",
+      "category": "logistics",
+      "transport": "Fulfillment MCP",
+      "monetizes": true,
+      "endpointPath": "/api/connectors/execute",
+      "mcpTool": "cad_export_deliverable"
+    },
+    {
+      "id": "shippo",
+      "emoji": "🚚",
+      "iconKey": "truck",
+      "name": "Shippo",
+      "category": "logistics",
+      "transport": "Multi-Carrier REST",
+      "monetizes": true,
+      "endpointPath": "/api/connectors/execute",
+      "mcpTool": "cad_get_bbox"
+    },
+    {
+      "id": "shiphero",
+      "emoji": "🏭",
+      "iconKey": "factory",
+      "name": "ShipHero MCP",
+      "category": "logistics",
+      "transport": "Streamable MCP",
+      "monetizes": true,
+      "endpointPath": "/api/connectors/execute",
+      "mcpTool": "cad_generate_cam_toolpath"
+    },
+    {
+      "id": "aftership",
+      "emoji": "🛰️",
+      "iconKey": "radar",
+      "name": "AfterShip",
+      "category": "logistics",
+      "transport": "Tracking Webhook",
+      "monetizes": false,
+      "endpointPath": "/api/connectors/execute",
+      "mcpTool": "cad_get_scoobiii_vuc_proof"
+    },
+    {
+      "id": "signnow",
+      "emoji": "✍️",
+      "iconKey": "pen-tool",
+      "name": "SignNow",
+      "category": "legal",
+      "transport": "eSignature MCP",
+      "monetizes": true,
+      "endpointPath": "/api/connectors/execute",
+      "mcpTool": "cad_get_scoobiii_vuc_proof"
+    },
+    {
+      "id": "juro",
+      "emoji": "📜",
+      "iconKey": "file-text",
+      "name": "Juro Contracts",
+      "category": "legal",
+      "transport": "CLM REST + MCP",
+      "monetizes": true,
+      "endpointPath": "/api/connectors/execute",
+      "mcpTool": "cad_set_segment_profile"
+    },
+    {
+      "id": "docsend",
+      "emoji": "🔐",
+      "iconKey": "lock",
+      "name": "DocSend",
+      "category": "legal",
+      "transport": "Data Room + Access",
+      "monetizes": true,
+      "endpointPath": "/api/connectors/execute",
+      "mcpTool": "cad_inspect_ipt_step_briefing"
+    },
+    {
+      "id": "rockhopper",
+      "emoji": "🛡️",
+      "iconKey": "shield-check",
+      "name": "Rockhopper",
+      "category": "legal",
+      "transport": "Audit Trail VUC",
+      "monetizes": false,
+      "endpointPath": "/api/vuc/formal-proof",
+      "mcpTool": "cad_get_scoobiii_vuc_proof"
+    },
+    {
+      "id": "swagger",
+      "emoji": "🔌",
+      "iconKey": "plug",
+      "name": "Swagger OpenAPI",
+      "category": "engineering",
+      "transport": "OpenAPI 3.0.3",
+      "monetizes": false,
+      "endpointPath": "/api/openapi.json",
+      "mcpTool": "cad_get_agent_onboarding"
+    },
+    {
+      "id": "blazesql",
+      "emoji": "🗄️",
+      "iconKey": "database",
+      "name": "Blaze SQL",
+      "category": "engineering",
+      "transport": "SQLite / ERP Query",
+      "monetizes": false,
+      "endpointPath": "/api/connectors/execute",
+      "mcpTool": "cad_detect_part_context"
+    },
+    {
+      "id": "datahub",
+      "emoji": "🕸️",
+      "iconKey": "network",
+      "name": "DataHub",
+      "category": "engineering",
+      "transport": "Metadata Lineage",
+      "monetizes": false,
+      "endpointPath": "/api/connectors/execute",
+      "mcpTool": "cad_evaluate_nurbs_metrics"
+    },
+    {
+      "id": "celigo",
+      "emoji": "⚡",
+      "iconKey": "zap",
+      "name": "Celigo",
+      "category": "engineering",
+      "transport": "iPaaS Webhook",
+      "monetizes": true,
+      "endpointPath": "/api/connectors/execute",
+      "mcpTool": "cad_generate_cam_toolpath"
+    },
+    {
+      "id": "sent",
+      "emoji": "💬",
+      "iconKey": "message-circle",
+      "name": "Sent (WhatsApp/SMS)",
+      "category": "engineering",
+      "transport": "Messaging Checkout",
+      "monetizes": true,
+      "endpointPath": "/api/connectors/execute",
+      "mcpTool": "cad_export_deliverable"
+    },
+    {
+      "id": "retool",
+      "emoji": "🛠️",
+      "iconKey": "wrench",
+      "name": "Retool",
+      "category": "engineering",
+      "transport": "App Portal JSON-RPC",
+      "monetizes": true,
+      "endpointPath": "/api/mcp",
+      "mcpTool": "cad_get_scoobiii_vuc_proof"
+    }
+  ]
+}

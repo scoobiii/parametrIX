@@ -12,11 +12,14 @@ import type {
   MaterialFinish,
   McpExecutionLog,
   McpToolDefinition,
+  MultiphysicsBoundaryInput,
   NurbsSurfaceData,
   ParametricDesignParams,
   PartEngineeringProfile,
+  PlmLifecycleState,
   ScoobiiiVucProofReport,
   SessionDeliverable,
+  ShopFloorVerificationEvidence,
   ToolpathResult,
   ViewportDisplayState,
 } from '../types/cad';
@@ -26,6 +29,21 @@ import {
   EXTENDED_MAGIC_PEN_CATALOG,
   parseExtendedMagicPenPrompt,
 } from './magicPenToolsCatalog';
+import { evaluateMultiphysicsCae, getDefaultMultiphysicsBoundary } from './multiphysicsCae';
+import { evaluateCamCertification } from './camCertification';
+import { evaluateLayerToleranceCompliance, inferDefaultLayerSpecs } from './layerTolerances';
+import { evaluatePlmComplianceDossier } from './plmStandards';
+import {
+  evaluateAutomatedDrawingAudit,
+  evaluateFastenerPreload,
+  evaluateIso286Fit,
+  evaluateStructuralProfile,
+} from './engineeringStandardsLibrary';
+import {
+  evaluateNurbsContinuityAndSurfaceQuality,
+  solveAssemblyAndInterference,
+} from './assemblyInterferenceAndSurfaces';
+import { evaluateVirtualTwinTick, generateSolverDecks } from './plmGovernanceAndTwin';
 import type { OptimizationObjective } from './structuralFea';
 
 const ALL_SEGMENTS: ApplicationSegment[] = [
@@ -462,6 +480,138 @@ export const MCP_TOOLS_CATALOG: McpToolDefinition[] = [
       type: 'object',
       properties: {},
     },
+    exampleArgs: {},
+  },
+  {
+    name: 'cae_run_multiphysics',
+    category: 'FEA / Otimização',
+    segments: ALL_SEGMENTS,
+    description:
+      'Executa análise multifísica acoplada (térmica + termo-elástica Von Mises, camada limite fluida Re/arrasto e frequências modais f1/f2/f3 com margem de ressonância).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        operatingTempC: { type: 'number' },
+        fluidMedium: {
+          type: 'string',
+          enum: ['air', 'water-glycol', 'natural-gas-exhaust', 'vacuum'],
+        },
+        fluidVelocityMs: { type: 'number' },
+        vibrationRpm: { type: 'number' },
+      },
+    },
+    exampleArgs: {
+      operatingTempC: 120,
+      fluidMedium: 'air',
+      vibrationRpm: 3600,
+    },
+  },
+  {
+    name: 'cam_certify_release',
+    category: 'CAM',
+    segments: ALL_SEGMENTS,
+    description:
+      'Avalia certificação CAM do percurso ativo (envelope cinemático, altura livre G00, potência/rugosidade ou VED aditivo, integridade do pós-processador e gate de inspeção CMM/piso de fábrica).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        maxSpindleRpm: { type: 'number' },
+        targetRoughnessRaUm: { type: 'number' },
+        inspectorName: { type: 'string' },
+        workpieceSerial: { type: 'string' },
+        cmmMaxDeviationMm: { type: 'number' },
+        cmmAllowedToleranceMm: { type: 'number' },
+        dryRunVerified: { type: 'boolean' },
+        cmmInspectionPassed: { type: 'boolean' },
+      },
+    },
+    exampleArgs: {
+      maxSpindleRpm: 24000,
+      targetRoughnessRaUm: 3.2,
+    },
+  },
+  {
+    name: 'plm_audit_standards',
+    category: 'Sessão',
+    segments: ALL_SEGMENTS,
+    description:
+      'Audita o conjunto ativo contra normas ISO, ASME, ABNT, ASTM, SAE e NASA, gerando BOM, Matriz de Rastreabilidade (PASS/FAIL/UNVERIFIED) e fingerprint CAD SHA-256.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        partNumber: { type: 'string' },
+        revisionCode: { type: 'string' },
+        lifecycleState: {
+          type: 'string',
+          enum: ['IN_WORK', 'IN_REVIEW', 'RELEASED', 'OBSOLETE'],
+        },
+      },
+    },
+    exampleArgs: {
+      partNumber: 'PMX-ASSY-01',
+      revisionCode: 'Rev-A',
+      lifecycleState: 'IN_WORK',
+    },
+  },
+  {
+    name: 'standards_evaluate_hardware',
+    category: 'FEA / Otimização',
+    segments: ALL_SEGMENTS,
+    description:
+      'Calcula pré-carga de parafusos DIN/ISO, flambagem de perfis estruturais NBR/AISC, ajustes ISO 286 H7/g6 e auditoria GD&T de desenho.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        fastenerDesignation: { type: 'string' },
+        profileDesignation: { type: 'string' },
+        fitCode: { type: 'string' },
+        nominalDiameterMm: { type: 'number' },
+      },
+    },
+    exampleArgs: {
+      fastenerDesignation: 'M10',
+      profileDesignation: 'W200x19.3',
+      fitCode: 'H7/g6',
+      nominalDiameterMm: 25,
+    },
+  },
+  {
+    name: 'assembly_solve_interference',
+    category: 'Geometria',
+    segments: ALL_SEGMENTS,
+    description:
+      'Executa detecção de interferência 3D AABB e folga entre peças de montagem, além de analisar continuidade G0/G1/G2 da superfície NURBS.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        clearanceGapMm: { type: 'number' },
+      },
+    },
+    exampleArgs: { clearanceGapMm: 4 },
+  },
+  {
+    name: 'twin_evaluate_telemetry',
+    category: 'CAM',
+    segments: ALL_SEGMENTS,
+    description:
+      'Atualiza o Gêmeo Virtual em loop fechado com temperatura de fuso, vibração RMS e corrente, calculando derating térmico e dano acumulado Palmgren-Miner.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        spindleTempC: { type: 'number' },
+        vibrationRmsMmS: { type: 'number' },
+        motorCurrentA: { type: 'number' },
+      },
+    },
+    exampleArgs: { spindleTempC: 68, vibrationRmsMmS: 2.2, motorCurrentA: 9.5 },
+  },
+  {
+    name: 'cae_generate_solver_decks',
+    category: 'FEA / Otimização',
+    segments: ALL_SEGMENTS,
+    description:
+      'Gera decks reais exportáveis para CalculiX (.inp), FreeCAD FEM/Path (.py) e projeto CAMotics (.xml) a partir da malha e trajetória ativas.',
+    inputSchema: { type: 'object', properties: {} },
     exampleArgs: {},
   },
 ];
@@ -995,6 +1145,159 @@ export function executeMcpToolCall(
         deliverablesCount: ctx.deliverables.length,
         deliverables: ctx.deliverables,
       };
+    } else if (toolName === 'cae_run_multiphysics') {
+      const defaults = getDefaultMultiphysicsBoundary(ctx.activeSegment);
+      const boundary: MultiphysicsBoundaryInput = {
+        ...defaults,
+        ...(typeof args.operatingTempC === 'number' ? { operatingTempC: args.operatingTempC } : {}),
+        ...(typeof args.fluidMedium === 'string'
+          ? { fluidMedium: args.fluidMedium as MultiphysicsBoundaryInput['fluidMedium'] }
+          : {}),
+        ...(typeof args.fluidVelocityMs === 'number' ? { fluidVelocityMs: args.fluidVelocityMs } : {}),
+        ...(typeof args.vibrationRpm === 'number' ? { vibrationRpm: args.vibrationRpm } : {}),
+      };
+      resultPayload = evaluateMultiphysicsCae({
+        meshData: ctx.meshData,
+        feaResult: ctx.feaResult,
+        feaSettings: ctx.feaSettings,
+        materialFinish: ctx.display.materialFinish,
+        boundary,
+        partProfile: ctx.partProfile,
+      });
+    } else if (toolName === 'cam_certify_release') {
+      const shopFloor: ShopFloorVerificationEvidence | null =
+        typeof args.inspectorName === 'string' && args.inspectorName.trim()
+          ? {
+              inspectorName: args.inspectorName.trim(),
+              workpieceSerial: String(args.workpieceSerial ?? 'SN-001'),
+              dryRunVerified: Boolean(args.dryRunVerified),
+              cmmInspectionPassed: Boolean(args.cmmInspectionPassed),
+              cmmMaxDeviationMm: Number(args.cmmMaxDeviationMm ?? 0.02),
+              cmmAllowedToleranceMm: Number(args.cmmAllowedToleranceMm ?? 0.05),
+            }
+          : null;
+      resultPayload = evaluateCamCertification({
+        camSettings: ctx.camSettings,
+        toolpath: ctx.toolpath,
+        materialFinish: ctx.display.materialFinish,
+        envelope: {
+          ...(typeof args.maxSpindleRpm === 'number' ? { maxSpindleRpm: args.maxSpindleRpm } : {}),
+          ...(typeof args.targetRoughnessRaUm === 'number'
+            ? { targetRoughnessRaUm: args.targetRoughnessRaUm }
+            : {}),
+        },
+        shopFloor,
+      });
+    } else if (toolName === 'plm_audit_standards') {
+      const specs = inferDefaultLayerSpecs({
+        importedModel: null,
+        components: ctx.components,
+        partProfile: ctx.partProfile,
+      });
+      const layerReport = evaluateLayerToleranceCompliance({
+        surface: ctx.surface,
+        specs,
+        feaResult: ctx.feaResult,
+        partProfile: ctx.partProfile,
+      });
+      resultPayload = evaluatePlmComplianceDossier({
+        partNumber: String(args.partNumber ?? ctx.partProfile.modelCode),
+        revisionCode: String(args.revisionCode ?? 'Rev-A'),
+        lifecycleState: (typeof args.lifecycleState === 'string'
+          ? args.lifecycleState
+          : 'IN_WORK') as PlmLifecycleState,
+        partProfile: ctx.partProfile,
+        meshData: ctx.meshData,
+        components: ctx.components,
+        materialFinish: ctx.display.materialFinish,
+        feaResult: ctx.feaResult,
+        layerComplianceReport: layerReport,
+        scoobiiiProof: ctx.scoobiiiProof,
+      });
+    } else if (toolName === 'standards_evaluate_hardware') {
+      const fastener = evaluateFastenerPreload({
+        designation: String(args.fastenerDesignation ?? 'M10'),
+        axialLoadN: Number(args.axialLoadN ?? 12000),
+        shearLoadN: Number(args.shearLoadN ?? 4000),
+      });
+      const profile = evaluateStructuralProfile({
+        designation: String(args.profileDesignation ?? 'W200x19.3'),
+        spanMm: Number(args.spanMm ?? 2400),
+        axialLoadN: Number(args.profileAxialLoadN ?? 25000),
+        bendingMomentNm: Number(args.bendingMomentNm ?? 4500),
+      });
+      const isoFit = evaluateIso286Fit({
+        fitCode: (typeof args.fitCode === 'string' ? args.fitCode : 'H7/g6') as 'H7/g6',
+        nominalDiameterMm: Number(args.nominalDiameterMm ?? 25),
+      });
+      const drawingAudit = evaluateAutomatedDrawingAudit({
+        partName: ctx.partProfile.partName,
+        designParams: ctx.designParams,
+        meshData: ctx.meshData,
+        camSettings: ctx.camSettings,
+        partProfile: ctx.partProfile,
+      });
+      resultPayload = { fastener, profile, isoFit, drawingAudit };
+    } else if (toolName === 'assembly_solve_interference') {
+      const gap = Number(args.clearanceGapMm ?? 4);
+      const half = ctx.meshData.boundingBox.size.map((s) => s / 2) as [number, number, number];
+      const assembly = solveAssemblyAndInterference(
+        [
+          {
+            partId: 'PRIMARY-PART',
+            name: ctx.partProfile.partName,
+            translationMm: [0, 0, 0],
+            rotationDeg: [0, 0, 0],
+            localBoundsMinMm: [-half[0], -half[1], -half[2]],
+            localBoundsMaxMm: [half[0], half[1], half[2]],
+          },
+          {
+            partId: 'MATING-FLANGE',
+            name: 'Flange / Fixação Auxiliar',
+            translationMm: [0, 0, half[2] + gap + 12],
+            rotationDeg: [0, 0, 0],
+            localBoundsMinMm: [-half[0] * 0.6, -half[1] * 0.6, -12],
+            localBoundsMaxMm: [half[0] * 0.6, half[1] * 0.6, 12],
+          },
+        ],
+        [
+          {
+            id: 'MATE-AXIAL-01',
+            type: 'distance',
+            partAId: 'PRIMARY-PART',
+            partBId: 'MATING-FLANGE',
+            anchorAMm: [0, 0, half[2]],
+            anchorBMm: [0, 0, -12],
+            targetDistanceMm: gap,
+          },
+        ]
+      );
+      const continuity = evaluateNurbsContinuityAndSurfaceQuality(ctx.surface, ctx.surface.name);
+      resultPayload = { assembly, continuity };
+    } else if (toolName === 'twin_evaluate_telemetry') {
+      resultPayload = evaluateVirtualTwinTick({
+        sample: {
+          sourceProtocol: 'MQTT',
+          machineId: String(args.machineId ?? ctx.camSettings.machineType),
+          spindleTempC: Number(args.spindleTempC ?? 68),
+          ambientTempC: Number(args.ambientTempC ?? 24),
+          vibrationRmsMmS: Number(args.vibrationRmsMmS ?? 2.2),
+          motorCurrentA: Number(args.motorCurrentA ?? 9.5),
+          coolantFlowLpm: Number(args.coolantFlowLpm ?? 8.5),
+          loopPressureBar: Number(args.loopPressureBar ?? 3.2),
+          dutySeconds: Number(args.dutySeconds ?? 60),
+        },
+        previousCumulativeDamage: Number(args.previousCumulativeDamage ?? 0),
+      });
+    } else if (toolName === 'cae_generate_solver_decks') {
+      resultPayload = generateSolverDecks({
+        partName: ctx.partProfile.partName,
+        meshData: ctx.meshData,
+        feaSettings: ctx.feaSettings,
+        materialFinish: ctx.display.materialFinish,
+        camSettings: ctx.camSettings,
+        toolpath: ctx.toolpath,
+      });
     } else {
       throw new Error(`Ferramenta MCP desconhecida: ${toolName}`);
     }

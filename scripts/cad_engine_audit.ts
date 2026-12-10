@@ -24,6 +24,27 @@ import { calculateCarbonFootprint } from '../src/kernel/carbonFootprint';
 import { CAM_TOOLS, generateCamToolpath } from '../src/kernel/camRobotics';
 import { analyzeTriangleMeshIntegrity } from '../src/kernel/meshIntegrity';
 import { LIBRARY_CATALOG_ITEMS } from '../src/kernel/libraryCatalog';
+import {
+  evaluateMultiphysicsCae,
+  getDefaultMultiphysicsBoundary,
+} from '../src/kernel/multiphysicsCae';
+import { evaluateCamCertification } from '../src/kernel/camCertification';
+import { evaluatePlmComplianceDossier } from '../src/kernel/plmStandards';
+import {
+  evaluateAutomatedDrawingAudit,
+  evaluateFastenerPreload,
+  evaluateIso286Fit,
+  evaluateStructuralProfile,
+} from '../src/kernel/engineeringStandardsLibrary';
+import {
+  evaluateNurbsContinuityAndSurfaceQuality,
+  solveAssemblyAndInterference,
+} from '../src/kernel/assemblyInterferenceAndSurfaces';
+import {
+  authorizePlmAction,
+  evaluateVirtualTwinTick,
+  generateSolverDecks,
+} from '../src/kernel/plmGovernanceAndTwin';
 import { buildCadLlmBriefing, parseIptWithOle2, parseStepWithOcct } from '../serverCadParser';
 import type { ParametricDesignParams } from '../src/types/cad';
 
@@ -497,6 +518,213 @@ async function runAudit() {
       encryptedBrief.metadata.extractedTokens.some((t) => t.includes('RockShox')) &&
       Boolean(encryptedBrief.diagnostics.recommendedFallbackAction),
     `status=${encryptedBrief.geometryStatus}, segment=${encryptedBrief.metadata.inferredSegment}, tokens=${encryptedBrief.metadata.extractedTokens.length}`
+  );
+
+  // 22. Multiphysics CAE + Certified CAM + PLM Standards Honest Governance Checks
+  const aeroProfile = resolvePartEngineeringProfile({
+    segmentOverride: 'aeroespacial',
+    preset: 'impeller',
+  });
+  const aeroFeaSettings = {
+    loadNewtons: 4500,
+    supportMode: 'edge-clamped' as const,
+    loadPattern: 'uniform-pressure' as const,
+    targetSafetyFactor: 2.2,
+  };
+  const aeroFea = evaluateStructuralFea(surf, mesh, baseParams, 'titanium', aeroFeaSettings, 'all', aeroProfile);
+  const mpReport = evaluateMultiphysicsCae({
+    meshData: mesh,
+    feaResult: aeroFea,
+    feaSettings: aeroFeaSettings,
+    materialFinish: 'titanium',
+    boundary: getDefaultMultiphysicsBoundary('aeroespacial'),
+    partProfile: aeroProfile,
+  });
+  check(
+    'Multifísica CAE: Solver analítico explícito (not-established) com termo/fluido/modal determinísticos',
+    mpReport.solverClass === 'analytical-multiphysics-not-cfd-fem' &&
+      mpReport.productionReleaseStatus === 'not-established' &&
+      Number.isFinite(mpReport.modal.mode1Hz) &&
+      mpReport.vucHash.startsWith('VUC-'),
+    `verdict=${mpReport.overallVerdict}, coupledSF=${mpReport.thermal.coupledSafetyFactor}, mode1Hz=${mpReport.modal.mode1Hz}`
+  );
+
+  const aeroCamSettings = {
+    machineType: 'cnc-5axis' as const,
+    strategy: 'isoparm' as const,
+    toolId: 'tool-ball-8',
+    stepoverPct: 24,
+    stepdownMm: 2,
+    stockMarginMm: 0.15,
+    safeZMm: 25,
+    cutSpeedMultiplier: 1,
+    postFormat: 'fanuc-nc' as const,
+  };
+  const aeroToolpath = generateCamToolpath(surf, mesh, aeroCamSettings);
+  const camCertPending = evaluateCamCertification({
+    camSettings: aeroCamSettings,
+    toolpath: aeroToolpath,
+    materialFinish: 'titanium',
+  });
+  check(
+    'CAM Certificado: Sem evidência CMM/dry-run permanece PRE_VERIFIED_AWAITING_SHOPFLOOR e canExecuteOnMachine=false',
+    camCertPending.releaseVerdict === 'PRE_VERIFIED_AWAITING_SHOPFLOOR' &&
+      !camCertPending.canExecuteOnMachine &&
+      camCertPending.checks.find((c) => c.id === 'shopfloor-cmm')?.verdict === 'UNVERIFIED',
+    `releaseVerdict=${camCertPending.releaseVerdict}, canExec=${camCertPending.canExecuteOnMachine}`
+  );
+
+  const aeroSpecs = inferDefaultLayerSpecs({ importedModel: null, components: [], partProfile: aeroProfile });
+  const aeroTol = evaluateLayerToleranceCompliance({ surface: surf, specs: aeroSpecs, feaResult: aeroFea, partProfile: aeroProfile });
+  const aeroVuc = computeScoobiiiVucProof({
+    surface: surf,
+    meshData: mesh,
+    designParams: baseParams,
+    materialFinish: 'titanium',
+    feaSettings: aeroFeaSettings,
+    feaResult: aeroFea,
+    partProfile: aeroProfile,
+    featureOps: [],
+  });
+  const plmDossier = evaluatePlmComplianceDossier({
+    partNumber: 'PMX-TURB-01',
+    revisionCode: 'Rev-A',
+    lifecycleState: 'IN_WORK',
+    partProfile: aeroProfile,
+    meshData: mesh,
+    components: [],
+    materialFinish: 'titanium',
+    feaResult: aeroFea,
+    layerComplianceReport: aeroTol,
+    scoobiiiProof: aeroVuc,
+    multiphysicsReport: mpReport,
+    camCertReport: camCertPending,
+  });
+  const physicalNormsAllNotPass = plmDossier.standardsEvaluated
+    .filter((s) => s.requiresPhysicalTest)
+    .every((s) => s.verdict !== 'PASS');
+  check(
+    'PLM & Normas: Normas com ensaio físico exigido nunca são promovidas a PASS por software',
+    physicalNormsAllNotPass && plmDossier.summary.totalStandards >= 5 && plmDossier.vucHash.startsWith('VUC-'),
+    `standards=${plmDossier.summary.totalStandards}, pass=${plmDossier.summary.passCount}, unverified=${plmDossier.summary.unverifiedCount}, fail=${plmDossier.summary.failCount}`
+  );
+
+  // 23. Hardware Standards (DIN/ISO Fasteners, NBR/AISC Profiles, ISO 286 Fits, Drawing Audit)
+  const boltRes = evaluateFastenerPreload({ designation: 'M10', axialLoadN: 12000, shearLoadN: 4000 });
+  const beamRes = evaluateStructuralProfile({ designation: 'W200x19.3', spanMm: 2400, axialLoadN: 25000, bendingMomentNm: 4500 });
+  const fitRes = evaluateIso286Fit({ fitCode: 'H7/g6', nominalDiameterMm: 25 });
+  const drawRes = evaluateAutomatedDrawingAudit({
+    partName: aeroProfile.partName,
+    designParams: baseParams,
+    meshData: mesh,
+    camSettings: aeroCamSettings,
+    partProfile: aeroProfile,
+  });
+  check(
+    'Normas Prontas: Parafusos DIN/ISO, Perfis NBR/AISC, Ajuste ISO 286 e Auditoria GD&T',
+    boltRes.verdict === 'PASS' &&
+      beamRes.verdict === 'PASS' &&
+      fitRes.fitKind === 'clearance' &&
+      drawRes.overallVerdict === 'PASS',
+    `M10_torque=${boltRes.tighteningTorqueNm}Nm, W200_util=${beamRes.combinedUtilizationRatio}, fit=${fitRes.minClearanceUm}..${fitRes.maxClearanceUm}um`
+  );
+
+  // 24. 3D Assembly Interference & NURBS Continuity G2
+  const assyClean = solveAssemblyAndInterference(
+    [
+      {
+        partId: 'A',
+        name: 'Rotor',
+        translationMm: [0, 0, 0],
+        rotationDeg: [0, 0, 0],
+        localBoundsMinMm: [-20, -20, -10],
+        localBoundsMaxMm: [20, 20, 10],
+      },
+      {
+        partId: 'B',
+        name: 'Flange',
+        translationMm: [0, 0, 25],
+        rotationDeg: [0, 0, 0],
+        localBoundsMinMm: [-15, -15, -10],
+        localBoundsMaxMm: [15, 15, 10],
+      },
+    ],
+    [
+      {
+        id: 'M1',
+        type: 'distance',
+        partAId: 'A',
+        partBId: 'B',
+        anchorAMm: [0, 0, 10],
+        anchorBMm: [0, 0, -10],
+        targetDistanceMm: 5,
+      },
+    ]
+  );
+  const assyCollide = solveAssemblyAndInterference(
+    [
+      {
+        partId: 'A',
+        name: 'Rotor',
+        translationMm: [0, 0, 0],
+        rotationDeg: [0, 0, 0],
+        localBoundsMinMm: [-20, -20, -10],
+        localBoundsMaxMm: [20, 20, 10],
+      },
+      {
+        partId: 'B',
+        name: 'Flange',
+        translationMm: [0, 0, 5],
+        rotationDeg: [0, 0, 0],
+        localBoundsMinMm: [-15, -15, -10],
+        localBoundsMaxMm: [15, 15, 10],
+      },
+    ],
+    []
+  );
+  const g2Report = evaluateNurbsContinuityAndSurfaceQuality(surf, 'AUDIT_NURBS');
+  check(
+    'Montagem 3D & Superfície G2: Detecta interferência real e mede continuidade NURBS',
+    assyClean.overallVerdict === 'PASS' &&
+      assyCollide.collisionCount === 1 &&
+      assyCollide.overallVerdict === 'FAIL' &&
+      g2Report.sampleCount > 0,
+    `clean=${assyClean.overallVerdict}, collided=${assyCollide.collisionCount}, nurbs=${g2Report.continuityClass}`
+  );
+
+  // 25. CAM Swept Collision + Solver Decks + RBAC/Twin
+  const decks = generateSolverDecks({
+    partName: aeroProfile.partName,
+    meshData: mesh,
+    feaSettings: aeroFeaSettings,
+    materialFinish: 'titanium',
+    camSettings: aeroCamSettings,
+    toolpath: aeroToolpath,
+  });
+  const twinTick = evaluateVirtualTwinTick({
+    sample: {
+      sourceProtocol: 'MQTT',
+      machineId: 'cnc-5axis-01',
+      spindleTempC: 65,
+      ambientTempC: 24,
+      vibrationRmsMmS: 2.1,
+      motorCurrentA: 9.0,
+      coolantFlowLpm: 8.0,
+      loopPressureBar: 3.1,
+      dutySeconds: 60,
+    },
+  });
+  const rbacEngRelease = authorizePlmAction('ENGINEER', 'RELEASE_REVISION');
+  const rbacAdminRelease = authorizePlmAction('PLM_ADMIN', 'RELEASE_REVISION');
+  check(
+    'CAM Colisão 3D, Solver Decks (.inp/.py/.xml), RBAC & Gêmeo Virtual',
+    Boolean(camCertPending.collisionStats) &&
+      decks.calculixInp.includes('*CLOAD') &&
+      decks.camoticsXml.includes('<camotics>') &&
+      !rbacEngRelease.allowed &&
+      rbacAdminRelease.allowed &&
+      twinTick.healthStatus === 'NOMINAL',
+    `sweptSegs=${camCertPending.collisionStats?.segmentsEvaluated}, twin=${twinTick.healthStatus}, rbacGuard=${!rbacEngRelease.allowed && rbacAdminRelease.allowed}`
   );
 
   const failed = results.filter((r) => !r.passed);

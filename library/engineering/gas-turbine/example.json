@@ -1,0 +1,36 @@
+{
+  "schema_version": "1.0",
+  "example_id": "GT-NG-INDUSTRIAL-001",
+  "title": "Industrial natural-gas gas turbine — digital engineering reference",
+  "status": "UNVERIFIED",
+  "intended_use": ["CAD", "CAE", "CAM planning", "test planning", "digital twin"],
+  "fuel": {"type": "natural_gas", "composition": "not_specified"},
+  "cycle": "Brayton",
+  "architecture": [
+    "inlet", "axial_compressor", "combustor", "axial_turbine",
+    "rotor_shaft", "bearings", "casing", "exhaust", "generator_interface"
+  ],
+  "workflows": {
+    "cycle": {"tool": "OpenMDAO/pyCycle", "status": "UNVERIFIED"},
+    "blade_geometry": {"tool": "NASA/pyturbo-aero", "status": "UNVERIFIED"},
+    "radial_equilibrium": {"tool": "NASA/turbo-design", "status": "UNVERIFIED"},
+    "cad": {"tool": "FreeCAD + Open CASCADE + CadQuery", "status": "UNVERIFIED"},
+    "mesh": {"tool": "Gmsh + meshio", "status": "UNVERIFIED"},
+    "cfd": {"tool": "SU2 or OpenFOAM", "status": "UNVERIFIED"},
+    "cam": {"tool": "FreeCAD Path", "status": "UNVERIFIED"},
+    "verification": {"tool": "VUC GT-1", "status": "UNVERIFIED"}
+  },
+  "safety_boundary": {
+    "manufacturing_release": false,
+    "combustor_or_fuel_system_build_instructions": false,
+    "physical_test_authorization": false
+  },
+  "limitations": [
+    "not a certified design",
+    "no validated operating map or material allowables supplied",
+    "no physical test evidence supplied",
+    "no manufacturing dimensions or hot-section geometry supplied",
+    "normative standards require edition and jurisdiction review"
+  ],
+  "evidence": []
+}

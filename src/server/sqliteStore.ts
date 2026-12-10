@@ -13,6 +13,7 @@ import type { PrevaylerBatchQueueState } from '../kernel/prevaylerRingBufferQueu
 import type {
   AuthProviderKind,
   AuthUserProfile,
+  CamCertificationReport,
   CamProgramTargetCategory,
   CamServiceJob,
   CamServiceSourceKind,
@@ -23,9 +24,18 @@ import type {
   LogisticsModal,
   LogisticsTelemetryNode,
   MachineType,
+  MultiphysicsCaeReport,
+  PlmChangeOrder,
+  PlmLifecycleState,
+  PlmRevisionRecord,
+  PlmRoleAssignment,
+  PlmUserRole,
   PostProcessorFormat,
   ProductionSessionLogRecord,
   RemoteMachineTarget,
+  VerificationVerdict,
+  VirtualTwinStateReport,
+  AssemblyAnalysisReport,
   VucLedgerEntry,
 } from '../types/cad';
 
@@ -297,6 +307,96 @@ export class ParametrixSqliteStore {
         last_batch_hash TEXT NOT NULL DEFAULT '',
         last_sync_at TEXT NOT NULL,
         status TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS multiphysics_cae_runs (
+        id TEXT PRIMARY KEY,
+        part_name TEXT NOT NULL,
+        segment TEXT NOT NULL,
+        material TEXT NOT NULL,
+        overall_verdict TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        vuc_hash TEXT NOT NULL,
+        formal_vuc_id TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS certified_cam_dossiers (
+        id TEXT PRIMARY KEY,
+        certificate_id TEXT NOT NULL,
+        machine_type TEXT NOT NULL,
+        post_format TEXT NOT NULL,
+        release_verdict TEXT NOT NULL,
+        can_execute_on_machine INTEGER NOT NULL,
+        payload_json TEXT NOT NULL,
+        vuc_hash TEXT NOT NULL,
+        formal_vuc_id TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS plm_revisions (
+        id TEXT PRIMARY KEY,
+        part_number TEXT NOT NULL,
+        revision_code TEXT NOT NULL,
+        title TEXT NOT NULL,
+        segment TEXT NOT NULL,
+        lifecycle_state TEXT NOT NULL,
+        author_email TEXT NOT NULL,
+        cad_sha256 TEXT NOT NULL,
+        vuc_hash TEXT NOT NULL,
+        formal_vuc_id TEXT NOT NULL,
+        bom_count INTEGER NOT NULL,
+        standards_pass_count INTEGER NOT NULL,
+        standards_total_count INTEGER NOT NULL,
+        notes TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS plm_ecos (
+        id TEXT PRIMARY KEY,
+        eco_number TEXT NOT NULL,
+        title TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        target_part_number TEXT NOT NULL,
+        from_revision TEXT NOT NULL,
+        to_revision TEXT NOT NULL,
+        status TEXT NOT NULL,
+        author_email TEXT NOT NULL,
+        affected_component_ids_json TEXT NOT NULL,
+        before_vuc_hash TEXT NOT NULL,
+        after_vuc_hash TEXT NOT NULL,
+        vuc_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS plm_user_roles (
+        email TEXT PRIMARY KEY,
+        role TEXT NOT NULL,
+        assigned_by TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS virtual_twin_telemetry (
+        id TEXT PRIMARY KEY,
+        machine_id TEXT NOT NULL,
+        source_protocol TEXT NOT NULL,
+        health_status TEXT NOT NULL,
+        cumulative_fatigue_damage REAL NOT NULL,
+        payload_json TEXT NOT NULL,
+        vuc_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS assembly_analysis_runs (
+        id TEXT PRIMARY KEY,
+        part_count INTEGER NOT NULL,
+        collision_count INTEGER NOT NULL,
+        overall_verdict TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        vuc_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL
       );
     `);
 
@@ -1849,5 +1949,403 @@ export class ParametrixSqliteStore {
         status: String(t.status),
       })),
     };
+  }
+
+  public saveMultiphysicsRun(input: {
+    partName: string;
+    segment: string;
+    material: string;
+    report: MultiphysicsCaeReport;
+    formalVucId: string;
+  }): { id: string; vucHash: string; formalVucId: string; verdict: VerificationVerdict; createdAt: string } {
+    const id = `cae-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const createdAt = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO multiphysics_cae_runs (
+          id, part_name, segment, material, overall_verdict, payload_json, vuc_hash, formal_vuc_id, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        input.partName,
+        input.segment,
+        input.material,
+        input.report.overallVerdict,
+        JSON.stringify(input.report),
+        input.report.vucHash,
+        input.formalVucId,
+        createdAt
+      );
+    this.recordVucProof(
+      'MULTIPHYSICS_CAE',
+      `CAE Multifísica ${input.partName}: ${input.report.overallVerdict}`,
+      { id, vucHash: input.report.vucHash, formalVucId: input.formalVucId }
+    );
+    return {
+      id,
+      vucHash: input.report.vucHash,
+      formalVucId: input.formalVucId,
+      verdict: input.report.overallVerdict,
+      createdAt,
+    };
+  }
+
+  public listMultiphysicsRuns(limit = 20): Array<{
+    id: string;
+    partName: string;
+    segment: string;
+    material: string;
+    overallVerdict: VerificationVerdict;
+    report: MultiphysicsCaeReport;
+    formalVucId: string;
+    createdAt: string;
+  }> {
+    const rows = this.db
+      .prepare('SELECT * FROM multiphysics_cae_runs ORDER BY created_at DESC LIMIT ?')
+      .all(limit) as Record<string, unknown>[];
+    return rows.map((r) => ({
+      id: String(r.id),
+      partName: String(r.part_name),
+      segment: String(r.segment),
+      material: String(r.material),
+      overallVerdict: r.overall_verdict as VerificationVerdict,
+      report: JSON.parse(String(r.payload_json)) as MultiphysicsCaeReport,
+      formalVucId: String(r.formal_vuc_id),
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  public saveCamCertification(input: {
+    report: CamCertificationReport;
+    formalVucId: string;
+  }): { id: string; certificateId: string; releaseVerdict: CamCertificationReport['releaseVerdict']; createdAt: string } {
+    const id = `camcert-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const createdAt = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO certified_cam_dossiers (
+          id, certificate_id, machine_type, post_format, release_verdict, can_execute_on_machine, payload_json, vuc_hash, formal_vuc_id, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        input.report.certificateId,
+        input.report.machineType,
+        input.report.postFormat,
+        input.report.releaseVerdict,
+        input.report.canExecuteOnMachine ? 1 : 0,
+        JSON.stringify(input.report),
+        input.report.vucHash,
+        input.formalVucId,
+        createdAt
+      );
+    this.recordVucProof(
+      'CAM_CERTIFICATION',
+      `CAM ${input.report.certificateId}: ${input.report.releaseVerdict}`,
+      { id, vucHash: input.report.vucHash, formalVucId: input.formalVucId }
+    );
+    return {
+      id,
+      certificateId: input.report.certificateId,
+      releaseVerdict: input.report.releaseVerdict,
+      createdAt,
+    };
+  }
+
+  public listCamCertifications(limit = 20): Array<{
+    id: string;
+    report: CamCertificationReport;
+    formalVucId: string;
+    createdAt: string;
+  }> {
+    const rows = this.db
+      .prepare('SELECT id, payload_json, formal_vuc_id, created_at FROM certified_cam_dossiers ORDER BY created_at DESC LIMIT ?')
+      .all(limit) as Record<string, unknown>[];
+    return rows.map((r) => ({
+      id: String(r.id),
+      report: JSON.parse(String(r.payload_json)) as CamCertificationReport,
+      formalVucId: String(r.formal_vuc_id),
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  public savePlmRevision(revision: PlmRevisionRecord): PlmRevisionRecord {
+    this.db
+      .prepare(
+        `INSERT INTO plm_revisions (
+          id, part_number, revision_code, title, segment, lifecycle_state, author_email,
+          cad_sha256, vuc_hash, formal_vuc_id, bom_count, standards_pass_count, standards_total_count,
+          notes, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          lifecycle_state = excluded.lifecycle_state,
+          vuc_hash = excluded.vuc_hash,
+          formal_vuc_id = excluded.formal_vuc_id,
+          notes = excluded.notes,
+          updated_at = excluded.updated_at`
+      )
+      .run(
+        revision.id,
+        revision.partNumber,
+        revision.revisionCode,
+        revision.title,
+        revision.segment,
+        revision.lifecycleState,
+        revision.authorEmail,
+        revision.cadSha256,
+        revision.vucHash,
+        revision.formalVucId ?? '',
+        revision.bomCount,
+        revision.standardsPassCount,
+        revision.standardsTotalCount,
+        revision.notes,
+        revision.createdAt,
+        revision.updatedAt
+      );
+    this.recordVucProof(
+      'PLM_REVISION',
+      `PLM ${revision.partNumber} ${revision.revisionCode} (${revision.lifecycleState})`,
+      { id: revision.id, vucHash: revision.vucHash, cadSha256: revision.cadSha256 }
+    );
+    return revision;
+  }
+
+  public listPlmRevisions(limit = 30): PlmRevisionRecord[] {
+    const rows = this.db
+      .prepare('SELECT * FROM plm_revisions ORDER BY updated_at DESC LIMIT ?')
+      .all(limit) as Record<string, unknown>[];
+    return rows.map((r) => ({
+      id: String(r.id),
+      partNumber: String(r.part_number),
+      revisionCode: String(r.revision_code),
+      title: String(r.title),
+      segment: r.segment as PlmRevisionRecord['segment'],
+      lifecycleState: r.lifecycle_state as PlmLifecycleState,
+      authorEmail: String(r.author_email),
+      cadSha256: String(r.cad_sha256),
+      vucHash: String(r.vuc_hash),
+      formalVucId: String(r.formal_vuc_id || ''),
+      bomCount: Number(r.bom_count),
+      standardsPassCount: Number(r.standards_pass_count),
+      standardsTotalCount: Number(r.standards_total_count),
+      notes: String(r.notes),
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+    }));
+  }
+
+  public savePlmEco(eco: PlmChangeOrder): PlmChangeOrder {
+    this.db
+      .prepare(
+        `INSERT INTO plm_ecos (
+          id, eco_number, title, reason, target_part_number, from_revision, to_revision,
+          status, author_email, affected_component_ids_json, before_vuc_hash, after_vuc_hash,
+          vuc_hash, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        eco.id,
+        eco.ecoNumber,
+        eco.title,
+        eco.reason,
+        eco.targetPartNumber,
+        eco.fromRevision,
+        eco.toRevision,
+        eco.status,
+        eco.authorEmail,
+        JSON.stringify(eco.affectedComponentIds),
+        eco.beforeVucHash,
+        eco.afterVucHash,
+        eco.vucHash,
+        eco.createdAt,
+        eco.updatedAt
+      );
+    this.recordVucProof(
+      'PLM_ECO_CREATE',
+      `${eco.ecoNumber}: ${eco.title} (${eco.status})`,
+      { id: eco.id, ecoNumber: eco.ecoNumber, vucHash: eco.vucHash }
+    );
+    return eco;
+  }
+
+  public listPlmEcos(limit = 30): PlmChangeOrder[] {
+    const rows = this.db
+      .prepare('SELECT * FROM plm_ecos ORDER BY updated_at DESC LIMIT ?')
+      .all(limit) as Record<string, unknown>[];
+    return rows.map((r) => ({
+      id: String(r.id),
+      ecoNumber: String(r.eco_number),
+      title: String(r.title),
+      reason: String(r.reason),
+      targetPartNumber: String(r.target_part_number),
+      fromRevision: String(r.from_revision),
+      toRevision: String(r.to_revision),
+      status: r.status as PlmChangeOrder['status'],
+      authorEmail: String(r.author_email),
+      affectedComponentIds: JSON.parse(String(r.affected_component_ids_json)) as string[],
+      beforeVucHash: String(r.before_vuc_hash),
+      afterVucHash: String(r.after_vuc_hash),
+      vucHash: String(r.vuc_hash),
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+    }));
+  }
+
+  public updatePlmEcoStatus(
+    ecoId: string,
+    nextStatus: PlmChangeOrder['status'],
+    updatedVucHash: string
+  ): PlmChangeOrder | null {
+    const row = this.db
+      .prepare('SELECT * FROM plm_ecos WHERE id = ?')
+      .get(ecoId) as Record<string, unknown> | undefined;
+    if (!row) return null;
+
+    const updatedAt = new Date().toISOString();
+    this.db
+      .prepare('UPDATE plm_ecos SET status = ?, vuc_hash = ?, updated_at = ? WHERE id = ?')
+      .run(nextStatus, updatedVucHash, updatedAt, ecoId);
+    this.recordVucProof(
+      'PLM_ECO_TRANSITION',
+      `${String(row.eco_number)} -> ${nextStatus}`,
+      { id: ecoId, nextStatus, vucHash: updatedVucHash }
+    );
+
+    const updated = this.db
+      .prepare('SELECT * FROM plm_ecos WHERE id = ?')
+      .get(ecoId) as Record<string, unknown>;
+    return {
+      id: String(updated.id),
+      ecoNumber: String(updated.eco_number),
+      title: String(updated.title),
+      reason: String(updated.reason),
+      targetPartNumber: String(updated.target_part_number),
+      fromRevision: String(updated.from_revision),
+      toRevision: String(updated.to_revision),
+      status: updated.status as PlmChangeOrder['status'],
+      authorEmail: String(updated.author_email),
+      affectedComponentIds: JSON.parse(String(updated.affected_component_ids_json)) as string[],
+      beforeVucHash: String(updated.before_vuc_hash),
+      afterVucHash: String(updated.after_vuc_hash),
+      vucHash: String(updated.vuc_hash),
+      createdAt: String(updated.created_at),
+      updatedAt: String(updated.updated_at),
+    };
+  }
+
+  public savePlmRoleAssignment(input: {
+    email: string;
+    role: PlmUserRole;
+    assignedBy: string;
+  }): PlmRoleAssignment {
+    const email = input.email.trim().toLowerCase();
+    const updatedAt = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO plm_user_roles (email, role, assigned_by, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(email) DO UPDATE SET
+           role = excluded.role,
+           assigned_by = excluded.assigned_by,
+           updated_at = excluded.updated_at`
+      )
+      .run(email, input.role, input.assignedBy, updatedAt);
+    this.recordVucProof('PLM_RBAC_ASSIGN', `${email} -> ${input.role}`, {
+      email,
+      role: input.role,
+      assignedBy: input.assignedBy,
+    });
+    return { email, role: input.role, assignedBy: input.assignedBy, updatedAt };
+  }
+
+  public listPlmRoleAssignments(): PlmRoleAssignment[] {
+    const rows = this.db
+      .prepare('SELECT email, role, assigned_by, updated_at FROM plm_user_roles ORDER BY updated_at DESC')
+      .all() as Record<string, unknown>[];
+    return rows.map((r) => ({
+      email: String(r.email),
+      role: r.role as PlmUserRole,
+      assignedBy: String(r.assigned_by),
+      updatedAt: String(r.updated_at),
+    }));
+  }
+
+  public saveVirtualTwinTick(report: VirtualTwinStateReport): { id: string; report: VirtualTwinStateReport } {
+    const id = `twin-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    this.db
+      .prepare(
+        `INSERT INTO virtual_twin_telemetry (
+          id, machine_id, source_protocol, health_status, cumulative_fatigue_damage, payload_json, vuc_hash, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        report.machineId,
+        report.sourceProtocol,
+        report.healthStatus,
+        report.cumulativeFatigueDamage,
+        JSON.stringify(report),
+        report.vucHash,
+        report.evaluatedAt
+      );
+    this.recordVucProof(
+      'VIRTUAL_TWIN_TICK',
+      `${report.machineId}: ${report.healthStatus} (D=${report.cumulativeFatigueDamage})`,
+      { id, vucHash: report.vucHash }
+    );
+    return { id, report };
+  }
+
+  public getLatestVirtualTwinDamage(machineId: string): number {
+    const row = this.db
+      .prepare(
+        'SELECT cumulative_fatigue_damage FROM virtual_twin_telemetry WHERE machine_id = ? ORDER BY created_at DESC LIMIT 1'
+      )
+      .get(machineId) as Record<string, unknown> | undefined;
+    return row ? Number(row.cumulative_fatigue_damage) : 0;
+  }
+
+  public listVirtualTwinTicks(machineId?: string, limit = 25): VirtualTwinStateReport[] {
+    const rows = machineId
+      ? (this.db
+          .prepare('SELECT payload_json FROM virtual_twin_telemetry WHERE machine_id = ? ORDER BY created_at DESC LIMIT ?')
+          .all(machineId, limit) as Record<string, unknown>[])
+      : (this.db
+          .prepare('SELECT payload_json FROM virtual_twin_telemetry ORDER BY created_at DESC LIMIT ?')
+          .all(limit) as Record<string, unknown>[]);
+    return rows.map((r) => JSON.parse(String(r.payload_json)) as VirtualTwinStateReport);
+  }
+
+  public saveAssemblyAnalysis(report: AssemblyAnalysisReport): { id: string; report: AssemblyAnalysisReport } {
+    const id = `assy-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    this.db
+      .prepare(
+        `INSERT INTO assembly_analysis_runs (
+          id, part_count, collision_count, overall_verdict, payload_json, vuc_hash, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        report.partCount,
+        report.collisionCount,
+        report.overallVerdict,
+        JSON.stringify(report),
+        report.vucHash,
+        report.generatedAt
+      );
+    this.recordVucProof(
+      'ASSEMBLY_INTERFERENCE',
+      `${report.partCount} peças · colisões=${report.collisionCount}`,
+      { id, vucHash: report.vucHash }
+    );
+    return { id, report };
+  }
+
+  public listAssemblyAnalyses(limit = 15): AssemblyAnalysisReport[] {
+    const rows = this.db
+      .prepare('SELECT payload_json FROM assembly_analysis_runs ORDER BY created_at DESC LIMIT ?')
+      .all(limit) as Record<string, unknown>[];
+    return rows.map((r) => JSON.parse(String(r.payload_json)) as AssemblyAnalysisReport);
   }
 }

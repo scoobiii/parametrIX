@@ -5,13 +5,22 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LLAMA_TAG="${LLAMA_TAG:-b12608}"
 BIN_DIR="$ROOT_DIR/models/llama-bin"
 MODEL_DIR="$ROOT_DIR/models/qwen"
-MODEL_VARIANT="${MODEL_VARIANT:-instruct}"
+MODEL_VARIANT="${MODEL_VARIANT:-qwen3-0.6b}"
 if [ "$MODEL_VARIANT" = "coder" ]; then
+  MODEL_ID="qwen2.5-coder-0.5b-instruct-q4"
+  HF_REPO="Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF"
   MODEL_FILE="$MODEL_DIR/qwen2.5-coder-0.5b-instruct-q4_k_m.gguf"
   MODEL_URL="https://huggingface.co/Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF/resolve/main/qwen2.5-coder-0.5b-instruct-q4_k_m.gguf"
-else
+elif [ "$MODEL_VARIANT" = "instruct" ]; then
+  MODEL_ID="qwen2.5-0.5b-instruct-q4"
+  HF_REPO="Qwen/Qwen2.5-0.5B-Instruct-GGUF"
   MODEL_FILE="$MODEL_DIR/qwen2.5-0.5b-instruct-q4_k_m.gguf"
   MODEL_URL="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+else
+  MODEL_ID="qwen3-0.6b-q4"
+  HF_REPO="Qwen/Qwen3-0.6B-GGUF"
+  MODEL_FILE="$MODEL_DIR/qwen3-0.6b-q4_k_m.gguf"
+  MODEL_URL="https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf"
 fi
 
 mkdir -p "$BIN_DIR" "$MODEL_DIR"
@@ -34,7 +43,7 @@ BIN_URL="https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_TAG}/${
 TARBALL_PATH="$ROOT_DIR/models/${ASSET_NAME}"
 
 if [ ! -x "$BIN_DIR/llama-cli" ] && [ ! -x "$BIN_DIR/llama-completion" ]; then
-  echo "[Qwen-0.5B] Baixando binario llama.cpp (${LLAMA_TAG} / ${ARCH})..."
+  echo "[Qwen-0.6B] Baixando binario llama.cpp (${LLAMA_TAG} / ${ARCH})..."
   curl -fL --retry 3 --retry-delay 2 -C - -o "$TARBALL_PATH" "$BIN_URL"
   TMP_EXTRACT="$ROOT_DIR/models/.extract_llama_tmp"
   rm -rf "$TMP_EXTRACT"
@@ -51,7 +60,7 @@ if [ ! -x "$BIN_DIR/llama-cli" ] && [ ! -x "$BIN_DIR/llama-completion" ]; then
 fi
 
 if [ ! -s "$MODEL_FILE" ] || [ "$(wc -c < "$MODEL_FILE")" -lt 300000000 ]; then
-  echo "[Qwen-0.5B] Baixando pesos GGUF Qwen2.5-0.5B-Instruct (Q4_K_M ~469MB)..."
+  echo "[Qwen-0.6B] Baixando pesos GGUF ${HF_REPO} (Q4_K_M)..."
   curl -fL --retry 3 --retry-delay 2 -C - -o "$MODEL_FILE" "$MODEL_URL"
 fi
 
@@ -66,9 +75,9 @@ CLI_SHA256="$(sha256sum "$CLI_BIN" | awk '{print $1}')"
 
 cat > "$MODEL_DIR/manifest.json" <<EOF
 {
-  "modelId": "qwen2.5-0.5b-instruct-q4",
-  "hfRepo": "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
-  "ggufFile": "models/qwen/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+  "modelId": "${MODEL_ID}",
+  "hfRepo": "${HF_REPO}",
+  "ggufFile": "models/qwen/$(basename "$MODEL_FILE")",
   "ggufBytes": ${MODEL_BYTES},
   "ggufSha256": "${MODEL_SHA256}",
   "binaryPath": "models/llama-bin/$(basename "$CLI_BIN")",

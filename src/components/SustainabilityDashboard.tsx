@@ -23,27 +23,44 @@ import {
   type FatigueRegime,
 } from '../kernel/fatigueAnalysis';
 import { FatigueCyclesChartD3 } from './FatigueCyclesChartD3';
+import { MultiphysicsCaePanel } from './MultiphysicsCaePanel';
+import { PlmCompliancePanel } from './PlmCompliancePanel';
 import { AgentHarnessDock, type AgentHarnessDockProps } from './AgentHarnessDock';
+import {
+  evaluateMultiphysicsCae,
+  getDefaultMultiphysicsBoundary,
+} from '../kernel/multiphysicsCae';
+import { evaluateLayerToleranceCompliance, inferDefaultLayerSpecs } from '../kernel/layerTolerances';
+import { computeScoobiiiVucProof } from '../kernel/scoobiiiVuc';
 import type {
+  CadComponentPart,
   CadFeatureOperation,
+  CamCertificationReport,
   CamServiceJob,
   CamSettings,
   EvaluatedMesh,
   FeaResult,
   FeaSettings,
+  FormalVucCertificate,
   ImportedCadModel,
+  LayerToleranceComplianceReport,
   MachineType,
   MaterialFinish,
   McpEyeEvent,
+  MultiphysicsBoundaryInput,
   NurbsSurfaceData,
+  ParametricDesignParams,
   PartEngineeringProfile,
+  PlmLifecycleState,
   RemoteMqttTelemetryEvent,
+  ScoobiiiVucProofReport,
+  SessionDeliverable,
   ToolpathResult,
   VucLedgerEntry,
   WorkspaceTab,
 } from '../types/cad';
 
-export type SustainabilityViewMode = 'lca' | 'fatigue';
+export type SustainabilityViewMode = 'lca' | 'fatigue' | 'multiphysics' | 'plm';
 
 interface SustainabilityDashboardProps {
   surface: NurbsSurfaceData;
@@ -66,6 +83,28 @@ interface SustainabilityDashboardProps {
   onNewCaeStudy?: () => void;
   onResetCaeArea?: () => void;
   harnessDockProps?: Omit<AgentHarnessDockProps, 'layer' | 'title'>;
+  components?: CadComponentPart[];
+  designParams?: ParametricDesignParams;
+  partNumber?: string;
+  revisionCode?: string;
+  lifecycleState?: PlmLifecycleState;
+  onChangePlmMeta?: (patch: {
+    partNumber?: string;
+    revisionCode?: string;
+    lifecycleState?: PlmLifecycleState;
+  }) => void;
+  multiphysicsBoundary?: MultiphysicsBoundaryInput;
+  onChangeMultiphysicsBoundary?: (patch: Partial<MultiphysicsBoundaryInput>) => void;
+  camCertReport?: CamCertificationReport;
+  layerComplianceReport?: LayerToleranceComplianceReport;
+  scoobiiiProof?: ScoobiiiVucProofReport;
+  userEmail?: string;
+  sessionToken?: string | null;
+  onVerifyMultiphysicsServer?: (
+    boundary: MultiphysicsBoundaryInput
+  ) => Promise<{ formalVuc?: FormalVucCertificate } | null>;
+  onRecordDeliverable?: (d: Omit<SessionDeliverable, 'id' | 'timestamp'>) => void;
+  onFormalVucEmitted?: (cert: FormalVucCertificate, domain: string) => void;
 }
 
 const GRID_PROFILES: { id: string; label: string; factor: number }[] = [
@@ -115,11 +154,38 @@ export const SustainabilityDashboard: React.FC<SustainabilityDashboardProps> = (
   onNewCaeStudy,
   onResetCaeArea,
   harnessDockProps,
+  components = [],
+  designParams,
+  partNumber = 'PMX-ASSY-01',
+  revisionCode = 'Rev-A',
+  lifecycleState = 'IN_WORK',
+  onChangePlmMeta,
+  multiphysicsBoundary,
+  onChangeMultiphysicsBoundary,
+  camCertReport,
+  layerComplianceReport,
+  scoobiiiProof,
+  userEmail = 'operator@parametrix.local',
+  sessionToken = null,
+  onVerifyMultiphysicsServer,
+  onRecordDeliverable,
+  onFormalVucEmitted,
 }) => {
   const [activeView, setActiveView] = useState<SustainabilityViewMode>('lca');
   const [gridId, setGridId] = useState<string>('br-sin');
   const [loadRatio, setLoadRatio] = useState<CyclicLoadRatio>(0);
   const [dynamicLoadFactor, setDynamicLoadFactor] = useState<number>(1.0);
+  const [localBoundary, setLocalBoundary] = useState<MultiphysicsBoundaryInput>(() =>
+    getDefaultMultiphysicsBoundary(partProfile.segment)
+  );
+  const effectiveBoundary = multiphysicsBoundary ?? localBoundary;
+  const handleBoundaryPatch = (patch: Partial<MultiphysicsBoundaryInput>) => {
+    setLocalBoundary((prev) => ({ ...prev, ...patch }));
+    onChangeMultiphysicsBoundary?.(patch);
+  };
+  const [localPartNum, setLocalPartNum] = useState(partNumber);
+  const [localRevCode, setLocalRevCode] = useState(revisionCode);
+  const [localLifecycle, setLocalLifecycle] = useState<PlmLifecycleState>(lifecycleState);
   const activeGrid = GRID_PROFILES.find((g) => g.id === gridId) ?? GRID_PROFILES[0];
 
   const report = useMemo(
@@ -163,6 +229,73 @@ export const SustainabilityDashboard: React.FC<SustainabilityDashboardProps> = (
       mcpEyeEvents,
     ]
   );
+
+  const multiphysicsReport = useMemo(
+    () =>
+      evaluateMultiphysicsCae({
+        meshData,
+        feaResult,
+        feaSettings,
+        materialFinish,
+        boundary: effectiveBoundary,
+        partProfile,
+        importedModel,
+      }),
+    [meshData, feaResult, feaSettings, materialFinish, effectiveBoundary, partProfile, importedModel]
+  );
+
+  const fallbackLayerReport = useMemo(() => {
+    if (layerComplianceReport) return layerComplianceReport;
+    const specs = inferDefaultLayerSpecs({ importedModel, components, partProfile });
+    return evaluateLayerToleranceCompliance({
+      surface,
+      specs,
+      feaResult,
+      partProfile,
+      importedModel,
+    });
+  }, [layerComplianceReport, importedModel, components, partProfile, surface, feaResult]);
+
+  const fallbackScoobiiiProof = useMemo(() => {
+    if (scoobiiiProof) return scoobiiiProof;
+    const fallbackParams: ParametricDesignParams = designParams ?? {
+      preset: 'shell',
+      spanX: Math.round(meshData.boundingBox.size[0]) || 200,
+      spanY: Math.round(meshData.boundingBox.size[1]) || 140,
+      archHeight: 35,
+      waveAmplitude: 8,
+      twistDeg: 10,
+      thicknessMm: 5,
+      uDivisions: 24,
+      vDivisions: 24,
+      ribCountU: 4,
+      ribCountV: 3,
+      ribHeightMm: 10,
+      attractorStrength: 0,
+    };
+    return computeScoobiiiVucProof({
+      surface,
+      meshData,
+      designParams: fallbackParams,
+      materialFinish,
+      feaSettings,
+      feaResult,
+      partProfile,
+      featureOps,
+      importedModel,
+    });
+  }, [
+    scoobiiiProof,
+    designParams,
+    surface,
+    meshData,
+    materialFinish,
+    feaSettings,
+    feaResult,
+    partProfile,
+    featureOps,
+    importedModel,
+  ]);
 
   const totalDenominator = Math.max(0.001, report.totalCo2Kg);
   const pctMat = Math.round((report.materialEmbodiedCo2Kg / totalDenominator) * 100);
@@ -221,7 +354,7 @@ export const SustainabilityDashboard: React.FC<SustainabilityDashboardProps> = (
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-1 p-1 bg-[#111620] border border-white/10 rounded-lg">
+            <div className="flex flex-wrap items-center gap-1 p-1 bg-[#111620] border border-white/10 rounded-lg">
               <button
                 type="button"
                 onClick={() => setActiveView('lca')}
@@ -243,6 +376,28 @@ export const SustainabilityDashboard: React.FC<SustainabilityDashboardProps> = (
                 }`}
               >
                 Ciclos de Fadiga (S-N)
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView('multiphysics')}
+                className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  activeView === 'multiphysics'
+                    ? 'bg-amber-500/20 text-amber-200 border border-amber-400/50'
+                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                }`}
+              >
+                Multifísica (CAE)
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView('plm')}
+                className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  activeView === 'plm'
+                    ? 'bg-indigo-500/20 text-indigo-200 border border-indigo-400/50'
+                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                }`}
+              >
+                PLM &amp; Normas
               </button>
             </div>
 
@@ -577,7 +732,7 @@ export const SustainabilityDashboard: React.FC<SustainabilityDashboardProps> = (
           </div>
         </div>
           </>
-        ) : (
+        ) : activeView === 'fatigue' ? (
           <div className="space-y-6">
             {/* Fatigue KPI Strip */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -774,6 +929,47 @@ export const SustainabilityDashboard: React.FC<SustainabilityDashboardProps> = (
               )}
             </div>
           </div>
+        ) : activeView === 'multiphysics' ? (
+          <MultiphysicsCaePanel
+            surface={surface}
+            meshData={meshData}
+            importedModel={importedModel}
+            materialFinish={materialFinish}
+            feaResult={feaResult}
+            feaSettings={feaSettings}
+            partProfile={partProfile}
+            boundary={effectiveBoundary}
+            onChangeBoundary={handleBoundaryPatch}
+            onVerifyServerCae={onVerifyMultiphysicsServer}
+          />
+        ) : (
+          <PlmCompliancePanel
+            embedded
+            partProfile={partProfile}
+            meshData={meshData}
+            components={components}
+            materialFinish={materialFinish}
+            feaResult={feaResult}
+            layerComplianceReport={fallbackLayerReport}
+            scoobiiiProof={fallbackScoobiiiProof}
+            multiphysicsReport={multiphysicsReport}
+            fatigueReport={fatigueReport}
+            camCertReport={camCertReport}
+            importedModel={importedModel}
+            partNumber={onChangePlmMeta ? partNumber : localPartNum}
+            revisionCode={onChangePlmMeta ? revisionCode : localRevCode}
+            lifecycleState={onChangePlmMeta ? lifecycleState : localLifecycle}
+            onChangeMeta={(patch) => {
+              if (patch.partNumber !== undefined) setLocalPartNum(patch.partNumber);
+              if (patch.revisionCode !== undefined) setLocalRevCode(patch.revisionCode);
+              if (patch.lifecycleState !== undefined) setLocalLifecycle(patch.lifecycleState);
+              onChangePlmMeta?.(patch);
+            }}
+            userEmail={userEmail}
+            sessionToken={sessionToken}
+            onRecordDeliverable={onRecordDeliverable}
+            onFormalVucEmitted={onFormalVucEmitted}
+          />
         )}
       </div>
     </div>
