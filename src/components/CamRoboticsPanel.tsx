@@ -17,22 +17,32 @@ import {
 } from 'lucide-react';
 import { injectGos7ProvenanceIntoTextArtifact } from '../kernel/agentProvenanceHeader';
 import { triggerBlobDownload } from '../kernel/cadFormats';
+import {
+  DEFAULT_MACHINE_ENVELOPE,
+  evaluateCamCertification,
+} from '../kernel/camCertification';
 import { listCamProductionPrograms } from '../kernel/camProcessEngine';
 import { CAM_TOOLS, getDefaultAdditiveSettings } from '../kernel/camRobotics';
 import { AdditiveCamConfigPanel } from './AdditiveCamConfigPanel';
 import { AgentHarnessDock, type AgentHarnessDockProps } from './AgentHarnessDock';
 import type {
   AgentProvenanceMetadata,
+  CamCertificationReport,
   CamProcessVisualState,
   CamProgramTargetCategory,
   CamServiceJob,
   CamServiceSourceKind,
   CamSettings,
   CamStrategy,
+  FormalVucCertificate,
+  MachineEnvelopeSpec,
   MachineType,
+  MaterialFinish,
   PostProcessorFormat,
   RemoteMachineTarget,
+  ShopFloorVerificationEvidence,
   ToolpathResult,
+  VerificationVerdict,
 } from '../types/cad';
 
 export interface CamServiceSubmissionInput {
@@ -72,6 +82,13 @@ interface CamRoboticsPanelProps {
   onRestartServiceJob?: (jobId: string) => Promise<void>;
   onNewCamJob?: () => void;
   harnessDockProps?: Omit<AgentHarnessDockProps, 'layer' | 'title'>;
+  materialFinish?: MaterialFinish;
+  shopFloorEvidence?: ShopFloorVerificationEvidence | null;
+  onChangeShopFloorEvidence?: (next: ShopFloorVerificationEvidence | null) => void;
+  onCertifyCamOnServer?: (payload: {
+    envelope: Partial<MachineEnvelopeSpec>;
+    shopFloor: ShopFloorVerificationEvidence | null;
+  }) => Promise<{ report: CamCertificationReport; formalVuc?: FormalVucCertificate } | null>;
 }
 
 const MACHINE_OPTIONS: {
@@ -115,6 +132,10 @@ export const CamRoboticsPanel: React.FC<CamRoboticsPanelProps> = ({
   onRestartServiceJob,
   onNewCamJob,
   harnessDockProps,
+  materialFinish = 'aluminum',
+  shopFloorEvidence = null,
+  onChangeShopFloorEvidence,
+  onCertifyCamOnServer,
 }) => {
   const activeTool = CAM_TOOLS.find((t) => t.id === settings.toolId);
   const [progCategory, setProgCategory] = useState<CamProgramTargetCategory>('datacenter');
@@ -123,6 +144,34 @@ export const CamRoboticsPanel: React.FC<CamRoboticsPanelProps> = ({
   const [srvUrl, setSrvUrl] = useState('https://example.com/peca-datacenter.step');
   const [srvBusy, setSrvBusy] = useState(false);
   const [srvError, setSrvError] = useState<string | null>(null);
+  const [envOverride, setEnvOverride] = useState<Partial<MachineEnvelopeSpec>>({
+    xMaxMm: DEFAULT_MACHINE_ENVELOPE.xMaxMm,
+    maxSpindleRpm: DEFAULT_MACHINE_ENVELOPE.maxSpindleRpm,
+    maxSpindlePowerKw: DEFAULT_MACHINE_ENVELOPE.maxSpindlePowerKw,
+    targetRoughnessRaUm: DEFAULT_MACHINE_ENVELOPE.targetRoughnessRaUm,
+  });
+  const [localShopFloor, setLocalShopFloor] = useState<ShopFloorVerificationEvidence | null>(
+    shopFloorEvidence
+  );
+  const effectiveShopFloor = shopFloorEvidence !== undefined ? shopFloorEvidence : localShopFloor;
+  const updateShopFloor = (next: ShopFloorVerificationEvidence | null) => {
+    setLocalShopFloor(next);
+    onChangeShopFloorEvidence?.(next);
+  };
+  const [certBusy, setCertBusy] = useState(false);
+  const [certReceipt, setCertReceipt] = useState<string | null>(null);
+
+  const camCertReport = useMemo(
+    () =>
+      evaluateCamCertification({
+        camSettings: settings,
+        toolpath,
+        materialFinish,
+        envelope: envOverride,
+        shopFloor: effectiveShopFloor,
+      }),
+    [settings, toolpath, materialFinish, envOverride, effectiveShopFloor]
+  );
 
   const productionPrograms = useMemo(
     () => listCamProductionPrograms(progCategory),
@@ -790,6 +839,277 @@ export const CamRoboticsPanel: React.FC<CamRoboticsPanelProps> = ({
             </div>
           </section>
         )}
+
+        {/* Certified CAM & Machine Envelope Audit */}
+        <section className="space-y-3 pt-3 border-t border-white/8">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+              <ShieldCheck className="w-3.5 h-3.5 text-sky-400" />
+              <span>Certificação CAM &amp; Envelope</span>
+            </div>
+            <span
+              className={`px-2 py-0.5 rounded border text-[10px] font-mono-tabular font-semibold ${
+                camCertReport.releaseVerdict === 'CERTIFIED_RELEASE'
+                  ? 'border-emerald-400/45 bg-emerald-500/12 text-emerald-300'
+                  : camCertReport.releaseVerdict === 'PRE_VERIFIED_AWAITING_SHOPFLOOR'
+                    ? 'border-amber-400/45 bg-amber-500/12 text-amber-300'
+                    : 'border-rose-400/45 bg-rose-500/12 text-rose-300'
+              }`}
+            >
+              {camCertReport.releaseVerdict}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 text-[11px]">
+            <label className="space-y-1 block">
+              <span className="text-slate-400">Curso Máx X (mm)</span>
+              <input
+                type="number"
+                value={envOverride.xMaxMm ?? DEFAULT_MACHINE_ENVELOPE.xMaxMm}
+                onChange={(e) =>
+                  setEnvOverride((p) => ({
+                    ...p,
+                    xMaxMm: Math.max(50, Number(e.target.value) || 400),
+                  }))
+                }
+                className="w-full px-2 py-1 bg-[#0c1017] border border-white/12 rounded font-mono-tabular text-slate-100 outline-none focus:border-sky-400"
+              />
+            </label>
+            <label className="space-y-1 block">
+              <span className="text-slate-400">Spindle Máx (RPM)</span>
+              <input
+                type="number"
+                value={envOverride.maxSpindleRpm ?? DEFAULT_MACHINE_ENVELOPE.maxSpindleRpm}
+                onChange={(e) =>
+                  setEnvOverride((p) => ({
+                    ...p,
+                    maxSpindleRpm: Math.max(500, Number(e.target.value) || 24000),
+                  }))
+                }
+                className="w-full px-2 py-1 bg-[#0c1017] border border-white/12 rounded font-mono-tabular text-slate-100 outline-none focus:border-sky-400"
+              />
+            </label>
+            <label className="space-y-1 block">
+              <span className="text-slate-400">Potência Máx (kW)</span>
+              <input
+                type="number"
+                step={0.5}
+                value={envOverride.maxSpindlePowerKw ?? DEFAULT_MACHINE_ENVELOPE.maxSpindlePowerKw}
+                onChange={(e) =>
+                  setEnvOverride((p) => ({
+                    ...p,
+                    maxSpindlePowerKw: Math.max(0.5, Number(e.target.value) || 11),
+                  }))
+                }
+                className="w-full px-2 py-1 bg-[#0c1017] border border-white/12 rounded font-mono-tabular text-slate-100 outline-none focus:border-sky-400"
+              />
+            </label>
+            <label className="space-y-1 block">
+              <span className="text-slate-400">Ra Alvo (µm)</span>
+              <input
+                type="number"
+                step={0.2}
+                value={envOverride.targetRoughnessRaUm ?? DEFAULT_MACHINE_ENVELOPE.targetRoughnessRaUm}
+                onChange={(e) =>
+                  setEnvOverride((p) => ({
+                    ...p,
+                    targetRoughnessRaUm: Math.max(0.4, Number(e.target.value) || 3.2),
+                  }))
+                }
+                className="w-full px-2 py-1 bg-[#0c1017] border border-white/12 rounded font-mono-tabular text-slate-100 outline-none focus:border-sky-400"
+              />
+            </label>
+          </div>
+
+          <div className="space-y-1.5">
+            {camCertReport.checks.map((chk) => {
+              const badgeCls: Record<VerificationVerdict, string> = {
+                PASS: 'border-emerald-400/40 bg-emerald-500/10 text-emerald-300',
+                FAIL: 'border-rose-400/40 bg-rose-500/10 text-rose-300',
+                UNVERIFIED: 'border-amber-400/40 bg-amber-500/10 text-amber-300',
+              };
+              return (
+                <div
+                  key={chk.id}
+                  className="p-2 bg-[#0c1017] border border-white/8 rounded-lg text-[11px] space-y-0.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-slate-200 truncate">{chk.title}</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded border text-[9px] font-mono-tabular font-semibold shrink-0 ${badgeCls[chk.verdict]}`}
+                    >
+                      {chk.verdict}
+                    </span>
+                  </div>
+                  <div className="text-[10px] font-mono-tabular text-slate-400 truncate">
+                    {chk.measuredText}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {camCertReport.collisionStats && (
+            <div className="px-2.5 py-1.5 bg-[#0c1017] border border-white/8 rounded text-[10px] font-mono-tabular text-slate-300 flex flex-wrap items-center justify-between gap-1">
+              <span>
+                Varredura 3D: {camCertReport.collisionStats.segmentsEvaluated} segs · Folga G54{' '}
+                {camCertReport.collisionStats.minFixtureClearanceMm} mm
+              </span>
+              <span className="text-sky-300">
+                V_rem={camCertReport.collisionStats.removedVolumeCm3Est} cm³ · MRR=
+                {camCertReport.collisionStats.peakMrrCm3PerMin} cm³/min
+              </span>
+            </div>
+          )}
+
+          {/* Shop-Floor CMM & Dry-Run Evidence */}
+          <div className="p-2.5 bg-[#0c1017] border border-white/10 rounded-lg space-y-2 text-[11px]">
+            <div className="font-medium text-slate-300">
+              Evidência Física de Piso de Fábrica (CMM &amp; Dry-Run)
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <input
+                type="text"
+                placeholder="Inspetor CMM"
+                value={effectiveShopFloor?.inspectorName ?? ''}
+                onChange={(e) =>
+                  updateShopFloor({
+                    dryRunVerified: effectiveShopFloor?.dryRunVerified ?? false,
+                    cmmInspectionPassed: effectiveShopFloor?.cmmInspectionPassed ?? false,
+                    inspectorName: e.target.value,
+                    cmmMaxDeviationMm: effectiveShopFloor?.cmmMaxDeviationMm ?? 0.02,
+                    cmmAllowedToleranceMm: effectiveShopFloor?.cmmAllowedToleranceMm ?? 0.05,
+                    workpieceSerial: effectiveShopFloor?.workpieceSerial ?? 'SN-001',
+                  })
+                }
+                className="px-2 py-1 bg-[#111620] border border-white/12 rounded text-slate-100 outline-none focus:border-sky-400"
+              />
+              <input
+                type="text"
+                placeholder="Série Peça"
+                value={effectiveShopFloor?.workpieceSerial ?? ''}
+                onChange={(e) =>
+                  updateShopFloor({
+                    dryRunVerified: effectiveShopFloor?.dryRunVerified ?? false,
+                    cmmInspectionPassed: effectiveShopFloor?.cmmInspectionPassed ?? false,
+                    inspectorName: effectiveShopFloor?.inspectorName ?? '',
+                    cmmMaxDeviationMm: effectiveShopFloor?.cmmMaxDeviationMm ?? 0.02,
+                    cmmAllowedToleranceMm: effectiveShopFloor?.cmmAllowedToleranceMm ?? 0.05,
+                    workpieceSerial: e.target.value,
+                  })
+                }
+                className="px-2 py-1 bg-[#111620] border border-white/12 rounded font-mono-tabular text-slate-100 outline-none focus:border-sky-400"
+              />
+              <input
+                type="number"
+                step={0.005}
+                placeholder="δ CMM (mm)"
+                value={effectiveShopFloor?.cmmMaxDeviationMm ?? 0.02}
+                onChange={(e) =>
+                  updateShopFloor({
+                    dryRunVerified: effectiveShopFloor?.dryRunVerified ?? false,
+                    cmmInspectionPassed: effectiveShopFloor?.cmmInspectionPassed ?? false,
+                    inspectorName: effectiveShopFloor?.inspectorName ?? '',
+                    cmmMaxDeviationMm: Number(e.target.value) || 0,
+                    cmmAllowedToleranceMm: effectiveShopFloor?.cmmAllowedToleranceMm ?? 0.05,
+                    workpieceSerial: effectiveShopFloor?.workpieceSerial ?? 'SN-001',
+                  })
+                }
+                className="px-2 py-1 bg-[#111620] border border-white/12 rounded font-mono-tabular text-slate-100 outline-none focus:border-sky-400"
+              />
+              <input
+                type="number"
+                step={0.005}
+                placeholder="Tol. CMM (mm)"
+                value={effectiveShopFloor?.cmmAllowedToleranceMm ?? 0.05}
+                onChange={(e) =>
+                  updateShopFloor({
+                    dryRunVerified: effectiveShopFloor?.dryRunVerified ?? false,
+                    cmmInspectionPassed: effectiveShopFloor?.cmmInspectionPassed ?? false,
+                    inspectorName: effectiveShopFloor?.inspectorName ?? '',
+                    cmmMaxDeviationMm: effectiveShopFloor?.cmmMaxDeviationMm ?? 0.02,
+                    cmmAllowedToleranceMm: Math.max(0.001, Number(e.target.value) || 0.05),
+                    workpieceSerial: effectiveShopFloor?.workpieceSerial ?? 'SN-001',
+                  })
+                }
+                className="px-2 py-1 bg-[#111620] border border-white/12 rounded font-mono-tabular text-slate-100 outline-none focus:border-sky-400"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-3 text-[10px] text-slate-300">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(effectiveShopFloor?.dryRunVerified)}
+                  onChange={(e) =>
+                    updateShopFloor({
+                      dryRunVerified: e.target.checked,
+                      cmmInspectionPassed: effectiveShopFloor?.cmmInspectionPassed ?? false,
+                      inspectorName: effectiveShopFloor?.inspectorName ?? '',
+                      cmmMaxDeviationMm: effectiveShopFloor?.cmmMaxDeviationMm ?? 0.02,
+                      cmmAllowedToleranceMm: effectiveShopFloor?.cmmAllowedToleranceMm ?? 0.05,
+                      workpieceSerial: effectiveShopFloor?.workpieceSerial ?? 'SN-001',
+                    })
+                  }
+                />
+                Dry-run em vazio OK
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(effectiveShopFloor?.cmmInspectionPassed)}
+                  onChange={(e) =>
+                    updateShopFloor({
+                      dryRunVerified: effectiveShopFloor?.dryRunVerified ?? false,
+                      cmmInspectionPassed: e.target.checked,
+                      inspectorName: effectiveShopFloor?.inspectorName ?? '',
+                      cmmMaxDeviationMm: effectiveShopFloor?.cmmMaxDeviationMm ?? 0.02,
+                      cmmAllowedToleranceMm: effectiveShopFloor?.cmmAllowedToleranceMm ?? 0.05,
+                      workpieceSerial: effectiveShopFloor?.workpieceSerial ?? 'SN-001',
+                    })
+                  }
+                />
+                Inspeção CMM aprovada
+              </label>
+            </div>
+          </div>
+
+          {onCertifyCamOnServer && (
+            <button
+              type="button"
+              disabled={certBusy}
+              onClick={async () => {
+                setCertBusy(true);
+                setCertReceipt(null);
+                try {
+                  const res = await onCertifyCamOnServer({
+                    envelope: envOverride,
+                    shopFloor: effectiveShopFloor,
+                  });
+                  if (res?.formalVuc) {
+                    setCertReceipt(
+                      `${res.report.releaseVerdict} · VUC ${res.formalVuc.vuc_id}`
+                    );
+                  }
+                } catch (err) {
+                  setCertReceipt(
+                    err instanceof Error ? err.message : 'Falha na certificação CAM.'
+                  );
+                } finally {
+                  setCertBusy(false);
+                }
+              }}
+              className="w-full py-2 px-3 rounded-lg bg-sky-500/15 border border-sky-400/45 hover:bg-sky-500/25 text-sky-200 text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              {certBusy ? 'Auditando & Assinando Ed25519...' : 'Auditar & Emitir VUC Ed25519'}
+            </button>
+          )}
+          {certReceipt && (
+            <div className="p-2 rounded bg-[#090c11] border border-emerald-400/35 text-[10px] font-mono-tabular text-emerald-200">
+              {certReceipt}
+            </div>
+          )}
+        </section>
 
         {/* Post-Processor Code Output */}
         <section className="space-y-2 pt-3 border-t border-white/8">

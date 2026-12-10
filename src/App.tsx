@@ -1,6 +1,21 @@
+/**
+ * GOS3
+ * file: App.tsx
+ * responsibility: ParametrIX application shell, navigation and ADM integration entry point
+ * owner: turbix-platform / parametrIX-integration
+ * version: 0.1.0
+ * date: 2026-12-02
+ * directory: src
+ * status: experimental
+ * tests: component, navigation, integration, accessibility
+ * gates: gos3-header, mock-detector, coverage-100-lines-branches, vuc
+ * consumers: ParametrIX HMI, ADM Control Plane, CAD/CAE/CAM workspaces
+ */
+
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
+  Box,
   Briefcase,
   ChevronDown,
   Cpu,
@@ -23,13 +38,21 @@ import {
   ShieldCheck,
   Sigma,
   SlidersHorizontal,
+  Smartphone,
+  Sparkles,
   Terminal,
   User,
   X,
 } from 'lucide-react';
+import { MobileCadAssistantSheet } from './components/MobileCadAssistantSheet';
+import {
+  MobileCommandPaletteModal,
+  type MobileCommandItem,
+} from './components/MobileCommandPaletteModal';
 import { AgentVoiceCommandBar } from './components/AgentVoiceCommandBar';
 import { CadFilesPanel } from './components/CadFilesPanel';
 const AdditiveCamConfigPanel = lazy(() => import('./components/AdditiveCamConfigPanel').then(m => ({ default: m.AdditiveCamConfigPanel })));
+const AdminControlPlanePanel = lazy(() => import('./components/AdminControlPlanePanel').then(m => ({ default: m.AdminControlPlanePanel })));
 const CamRoboticsPanel = lazy(() => import('./components/CamRoboticsPanel').then(m => ({ default: m.CamRoboticsPanel })));
 import type { CamServiceSubmissionInput } from './components/CamRoboticsPanel';
 const EcosystemHubPanel = lazy(() => import('./components/EcosystemHubPanel').then(m => ({ default: m.EcosystemHubPanel })));
@@ -50,6 +73,7 @@ import { ScoobiiiVucModal } from './components/ScoobiiiVucModal';
 import { VucCertificateToast } from './components/VucCertificateToast';
 const Viewport3D = lazy(() => import('./components/Viewport3D').then(m => ({ default: m.Viewport3D })));
 const SustainabilityDashboard = lazy(() => import('./components/SustainabilityDashboard').then(m => ({ default: m.SustainabilityDashboard })));
+const PlmCompliancePanel = lazy(() => import('./components/PlmCompliancePanel').then(m => ({ default: m.PlmCompliancePanel })));
 import { useAuth } from './contexts/AuthContext';
 import {
   buildAgentProvenanceMetadata,
@@ -127,6 +151,12 @@ import {
 } from './kernel/mcpServer';
 import { buildNurbsSurfaceFromParams, tessellateNurbsSurface } from './kernel/nurbs';
 import { calculateCarbonFootprint } from './kernel/carbonFootprint';
+import { evaluateComponentFatigueCycles } from './kernel/fatigueAnalysis';
+import {
+  evaluateMultiphysicsCae,
+  getDefaultMultiphysicsBoundary,
+} from './kernel/multiphysicsCae';
+import { evaluateCamCertification } from './kernel/camCertification';
 import { DEFAULT_PLUGINS, applyActivePlugins } from './kernel/plugins';
 import { computeScoobiiiVucProof } from './kernel/scoobiiiVuc';
 import { buildScoobiiiFullTelemetry } from './kernel/scoobiiiProofTelemetry';
@@ -202,11 +232,14 @@ import type {
   LocalLlmRecommendation,
   LogisticsModal,
   LogisticsTelemetryNode,
+  MachineEnvelopeSpec,
   MachineType,
   MaterialFinish,
   McpEyeEvent,
+  MultiphysicsBoundaryInput,
   ParametricDesignParams,
   PartEngineeringProfile,
+  PlmLifecycleState,
   PostProcessorFormat,
   ProductionSessionLogRecord,
   PublicChatThemeId,
@@ -216,6 +249,7 @@ import type {
   SessionActionKind,
   SessionDeliverable,
   SessionInteractionEvent,
+  ShopFloorVerificationEvidence,
   SystemResourceSnapshot,
   ViewportDisplayState,
   VoiceActionIntent,
@@ -286,7 +320,13 @@ export default function App() {
   const [erpDistanceKm, setErpDistanceKm] = useState<number>(220);
   const [scoobiiiModalOpen, setScoobiiiModalOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileAssistantOpen, setMobileAssistantOpen] = useState(false);
+  const [mobileCommandPaletteOpen, setMobileCommandPaletteOpen] = useState(false);
   const [desktopModulesOpen, setDesktopModulesOpen] = useState(false);
+  const [mcpRequestedSubView, setMcpRequestedSubView] = useState<
+    'agent' | 'rpc' | 'connectors' | undefined
+  >(undefined);
+  const [mcpRequestedTrigger, setMcpRequestedTrigger] = useState(0);
   const [mobileCamPane, setMobileCamPane] = useState<'viewport' | 'panel'>('viewport');
   const [mobileGraphMode, setMobileGraphMode] = useState<'split' | 'graph' | 'viewport'>('split');
   const [curvatureCompensationFactor, setCurvatureCompensationFactor] = useState(0);
@@ -340,8 +380,6 @@ export default function App() {
   const [personaPlexVoiceActive, setPersonaPlexVoiceActive] = useState(false);
   const [personaPlexVideoActive, setPersonaPlexVideoActive] = useState(false);
   const [prevaylerBatch, setPrevaylerBatch] = useState<PrevaylerBatchQueueState | null>(null);
-  // Session-only in-memory API keys (never persisted to localStorage, disk, or SQLite)
-  const [harnessSessionKeys, setHarnessSessionKeys] = useState<Record<string, string>>({});
   const [harnessCustomBaseUrls, setHarnessCustomBaseUrls] = useState<Record<string, string>>({});
   const [harnessProviderEnvStatuses, setHarnessProviderEnvStatuses] = useState<
     HarnessProviderEnvStatus[]
@@ -480,6 +518,14 @@ export default function App() {
   const [partProfileOverride, setPartProfileOverride] = useState<Partial<PartEngineeringProfile>>(
     {}
   );
+  const [multiphysicsBoundary, setMultiphysicsBoundary] = useState<MultiphysicsBoundaryInput>(() =>
+    getDefaultMultiphysicsBoundary('arquitetura-bim')
+  );
+  const [shopFloorEvidence, setShopFloorEvidence] =
+    useState<ShopFloorVerificationEvidence | null>(null);
+  const [plmPartNumber, setPlmPartNumber] = useState<string>('PMX-ASSY-01');
+  const [plmRevisionCode, setPlmRevisionCode] = useState<string>('Rev-A');
+  const [plmLifecycleState, setPlmLifecycleState] = useState<PlmLifecycleState>('IN_WORK');
 
   // Structural FEA & Optimization state
   const [feaSettings, setFeaSettings] = useState<FeaSettings>({
@@ -1048,6 +1094,57 @@ export default function App() {
     [meshData, importedModel, display.materialFinish, effectiveCamSettings, toolpath, featureOps]
   );
 
+  const multiphysicsReport = useMemo(
+    () =>
+      evaluateMultiphysicsCae({
+        meshData,
+        feaResult,
+        feaSettings,
+        materialFinish: display.materialFinish,
+        boundary: multiphysicsBoundary,
+        partProfile,
+        importedModel,
+      }),
+    [meshData, feaResult, feaSettings, display.materialFinish, multiphysicsBoundary, partProfile, importedModel]
+  );
+
+  const fatigueReportForPlm = useMemo(
+    () =>
+      evaluateComponentFatigueCycles({
+        feaResult,
+        feaSettings,
+        materialFinish: display.materialFinish,
+        partProfile,
+        loadRatio: 0,
+        dynamicLoadFactor: 1.0,
+        mqttTelemetryFeed,
+        camServiceJobs,
+        vucLedger,
+        mcpEyeEvents,
+      }),
+    [
+      feaResult,
+      feaSettings,
+      display.materialFinish,
+      partProfile,
+      mqttTelemetryFeed,
+      camServiceJobs,
+      vucLedger,
+      mcpEyeEvents,
+    ]
+  );
+
+  const camCertReport = useMemo(
+    () =>
+      evaluateCamCertification({
+        camSettings: effectiveCamSettings,
+        toolpath,
+        materialFinish: display.materialFinish,
+        shopFloor: shopFloorEvidence,
+      }),
+    [effectiveCamSettings, toolpath, display.materialFinish, shopFloorEvidence]
+  );
+
   const activeEngineeringArea: EngineeringArea =
     activeTab === 'cam' || activeTab === 'frostbite'
       ? 'cam'
@@ -1559,6 +1656,7 @@ export default function App() {
 
   const handleSetSegment = (seg: ApplicationSegment) => {
     setActiveSegment(seg);
+    setMultiphysicsBoundary(getDefaultMultiphysicsBoundary(seg));
     const segDef = SEGMENT_CATALOG.find((s) => s.id === seg);
     if (segDef) {
       setFeaSettings((prev) => ({
@@ -3118,12 +3216,8 @@ export default function App() {
       projectId: liveContext.activeProjectId,
     });
 
-    const sessionKey = (harnessSessionKeys[engineToUse] || '').trim();
     const customBaseUrl = (harnessCustomBaseUrls[engineToUse] || '').trim();
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (sessionKey) {
-      headers['x-harness-api-key'] = sessionKey;
-    }
 
     let result: HarnessRunResult | null = null;
     try {
@@ -3337,9 +3431,6 @@ export default function App() {
     onCreateDynamicProject: handleCreateDynamicProject,
     onRunHarness: handleRunHarness,
     history: harnessHistoryByLayer[layer],
-    sessionApiKeys: harnessSessionKeys,
-    onChangeSessionApiKey: (providerId, keyValue) =>
-      setHarnessSessionKeys((prev) => ({ ...prev, [providerId]: keyValue })),
     customBaseUrls: harnessCustomBaseUrls,
     onChangeCustomBaseUrl: (providerId, baseUrl) =>
       setHarnessCustomBaseUrls((prev) => ({ ...prev, [providerId]: baseUrl })),
@@ -3541,6 +3632,74 @@ export default function App() {
         pushMcpEyeEvent('agent-feedback', `VUC.${domain}`, summary, data.entry);
       }
     }
+  };
+
+  const emitFormalVucToast = (cert: FormalVucCertificate, domain: string) => {
+    lastVerifiedVucHexRef.current = cert.vuc_id;
+    void verifyFormalVucAndNotify(cert, { domain });
+    setLastServerVucHex(cert.vuc_id);
+  };
+
+  const handleVerifyMultiphysicsOnServer = async (boundary: MultiphysicsBoundaryInput) => {
+    const resp = await fetch('/api/cae/multiphysics', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        segment: partProfile.segment,
+        materialFinish: display.materialFinish,
+        designParams: effectiveDesignParams,
+        feaSettings,
+        boundary,
+        partName: partProfile.partName,
+      }),
+    });
+    if (!resp.ok) {
+      throw new Error(`Erro HTTP ${resp.status} ao validar multifísica CAE`);
+    }
+    const data = (await resp.json()) as { formalVuc?: FormalVucCertificate };
+    if (data.formalVuc) {
+      emitFormalVucToast(data.formalVuc, 'MULTIPHYSICS_CAE');
+      recordDeliverable({
+        filename: `${partProfile.modelCode}_multifisica_vuc.json`,
+        kind: 'REPORT',
+        summary: `Multifísica CAE (${multiphysicsReport.overallVerdict}) · SF=${multiphysicsReport.thermal.coupledSafetyFactor}× · VUC ${data.formalVuc.vuc_id}`,
+      });
+    }
+    return data;
+  };
+
+  const handleCertifyCamOnServer = async (payload: {
+    envelope: Partial<MachineEnvelopeSpec>;
+    shopFloor: ShopFloorVerificationEvidence | null;
+  }) => {
+    const resp = await fetch('/api/cam/certify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        materialFinish: display.materialFinish,
+        designParams: effectiveDesignParams,
+        camSettings: effectiveCamSettings,
+        toolpath,
+        envelope: payload.envelope,
+        shopFloor: payload.shopFloor,
+      }),
+    });
+    if (!resp.ok) {
+      throw new Error(`Erro HTTP ${resp.status} ao certificar CAM`);
+    }
+    const data = (await resp.json()) as {
+      report: typeof camCertReport;
+      formalVuc?: FormalVucCertificate;
+    };
+    if (data.formalVuc) {
+      emitFormalVucToast(data.formalVuc, 'CAM_CERTIFICATION');
+      recordDeliverable({
+        filename: `${partProfile.modelCode}_cam_cert_vuc.json`,
+        kind: 'REPORT',
+        summary: `CAM ${data.report.releaseVerdict} · ${data.report.machineType} · VUC ${data.formalVuc.vuc_id}`,
+      });
+    }
+    return data;
   };
 
   const handleFlushSessionLog = async () => {
@@ -3867,6 +4026,7 @@ export default function App() {
     { id: 'viewport', label: 'CAD 3D' },
     { id: 'sustainability', label: 'CAE / LCA' },
     { id: 'cam', label: 'CAM & Robô' },
+    { id: 'plm', label: 'PLM & Normas' },
     { id: 'ecosystem', label: 'ERP / CRM / BI' },
     { id: 'library', label: 'Biblioteca' },
     { id: 'frostbite', label: 'Frostbite 1MW' },
@@ -3875,12 +4035,14 @@ export default function App() {
     { id: 'plugins', label: 'Plugins SDK' },
     { id: 'files', label: 'Arquivos CAD' },
     { id: 'media-studio', label: 'Media Studio 1.0' },
+    { id: 'admin', label: 'ADM · Administração' },
   ];
 
   const primaryDesktopNavIds: WorkspaceTab[] = isAuthenticatedSession
     ? ['onboarding', 'viewport', 'sustainability', 'cam', 'ecosystem']
     : ['onboarding', 'viewport', 'sustainability', 'cam'];
   const secondaryDesktopNavIds: WorkspaceTab[] = [
+    'plm',
     'media-studio',
     'library',
     'frostbite',
@@ -3888,6 +4050,7 @@ export default function App() {
     'mcp',
     'plugins',
     'files',
+    'admin',
   ];
 
   const handleTabSwitch = (tab: WorkspaceTab) => {
@@ -4025,8 +4188,12 @@ export default function App() {
         }
       }}
     >
-      {/* Top Navigation Bar (Clean 3-zone contract: Single 3-Bar Mobile Trigger + Wordmark | Desktop Links | Single Iniciar Sessão Icon) */}
-      <header className="h-14 px-3 sm:px-6 border-b border-white/10 bg-[#0f141d] flex items-center justify-between gap-4 sm:gap-8 shrink-0 relative z-30">
+      {/* Top Navigation Bar (Hidden on mobile <lg inside full-bleed 3D Studio canvas) */}
+      <header
+        className={`${
+          activeTab === 'viewport' ? 'hidden lg:flex' : 'flex'
+        } h-14 px-3 sm:px-6 border-b border-white/10 bg-[#0f141d] items-center justify-between gap-4 sm:gap-8 shrink-0 relative z-30`}
+      >
         <div className="flex items-center gap-2 min-w-0 shrink-0">
           <button
             type="button"
@@ -4174,10 +4341,10 @@ export default function App() {
         </div>
       </header>
 
-      {/* GitHub Actions Real-Time Status (Produção & Desenvolvimento) + Push só via PR */}
+      {/* GitHub Actions Real-Time Status (Desktop/Tablet strip; mobile lives inside the drawer to save vertical canvas) */}
       <section
         aria-label="Status do GitHub Actions e Pull Request"
-        className="px-3 sm:px-6 py-1.5 bg-[#0c111a] border-b border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0 z-20"
+        className="hidden md:flex px-3 sm:px-6 py-1.5 bg-[#0c111a] border-b border-white/10 flex-wrap items-center justify-between gap-2 text-[11px] shrink-0 z-20"
       >
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span className="inline-flex items-center gap-1.5 text-slate-300 font-semibold whitespace-nowrap">
@@ -4310,7 +4477,8 @@ export default function App() {
       <OfflineIndicator />
 
       {activeTab !== 'onboarding' && (
-        <AgentVoiceCommandBar
+        <div className={activeTab === 'viewport' ? 'hidden lg:block' : 'block'}>
+          <AgentVoiceCommandBar
           selectedAgentId={selectedAgentId}
           onSelectAgent={(id) => {
             setSelectedAgentId(id);
@@ -4368,6 +4536,7 @@ export default function App() {
           lastVoiceStatus={lastVoiceStatus}
           harnessDockProps={makeHarnessDockProps(activeEngineeringArea)}
         />
+        </div>
       )}
 
       {/* Main Active Workspace */}
@@ -4665,15 +4834,29 @@ export default function App() {
                 }}
                 onScrubGanEpoch={handleScrubGanEpoch}
                 onCommitGan={handleCommitGanConformity}
+                onMobileBackHome={() => handleTabSwitch('onboarding')}
+                onOpenMobileAssistant={() => setMobileAssistantOpen(true)}
+                onOpenCommandPalette={() => setMobileCommandPaletteOpen(true)}
+                onOpenSidebar={() => setSidebarCollapsed(false)}
+                onExportFormat={(fmt) => {
+                  if (fmt === 'vuc') {
+                    setScoobiiiModalOpen(true);
+                  } else {
+                    handleExportFormat(fmt);
+                  }
+                }}
+                onUndoMobileFeature={() => {
+                  if (featureOps.length > 0) handleRemoveFeatureOp(featureOps[0].id);
+                }}
               />
 
-              {/* Left Screen-Edge Touch Handle (appears when menu is tucked away) */}
+              {/* Left Screen-Edge Touch Handle (Desktop lg+; mobile uses [+] pill in Studio HUD) */}
               {sidebarCollapsed && (
                 <button
                   type="button"
                   onClick={() => setSidebarCollapsed(false)}
                   aria-label="Abrir Menu Paramétrico na borda esquerda"
-                  className="absolute left-0 top-1/2 -translate-y-1/2 z-20 px-1.5 py-4 bg-[#111620] border border-l-0 border-white/20 rounded-r-lg text-sky-300 hover:text-white hover:bg-[#1a2232] flex flex-col items-center gap-1 cursor-pointer shadow-lg"
+                  className="hidden lg:flex absolute left-0 top-1/2 -translate-y-1/2 z-20 px-1.5 py-4 bg-[#111620] border border-l-0 border-white/20 rounded-r-lg text-sky-300 hover:text-white hover:bg-[#1a2232] flex-col items-center gap-1 cursor-pointer shadow-lg"
                 >
                   <SlidersHorizontal className="w-3.5 h-3.5" />
                   <span className="text-[10px] font-mono-tabular [writing-mode:vertical-rl]">
@@ -4682,13 +4865,13 @@ export default function App() {
                 </button>
               )}
 
-              {/* Right Screen-Edge Touch Handle for Retractable CAM/VUC Drawer */}
+              {/* Right Screen-Edge Touch Handle for Retractable CAM/VUC Drawer (Desktop lg+) */}
               {!rightEdgeDrawerOpen && (
                 <button
                   type="button"
                   onClick={() => setRightEdgeDrawerOpen(true)}
                   aria-label="Abrir Menu CAM e Processo na borda direita"
-                  className="absolute right-0 top-1/2 -translate-y-1/2 z-20 px-1.5 py-4 bg-[#111620] border border-r-0 border-white/20 rounded-l-lg text-amber-300 hover:text-white hover:bg-[#1a2232] flex flex-col items-center gap-1 cursor-pointer shadow-lg"
+                  className="hidden lg:flex absolute right-0 top-1/2 -translate-y-1/2 z-20 px-1.5 py-4 bg-[#111620] border border-r-0 border-white/20 rounded-l-lg text-amber-300 hover:text-white hover:bg-[#1a2232] flex-col items-center gap-1 cursor-pointer shadow-lg"
                 >
                   <Cpu className="w-3.5 h-3.5" />
                   <span className="text-[10px] font-mono-tabular [writing-mode:vertical-rl]">
@@ -4946,6 +5129,10 @@ export default function App() {
                     setWizardOpen(true);
                   }}
                   harnessDockProps={makeHarnessDockProps('cam')}
+                  materialFinish={display.materialFinish}
+                  shopFloorEvidence={shopFloorEvidence}
+                  onChangeShopFloorEvidence={setShopFloorEvidence}
+                  onCertifyCamOnServer={handleCertifyCamOnServer}
                 />
               </div>
               <div
@@ -5127,6 +5314,57 @@ export default function App() {
             }}
             onResetCaeArea={handleResetCaeArea}
             harnessDockProps={makeHarnessDockProps('cae')}
+            components={components}
+            designParams={effectiveDesignParams}
+            partNumber={plmPartNumber}
+            revisionCode={plmRevisionCode}
+            lifecycleState={plmLifecycleState}
+            onChangePlmMeta={(patch) => {
+              if (patch.partNumber !== undefined) setPlmPartNumber(patch.partNumber);
+              if (patch.revisionCode !== undefined) setPlmRevisionCode(patch.revisionCode);
+              if (patch.lifecycleState !== undefined) setPlmLifecycleState(patch.lifecycleState);
+            }}
+            multiphysicsBoundary={multiphysicsBoundary}
+            onChangeMultiphysicsBoundary={(patch) =>
+              setMultiphysicsBoundary((prev) => ({ ...prev, ...patch }))
+            }
+            camCertReport={camCertReport}
+            layerComplianceReport={layerComplianceReport}
+            scoobiiiProof={scoobiiiProof}
+            userEmail={user?.email || sqliteProfile.email}
+            sessionToken={sessionToken}
+            onVerifyMultiphysicsServer={handleVerifyMultiphysicsOnServer}
+            onRecordDeliverable={recordDeliverable}
+            onFormalVucEmitted={emitFormalVucToast}
+          />
+        )}
+
+        {activeTab === 'plm' && (
+          <PlmCompliancePanel
+            partProfile={partProfile}
+            meshData={meshData}
+            components={components}
+            materialFinish={display.materialFinish}
+            feaResult={feaResult}
+            layerComplianceReport={layerComplianceReport}
+            scoobiiiProof={scoobiiiProof}
+            multiphysicsReport={multiphysicsReport}
+            fatigueReport={fatigueReportForPlm}
+            camCertReport={camCertReport}
+            importedModel={importedModel}
+            partNumber={plmPartNumber}
+            revisionCode={plmRevisionCode}
+            lifecycleState={plmLifecycleState}
+            onChangeMeta={(patch) => {
+              if (patch.partNumber !== undefined) setPlmPartNumber(patch.partNumber);
+              if (patch.revisionCode !== undefined) setPlmRevisionCode(patch.revisionCode);
+              if (patch.lifecycleState !== undefined) setPlmLifecycleState(patch.lifecycleState);
+            }}
+            userEmail={user?.email || sqliteProfile.email}
+            sessionToken={sessionToken}
+            onRecordDeliverable={recordDeliverable}
+            onFormalVucEmitted={emitFormalVucToast}
+            harnessDockProps={makeHarnessDockProps('erp')}
           />
         )}
 
@@ -5148,6 +5386,33 @@ export default function App() {
             onOpenViewport={() => {
               setDisplay((d) => ({ ...d, fitViewTrigger: d.fitViewTrigger + 1 }));
               setActiveTab('viewport');
+            }}
+            requestedSubView={mcpRequestedSubView}
+            requestedSubViewTrigger={mcpRequestedTrigger}
+            liveQuoteSummary={{
+              batchQty: liveErpSnapshot.pricingAndRoi.batchQty,
+              unitPriceBrl: liveErpSnapshot.pricingAndRoi.commercialDisclosureBlocked
+                ? null
+                : liveErpSnapshot.pricingAndRoi.parametrixPriceUnitBrl,
+              batchTotalBrl: liveErpSnapshot.pricingAndRoi.commercialDisclosureBlocked
+                ? null
+                : liveErpSnapshot.pricingAndRoi.parametrixBatchTotalBrl,
+              freightBrl: liveErpSnapshot.pricingAndRoi.commercialDisclosureBlocked
+                ? null
+                : liveErpSnapshot.logistics.totalFreightBrl,
+              cargoMassKg: liveErpSnapshot.logistics.cargoMassKg,
+              commercialDisclosureBlocked: liveErpSnapshot.pricingAndRoi.commercialDisclosureBlocked,
+              modelCode: liveErpSnapshot.modelCode,
+              partName: liveErpSnapshot.partName,
+            }}
+            onOpenErpMonetization={() => {
+              setEcosystemInitialSubTab('erp');
+              if (isAuthenticatedSession) {
+                handleTabSwitch('ecosystem');
+              } else {
+                setPendingErpAfterAuth(true);
+                setOfflineAuthOpen(true);
+              }
             }}
           />
         )}
@@ -5220,7 +5485,81 @@ export default function App() {
             harnessDockProps={makeHarnessDockProps('studio')}
           />
         )}
+        {activeTab === 'admin' && <AdminControlPlanePanel />}
       </main>
+
+      {/* Native Mobile Bottom 5-Tab Bar with Center Glowing AI Orb (< lg, hidden inside full-bleed 3D Studio) */}
+      <nav
+        aria-label="Navegação rápida mobile"
+        className={`${
+          activeTab === 'viewport' ? 'hidden' : 'lg:hidden'
+        } bg-[#0f141d]/95 backdrop-blur-md border-t border-white/10 px-2 pt-1.5 mobile-safe-bottom grid grid-cols-5 gap-1 shrink-0 z-30 items-center`}
+      >
+        <button
+          type="button"
+          aria-label="Início"
+          onClick={() => handleTabSwitch('onboarding')}
+          className={`min-h-[48px] px-1 rounded-2xl flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
+            activeTab === 'onboarding'
+              ? 'text-sky-300'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <Sigma className="w-4 h-4" aria-hidden="true" />
+          <span className="text-[10px] font-semibold">Início</span>
+        </button>
+
+        <button
+          type="button"
+          aria-label="Estúdio 3D"
+          onClick={() => handleTabSwitch('viewport')}
+          className="min-h-[48px] px-1 rounded-2xl flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
+        >
+          <Box className="w-4 h-4" aria-hidden="true" />
+          <span className="text-[10px] font-semibold">3D CAD</span>
+        </button>
+
+        <div className="flex items-center justify-center -mt-4">
+          <button
+            type="button"
+            aria-label="Abrir Assistente CAD IA"
+            onClick={() => setMobileAssistantOpen(true)}
+            className="w-12 h-12 rounded-full bg-gradient-to-tr from-sky-500 via-indigo-500 to-cyan-400 text-white shadow-[0_0_20px_rgba(56,189,248,0.55)] border-2 border-[#0f141d] flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
+          >
+            <Sparkles className="w-5 h-5" aria-hidden="true" />
+          </button>
+        </div>
+
+        <button
+          type="button"
+          aria-label="20 Conectores e Monetização"
+          onClick={() => {
+            setMcpRequestedSubView('connectors');
+            setMcpRequestedTrigger((v) => v + 1);
+            handleTabSwitch('mcp');
+          }}
+          className={`min-h-[48px] px-1 rounded-2xl flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
+            activeTab === 'mcp'
+              ? 'text-sky-300'
+              : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <Smartphone className="w-4 h-4" aria-hidden="true" />
+          <span className="text-[10px] font-semibold">Conectores</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setMobileMenuOpen(true)}
+          aria-label="Mais módulos e menu"
+          className={`min-h-[48px] px-1 rounded-2xl flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
+            mobileMenuOpen ? 'text-sky-300' : 'text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <Menu className="w-4 h-4" aria-hidden="true" />
+          <span className="text-[10px] font-semibold">Menu</span>
+        </button>
+      </nav>
 
       {/* Single Unified "3 Barrinhas" Mobile Navigation Drawer (< 1024px) */}
       {mobileMenuOpen && (
@@ -5307,6 +5646,7 @@ export default function App() {
                     { id: 'viewport', label: 'Editor 3D IX (CAD)', icon: Network },
                     { id: 'sustainability', label: 'CAE / Fadiga & LCA', icon: Leaf },
                     { id: 'cam', label: 'CAM & Robótica (8 Células)', icon: Cpu },
+                    { id: 'plm', label: 'PLM, Normas & RBAC', icon: ShieldCheck },
                   ] as const
                 ).map((item) => {
                   const Icon = item.icon;
@@ -5374,6 +5714,7 @@ export default function App() {
                     { id: 'mcp', label: 'Agente RAG + MCP', icon: Terminal },
                     { id: 'plugins', label: 'Plugins SDK', icon: Puzzle },
                     { id: 'files', label: 'Arquivos CAD', icon: FolderOpen },
+                    { id: 'admin', label: 'ADM · Administração', icon: ShieldCheck },
                   ] as const
                 ).map((mod) => {
                   const Icon = mod.icon;
@@ -5397,40 +5738,115 @@ export default function App() {
               </div>
             </div>
 
-            <div className="p-4 border-t border-white/10 grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  setScoobiiiModalOpen(true);
-                }}
-                className="min-h-[44px] px-2.5 py-2 rounded-xl border border-emerald-400/35 bg-emerald-500/10 text-emerald-200 text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer"
-              >
-                <Sigma className="w-4 h-4 shrink-0" />
-                <span>VUC</span>
-              </button>
-
-              <a
-                href="/gitpage/"
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => setMobileMenuOpen(false)}
-                className="min-h-[44px] px-2.5 py-2 rounded-xl border border-sky-400/35 bg-sky-500/10 text-sky-200 text-xs font-semibold flex items-center justify-center gap-1"
-              >
-                <ExternalLink className="w-4 h-4 shrink-0" />
-                <span>GitPage</span>
-              </a>
-
-              <a
-                href="https://github.com/scoobiii/parametrIX/tree/main/docs"
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => setMobileMenuOpen(false)}
-                className="min-h-[44px] px-2.5 py-2 rounded-xl border border-cyan-400/35 bg-cyan-500/10 text-cyan-200 text-xs font-semibold flex items-center justify-center gap-1"
-              >
-                <BookOpen className="w-4 h-4 shrink-0" />
-                <span>Docs</span>
-              </a>
+            <div className="p-4 border-t border-white/10 space-y-2.5">
+              {/* Zero-Text Emoji + Icon Quick Action Dock inside Mobile Drawer */}
+              <div className="grid grid-cols-4 gap-2">
+                <button
+                  type="button"
+                  aria-label="Abrir painel de 20 conectores e monetização"
+                  title="20 Conectores + Monetização"
+                  onClick={() => {
+                    setMcpRequestedSubView('connectors');
+                    setMcpRequestedTrigger((v) => v + 1);
+                    handleTabSwitch('mcp');
+                  }}
+                  className="min-h-[48px] rounded-2xl border border-emerald-400/45 bg-emerald-500/15 text-emerald-100 flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  <span className="text-lg leading-none" aria-hidden="true">🧩</span>
+                  <Smartphone className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Monetizar e cotar lote no ERP"
+                  title="Monetizar / Orçamento CAD·CAM"
+                  onClick={() => {
+                    setEcosystemInitialSubTab('erp');
+                    if (isAuthenticatedSession) {
+                      handleTabSwitch('ecosystem');
+                    } else {
+                      setMobileMenuOpen(false);
+                      setPendingErpAfterAuth(true);
+                      setOfflineAuthOpen(true);
+                    }
+                  }}
+                  className="min-h-[48px] rounded-2xl border border-amber-400/45 bg-amber-500/15 text-amber-100 flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  <span className="text-lg leading-none" aria-hidden="true">💰</span>
+                  <Briefcase className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Prova formal VUC Ed25519"
+                  title="Prova Formal VUC"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setScoobiiiModalOpen(true);
+                  }}
+                  className="min-h-[48px] rounded-2xl border border-emerald-400/35 bg-emerald-500/10 text-emerald-200 flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  <span className="text-lg leading-none" aria-hidden="true">🛡️</span>
+                  <Sigma className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                </button>
+                <a
+                  href="/privacy"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Política de Privacidade Google Play"
+                  title="Política de Privacidade"
+                  className="min-h-[48px] rounded-2xl border border-sky-400/35 bg-sky-500/10 text-sky-200 flex items-center justify-center gap-1"
+                >
+                  <span className="text-lg leading-none" aria-hidden="true">🔒</span>
+                  <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                </a>
+                <a
+                  href="/gitpage/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="GitHub Pages Sandbox"
+                  title="GitHub Pages"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="min-h-[48px] rounded-2xl border border-sky-400/35 bg-sky-500/10 text-sky-200 flex items-center justify-center gap-1"
+                >
+                  <span className="text-lg leading-none" aria-hidden="true">🌐</span>
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                </a>
+                <a
+                  href="https://github.com/scoobiii/parametrIX/tree/main/docs"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Documentação Técnica"
+                  title="Documentação"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="min-h-[48px] rounded-2xl border border-cyan-400/35 bg-cyan-500/10 text-cyan-200 flex items-center justify-center gap-1"
+                >
+                  <span className="text-lg leading-none" aria-hidden="true">📖</span>
+                  <BookOpen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                </a>
+                <a
+                  href={ghBadges.production.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`GitHub CI Produção: ${ghBadges.production.statusLabel}`}
+                  title={`CI PROD: ${ghBadges.production.statusLabel}`}
+                  className="min-h-[48px] rounded-2xl border border-emerald-400/35 bg-emerald-500/10 text-emerald-200 flex items-center justify-center gap-1"
+                >
+                  <span className="text-lg leading-none" aria-hidden="true">🚦</span>
+                  <GitBranch className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                </a>
+                <button
+                  type="button"
+                  aria-label="Enviar alterações via Pull Request"
+                  title="Push via Pull Request"
+                  onClick={() => void handlePushViaPr()}
+                  className="min-h-[48px] rounded-2xl border border-sky-400/35 bg-sky-500/10 text-sky-200 flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  <span className="text-lg leading-none" aria-hidden="true">🚀</span>
+                  <GitPullRequest className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                </button>
+              </div>
+              <div className="flex justify-center">
+                <PWAInstallButton compact />
+              </div>
             </div>
           </aside>
         </div>
@@ -5641,6 +6057,102 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* Mobile AI Agent Harness Sheet (Qwen 0.6B Nativo + Gemini/Frontier Server Secrets) */}
+      <MobileCadAssistantSheet
+        open={mobileAssistantOpen}
+        onClose={() => setMobileAssistantOpen(false)}
+        layer={activeEngineeringArea}
+        selectedEngineId={harnessEngineId}
+        onSelectEngine={(id) => {
+          setHarnessEngineId(id);
+          if (id !== 'openai') setSelectedAgentId(id as AgentProviderId);
+        }}
+        providerEnvStatuses={harnessProviderEnvStatuses}
+        onRunHarness={handleRunHarness}
+        onUploadFile={handleUnifiedFileUpload}
+        onEnqueuePrevaylerBatch={handleEnqueuePrevaylerBatch}
+        history={harnessHistoryByLayer[activeEngineeringArea]}
+        activeProjectTitle={partProfile.partName || surface.name}
+        serverQwenReady={Boolean(localQwenStatus?.installed)}
+      />
+
+      {/* Mobile Floating Command Palette Modal */}
+      <MobileCommandPaletteModal
+        open={mobileCommandPaletteOpen}
+        onClose={() => setMobileCommandPaletteOpen(false)}
+        commands={
+          [
+            {
+              code: 'FIT_VIEW',
+              label: 'Enquadrar modelo 3D',
+              category: 'VISTA',
+              action: () => setDisplay((d) => ({ ...d, fitViewTrigger: d.fitViewTrigger + 1 })),
+            },
+            {
+              code: 'SOLID_MODE',
+              label: 'Renderização Sólido CAD',
+              category: 'SUPERFÍCIE',
+              action: () => setDisplay((d) => ({ ...d, mode: 'solid', perComponentPbr: false })),
+            },
+            {
+              code: 'PBR_MODE',
+              label: 'Renderização Material PBR',
+              category: 'SUPERFÍCIE',
+              action: () =>
+                setDisplay((d) => ({ ...d, mode: 'component-pbr', perComponentPbr: true })),
+            },
+            {
+              code: 'FEA_HEATMAP',
+              label: 'Simular FEA Von Mises',
+              category: 'CAE',
+              action: () => handleRunFea(undefined, true),
+            },
+            {
+              code: 'CAM_KUKA',
+              label: 'Abrir CAM & Robô KUKA 6-Eixos',
+              category: 'CAM',
+              action: () => {
+                handleRestartCamProcess('robot-6axis');
+                handleTabSwitch('cam');
+              },
+            },
+            {
+              code: 'CAM_5AXIS',
+              label: 'Abrir CAM CNC 5-Eixos',
+              category: 'CAM',
+              action: () => {
+                handleRestartCamProcess('cnc-5axis');
+                handleTabSwitch('cam');
+              },
+            },
+            {
+              code: 'EXPORT_STL',
+              label: 'Exportar STL Binário',
+              category: 'SAÍDA',
+              action: () => handleExportFormat('stl'),
+            },
+            {
+              code: 'EXPORT_DXF',
+              label: 'Exportar DXF R2000',
+              category: 'SAÍDA',
+              action: () => handleExportFormat('dxf'),
+            },
+            {
+              code: 'VUC_PROOF',
+              label: 'Emitir/Verificar Prova VUC',
+              category: 'VUC',
+              action: () => setScoobiiiModalOpen(true),
+            },
+            {
+              code: 'AI_ASSISTANT',
+              label: 'Abrir Assistente CAD (Qwen 0.6B / Gemini)',
+              category: 'IA',
+              action: () => setMobileAssistantOpen(true),
+            },
+          ] satisfies MobileCommandItem[]
+        }
+      />
 
       {/* Top-right Toast notifications for verified Ed25519 VUC certificates */}
       <VucCertificateToast />

@@ -1,12 +1,19 @@
 {
   "schema": "parametrix.test-classification.v1",
-  "files": 40,
+  "files": 47,
   "rows": [
     {
       "file": "tests/agentProvenanceHeader.test.ts",
       "classification": [
         "fixture-determinística",
         "integração-real"
+      ],
+      "productionMockRisk": false
+    },
+    {
+      "file": "tests/cae_cam_cert_plm_standards.test.ts",
+      "classification": [
+        "fixture-determinística"
       ],
       "productionMockRisk": false
     },
@@ -105,6 +112,14 @@
       "productionMockRisk": false
     },
     {
+      "file": "tests/industrial_standards_assembly_twin_rbac.test.ts",
+      "classification": [
+        "fixture-determinística",
+        "integração-real"
+      ],
+      "productionMockRisk": false
+    },
+    {
       "file": "tests/layerTolerances.test.ts",
       "classification": [
         "unitário-determinístico"
@@ -147,6 +162,20 @@
       "productionMockRisk": false
     },
     {
+      "file": "tests/meshIntegrity.test.ts",
+      "classification": [
+        "unitário-determinístico"
+      ],
+      "productionMockRisk": false
+    },
+    {
+      "file": "tests/mobileConnectors.test.ts",
+      "classification": [
+        "integração-real"
+      ],
+      "productionMockRisk": false
+    },
+    {
       "file": "tests/nurbs_curvature_scoobiii.test.ts",
       "classification": [
         "unitário-determinístico"
@@ -170,6 +199,13 @@
     },
     {
       "file": "tests/openSourceEnginesAndGrabCad.test.ts",
+      "classification": [
+        "fixture-determinística"
+      ],
+      "productionMockRisk": false
+    },
+    {
+      "file": "tests/opticalPhotonics.test.ts",
       "classification": [
         "fixture-determinística"
       ],
@@ -200,6 +236,14 @@
       "file": "tests/publicChatSignaling.test.ts",
       "classification": [
         "integração-real"
+      ],
+      "productionMockRisk": false
+    },
+    {
+      "file": "tests/qwenNative06bEngine.test.ts",
+      "classification": [
+        "mock",
+        "fixture-determinística"
       ],
       "productionMockRisk": false
     },
@@ -235,6 +279,7 @@
       "file": "tests/rhino_process_workspace_ramdisk.test.ts",
       "classification": [
         "mock",
+        "fixture-determinística",
         "integração-real"
       ],
       "productionMockRisk": false
@@ -272,6 +317,13 @@
       "file": "tests/structuralFea_classifier_cam_mcp.test.ts",
       "classification": [
         "mock"
+      ],
+      "productionMockRisk": false
+    },
+    {
+      "file": "tests/turbomachinery_catalog.test.ts",
+      "classification": [
+        "fixture-determinística"
       ],
       "productionMockRisk": false
     },

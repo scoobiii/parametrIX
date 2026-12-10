@@ -1,0 +1,11 @@
+{
+  "schema_version": "1.0",
+  "sources": [
+    {"id":"nasa-pyturbo-aero","uri":"https://github.com/nasa/pyturbo-aero","role":"blade and flow-path research","license_status":"review_required"},
+    {"id":"nasa-turbo-design","uri":"https://github.com/nasa/turbo-design","role":"radial-equilibrium turbomachinery design","license_status":"review_required"},
+    {"id":"openmdao-pycycle","uri":"https://github.com/OpenMDAO/pyCycle","role":"thermodynamic cycle modeling","license_status":"review_required"},
+    {"id":"nasa-t-mats","uri":"https://github.com/nasa/T-MATS","role":"dynamic thermodynamic system modeling","license_status":"Apache-2.0"},
+    {"id":"openorion-turbodesigner","uri":"https://github.com/OpenOrion/turbodesigner","role":"open turbomachinery design reference; scope review required","license_status":"MIT"}
+  ],
+  "policy": "Check upstream license, version, provenance and redistribution rights before vendoring or bundling."
+}

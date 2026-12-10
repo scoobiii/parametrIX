@@ -144,6 +144,12 @@ const GEOMETRY_EVIDENCE_BY_PRESET: Record<string, LibraryGeometryEvidence> = {
     evidenceNote: 'Montagem OBJ gerada localmente; não é motor IAE autêntico, B-Rep validado ou projeto aeronáutico certificável.',
     claimsVerifiedSolid: false,
   },
+  'preset-brayton-gas-turbine': {
+    source: 'procedural-mesh', sourceLabel: 'OBJ procedural Brayton gerado localmente', maturity: 'conceptual-demo',
+    maturityLabel: 'Demo conceitual · não verificado para certificação industrial',
+    evidenceNote: 'Montagem conceitual de referência (ISO 2314 / ASME PTC 22); provas experimentais e certificação industrial permanecem UNVERIFIED.',
+    claimsVerifiedSolid: false,
+  },
 };
 
 export const LIBRARY_CATEGORIES: LibraryCategoryMeta[] = [

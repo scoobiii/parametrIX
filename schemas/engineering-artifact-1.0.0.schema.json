@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://parametrix.dev/schemas/engineering-artifact-1.0.0.json",
+  "title": "ParametrIX Engineering Artifact Manifest",
+  "description": "Manifesto neutro para rastrear artefatos CAD, CAE, CAM, materiais e ensaios. Não certifica validade técnica.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "artifact_id",
+    "project_id",
+    "artifact_type",
+    "schema_version",
+    "revision",
+    "source_system",
+    "created_at",
+    "content",
+    "provenance",
+    "validation_status"
+  ],
+  "properties": {
+    "artifact_id": { "type": "string", "minLength": 1 },
+    "project_id": { "type": "string", "minLength": 1 },
+    "artifact_type": {
+      "type": "string",
+      "enum": ["requirement", "cad_model", "drawing", "assembly", "cae_model", "cae_result", "material_record", "process_record", "cam_program", "test_plan", "test_raw_data", "test_report", "metrology_report", "manufacturing_record"]
+    },
+    "schema_version": { "const": "1.0.0" },
+    "revision": { "type": "string", "minLength": 1 },
+    "units": {
+      "type": "object",
+      "properties": {
+        "length": { "enum": ["mm", "cm", "m", "in", "ft"] },
+        "angle": { "enum": ["deg", "rad"] },
+        "mass": { "enum": ["mg", "g", "kg", "t"] },
+        "time": { "enum": ["ms", "s", "min", "h"] },
+        "temperature": { "enum": ["K", "degC"] },
+        "force": { "enum": ["N", "kN"] },
+        "pressure": { "enum": ["Pa", "kPa", "MPa", "GPa", "bar"] },
+        "stress": { "enum": ["Pa", "kPa", "MPa", "GPa"] },
+        "density": { "enum": ["kg/m3", "g/cm3"] }
+      },
+      "additionalProperties": false,
+      "minProperties": 1
+    },
+    "coordinate_system": {
+      "type": ["object", "null"],
+      "properties": {
+        "id": { "type": "string" },
+        "handedness": { "enum": ["right", "left"] },
+        "axis_convention": { "type": "string" },
+        "unit": { "type": "string" }
+      },
+      "required": ["id", "handedness", "axis_convention", "unit"],
+      "additionalProperties": false
+    },
+    "source_system": {
+      "type": "object",
+      "required": ["name", "version", "adapter"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "version": { "type": ["string", "null"] },
+        "adapter": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    },
+    "created_at": { "type": "string", "format": "date-time" },
+    "content": {
+      "type": "object",
+      "required": ["file_name", "media_type", "size_bytes", "sha256"],
+      "properties": {
+        "file_name": { "type": "string", "minLength": 1 },
+        "media_type": { "type": "string", "minLength": 1 },
+        "size_bytes": { "type": "integer", "minimum": 0 },
+        "sha256": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" }
+      },
+      "additionalProperties": false
+    },
+    "provenance": {
+      "type": "object",
+      "required": ["origin_uri", "acquisition_method", "evidence_ids"],
+      "properties": {
+        "origin_uri": { "type": ["string", "null"] },
+        "acquisition_method": { "enum": ["native_export", "neutral_exchange", "manual_record", "laboratory_capture", "generated"] },
+        "evidence_ids": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "signature_ref": { "type": ["string", "null"] }
+      },
+      "additionalProperties": false
+    },
+    "validation_status": { "enum": ["UNVERIFIED", "PASS", "FAIL"] },
+    "validation": {
+      "type": "object",
+      "properties": {
+        "criteria": { "type": "array", "items": { "type": "string" } },
+        "validator": { "type": ["string", "null"] },
+        "validated_at": { "type": ["string", "null"], "format": "date-time" },
+        "report_uri": { "type": ["string", "null"] }
+      },
+      "additionalProperties": false
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "validation_status": { "const": "PASS" } },
+        "required": ["validation_status"]
+      },
+      "then": {
+        "required": ["validation"],
+        "properties": {
+          "provenance": {
+            "properties": { "evidence_ids": { "minItems": 1 } }
+          },
+          "validation": {
+            "required": ["criteria", "validator", "validated_at", "report_uri"],
+            "properties": {
+              "criteria": { "minItems": 1 },
+              "validator": { "type": "string", "minLength": 1 },
+              "validated_at": { "type": "string", "format": "date-time" },
+              "report_uri": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      }
+    }
+  ]
+}
