@@ -11,7 +11,7 @@ CONSUMIDORES: ParametrIX, HIX, VUC, TURBIX, MEX Energia
 -->
 # ParametrIX — integração do ecossistema CAD/CAE/CAM, Dassault Systèmes e PIT/LEL–IPT
 
-**Versão:** 0.1.0 · **Data:** 2026-12-02 · **Status:** proposta arquitetural  
+**Versão:** 0.1.0 · **Data:** 2026-12-02 · **Status:** proposta arquitetural\
 **Decisão:** integrar por adaptadores e contratos neutros; não acoplar o núcleo ParametrIX a um único fornecedor.
 
 ## 1. Resumo executivo

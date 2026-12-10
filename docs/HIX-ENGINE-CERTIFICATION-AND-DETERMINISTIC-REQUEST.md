@@ -11,7 +11,7 @@ CONSUMIDORES: HIX, ParametrIX, VUC, Qwen 0.5B/7B, CI
 -->
 # HIX — Certificação determinística de engines e contrato de solicitação
 
-**Versão:** 1.0.0 · **Data:** 2026-12-02  
+**Versão:** 1.0.0 · **Data:** 2026-12-02\
 **Estado:** especificação proposta. Este documento não certifica engines instalados nem declara execução de testes.
 
 ## 1. Objetivo

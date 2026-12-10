@@ -11,7 +11,7 @@ CONSUMIDORES: ParametrIX, HIX, VUC, TURBIX, MEX Energia
 -->
 # ParametrIX — Product Backlog: Dassault + PIT/LEL–IPT
 
-**Versão:** 0.1.0 · **Data:** 2026-12-02 · **Status:** backlog proposto, não implementado  
+**Versão:** 0.1.0 · **Data:** 2026-12-02 · **Status:** backlog proposto, não implementado\
 **Modelo:** Scrum + DevOps + engenharia de sistemas · **PO:** a designar
 
 ## Objetivo do épico
@@ -139,9 +139,9 @@ Não há meta numérica de cobertura declarada até baseline e toolchains serem 
 
 ## Próxima PR executável
 
-**PDX-001 — Requirements & Interoperability ADR**  
-Escopo: casos de uso prioritários, formatos, modelo neutro, owners, riscos de IP/licenciamento, interface de dados e critérios G0.  
-Bloqueios: confirmar interlocutor PIT/LEL–IPT, identificar produtos/licenças Dassault e selecionar demonstrador.  
+**PDX-001 — Requirements & Interoperability ADR**\
+Escopo: casos de uso prioritários, formatos, modelo neutro, owners, riscos de IP/licenciamento, interface de dados e critérios G0.\
+Bloqueios: confirmar interlocutor PIT/LEL–IPT, identificar produtos/licenças Dassault e selecionar demonstrador.\
 Não incluir ainda integração API proprietária ou controle de máquinas.
 
 
