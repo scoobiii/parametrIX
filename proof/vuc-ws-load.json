@@ -2,27 +2,27 @@
   "summary": {
     "concurrentWsClients": 12,
     "allSawSync": true,
-    "wsHandshakeP50Ms": 23.59,
-    "wsHandshakeP95Ms": 26.09,
-    "wsPongP50Ms": 3.88,
-    "wsPongP95Ms": 11.6,
-    "bidirectionalMcpRelayMs": 67.43,
-    "bidirectionalMcpRelayVucId": "VUC-ED25519-0CFE57EDC85A6595"
+    "wsHandshakeP50Ms": 19.81,
+    "wsHandshakeP95Ms": 21.79,
+    "wsPongP50Ms": 2.98,
+    "wsPongP95Ms": 8.88,
+    "bidirectionalMcpRelayMs": 49.78,
+    "bidirectionalMcpRelayVucId": "VUC-ED25519-837892AA6165BDAC"
   },
   "certificate": {
-    "vuc_id": "VUC-ED25519-2A597D2EEA919601",
+    "vuc_id": "VUC-ED25519-682FC9F7D08D141B",
     "domain": "WEBSOCKET_K6_SOAK_VUC",
     "status": "PASS",
     "hash_input": "239B5636710F5C50BFD98779B524671D3D056A638D03224DFF48D84BFFB1AE21",
-    "hash_output": "2B43DBCA0FA53035974924E253F0F7110671CE09E62341AD28ABFF5BE2610E81",
-    "hash_processo": "2A597D2EEA91960128DA41362193C004A0808C56D3B4CB64243AD0A0012657E1",
-    "commit": "local-working-tree",
+    "hash_output": "0FC3ABD960F40A4E9362BEB7A61E97DDC2F7AA6812C923386B0123F30214F951",
+    "hash_processo": "682FC9F7D08D141B56A27706AB270E72F6EE460CE698CFB659875EBE4C43545D",
+    "commit": "1f6d83f",
     "runner": "local-sandbox",
-    "node_version": "v22.23.4",
-    "duracao_ms": 154,
-    "timestamp": "2026-11-25T19:52:15.076Z",
-    "assinatura_ed25519": "xfv30e5YHAKzHOCao-xY0OpJLdloeOsqHBNzfDHo9u3PJJq6dogLaxPuV14QHf9GeULY222riwVD-Dxru2c1Bg",
-    "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAqD3X5ZsrW+w0R+hBBep6crZseevfK1YaG+ZxIgVMQoo=\n-----END PUBLIC KEY-----\n"
+    "node_version": "v24.22.3",
+    "duracao_ms": 128,
+    "timestamp": "2026-12-10T01:22:41.592Z",
+    "assinatura_ed25519": "8MuXjt6jCRnKtw4_MXYjUI7phmYbvqbdGIAtxrRXjmqrWwAQmfhpLx6hgCJQNCTvz96G5WdePfiqchjmIXLfDg",
+    "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAavuWliplB496rrhGkM8mgTJiHayYiGZlo4fbNIDj9IE=\n-----END PUBLIC KEY-----\n"
   },
   "verify": {
     "valid": true,
