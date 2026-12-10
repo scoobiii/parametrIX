@@ -75,6 +75,8 @@ export default defineConfig({
         'src/kernel/engineeringStandardsLibrary.ts',
         'src/kernel/assemblyInterferenceAndSurfaces.ts',
         'src/kernel/plmGovernanceAndTwin.ts',
+        'src/kernel/mobileConnectors.ts',
+        'src/kernel/qwenNative06bEngine.ts',
         'src/server/externalSolverBridge.ts',
       ],
       thresholds: {

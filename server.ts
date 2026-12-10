@@ -53,6 +53,12 @@ import {
 } from './src/kernel/plmStandards';
 import { buildCamOpenApiSpec, buildSwaggerHtml } from './src/server/camSwaggerSpec';
 import {
+  ECOSYSTEM_20_CONNECTORS,
+  type EcosystemConnectorId,
+  buildEcosystemConnectorPayload,
+  buildUnifiedConnectorsBundle,
+} from './src/kernel/mobileConnectors';
+import {
   OAuthCallbackManager,
   buildClearSessionCookieHeader,
   buildSessionCookieHeader,
@@ -3238,15 +3244,9 @@ ${ragBlock}`;
       activeBackendProjectId = harnessResult.activeProject.id;
     }
 
-    // Session-only header API key (never persisted, never logged)
-    const headerApiKey =
-      typeof req.headers['x-harness-api-key'] === 'string'
-        ? req.headers['x-harness-api-key'].trim().slice(0, 256)
-        : '';
-    const envApiKey = providerMeta.envVarName
+    const effectiveApiKey = providerMeta.envVarName
       ? (process.env[providerMeta.envVarName] || '').trim()
       : '';
-    const effectiveApiKey = headerApiKey || envApiKey;
 
     const customBaseUrlRaw =
       typeof req.body?.customBaseUrl === 'string' ? req.body.customBaseUrl.trim() : '';
@@ -3267,7 +3267,7 @@ ${ragBlock}`;
           const systemHarnessPrompt = `Você é o copiloto ParametrIX (${layer.toUpperCase()}) sobre o Harness SimpleTool. Projeto ativo: "${harnessResult.activeProject.title}". Resposta determinística do kernel já executada: "${harnessResult.reply}". Complemente em até 2 frases objetivas em português PT-BR sem inventar números.`;
 
           if (providerMeta.id === 'gemini' && effectiveApiKey) {
-            const geminiClient = new GoogleGenAI({ apiKey: effectiveApiKey });
+            const geminiClient = getGeminiClient();
             const { response, usedModel } = await generateContentWithFallback(geminiClient, {
               systemInstruction: systemHarnessPrompt,
               contents: [{ role: 'user', parts: [{ text: prompt }] }],
@@ -3279,8 +3279,8 @@ ${ragBlock}`;
                 stepIndex: harnessResult.trajectory.length + 1,
                 phase: 'KERNEL',
                 toolName: `frontier_${providerMeta.id}_refine`,
-                args: { model: usedModel, keySource: headerApiKey ? 'session-header' : 'server-env' },
-                resultSummary: `Refinamento opcional via ${usedModel} concluído sobre SimpleTool.`,
+                args: { model: usedModel, keySource: 'server-env' },
+                resultSummary: `Refinamento via ${usedModel} concluído sobre SimpleTool.`,
                 durationMs: Date.now() - startedAt,
                 status: 'ok',
               });
@@ -3344,7 +3344,7 @@ ${ragBlock}`;
             }
           }
         } catch {
-          // Graceful fallback: Qwen 0.5B + SimpleTool Harness already executed deterministically
+          // Graceful fallback: Qwen 0.6B + SimpleTool Harness already executed deterministically
         }
       }
     }
@@ -5131,6 +5131,198 @@ print(json.dumps(res))
     } catch (err) {
       return res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
+  });
+
+  app.get(['/health', '/api/health'], (_req, res) => {
+    return res.status(200).json({
+      status: 'ok',
+      service: 'parametrix',
+      port: PORT,
+      uptimeSec: Math.round(process.uptime()),
+    });
+  });
+
+  app.get('/api/connectors/bundle', (req, res) => {
+    const baseUrl =
+      typeof req.query.baseUrl === 'string' && req.query.baseUrl.trim()
+        ? req.query.baseUrl.trim()
+        : resolveAppBaseUrl(req.headers, req.protocol);
+    const packageId = typeof req.query.packageId === 'string' ? req.query.packageId : undefined;
+    const sha256Fingerprint =
+      typeof req.query.sha256 === 'string'
+        ? req.query.sha256
+        : process.env.ANDROID_TWA_SHA256;
+    const bundle = buildUnifiedConnectorsBundle({
+      baseUrl,
+      packageId: packageId || process.env.ANDROID_TWA_PACKAGE_ID,
+      sha256Fingerprint,
+      runtimeArch: process.arch,
+      runtimePlatform: process.platform,
+      freeRamGb: Number((os.freemem() / (1024 ** 3)).toFixed(2)),
+    });
+    return res.json(bundle);
+  });
+
+  app.get('/api/connectors/catalog', (req, res) => {
+    const baseUrl = resolveAppBaseUrl(req.headers, req.protocol);
+    return res.json({
+      schema: 'parametrix.ecosystem-connectors.v1',
+      total: ECOSYSTEM_20_CONNECTORS.length,
+      baseUrl,
+      connectors: ECOSYSTEM_20_CONNECTORS,
+    });
+  });
+
+  app.post('/api/connectors/execute', async (req, res) => {
+    const startedAt = Date.now();
+    try {
+      const body = req.body ?? {};
+      const rawId = typeof body.connectorId === 'string' ? body.connectorId.trim() : '';
+      const spec = ECOSYSTEM_20_CONNECTORS.find((c) => c.id === rawId);
+      if (!spec) {
+        return res.status(400).json({ error: 'connectorId inválido para os 20 conectores do ecossistema.' });
+      }
+      const baseUrl = resolveAppBaseUrl(req.headers, req.protocol);
+      const liveContext =
+        body.context && typeof body.context === 'object' ? body.context : {};
+      const payload = buildEcosystemConnectorPayload(spec.id as EcosystemConnectorId, {
+        ...liveContext,
+        baseUrl,
+      });
+
+      let webhookDelivery: { attempted: boolean; status?: number; ok?: boolean; error?: string } = {
+        attempted: false,
+      };
+      const webhookUrlRaw = typeof body.webhookUrl === 'string' ? body.webhookUrl.trim() : '';
+      if (webhookUrlRaw) {
+        const parsedWebhook = new URL(webhookUrlRaw);
+        if (
+          (parsedWebhook.protocol !== 'https:' && parsedWebhook.protocol !== 'http:') ||
+          isDisallowedHostname(parsedWebhook.hostname)
+        ) {
+          return res.status(400).json({
+            error: 'webhookUrl bloqueado por política SSRF (apenas endpoints públicos HTTPS/HTTP).',
+          });
+        }
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 6000);
+        try {
+          const whResp = await fetch(parsedWebhook.toString(), {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-ParametrIX-Connector': spec.id,
+            },
+            body: JSON.stringify(payload),
+            signal: controller.signal,
+          });
+          webhookDelivery = {
+            attempted: true,
+            status: whResp.status,
+            ok: whResp.ok,
+          };
+        } catch (err) {
+          webhookDelivery = {
+            attempted: true,
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          };
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+
+      const status =
+        webhookDelivery.attempted && webhookDelivery.ok === false ? 'FAIL' : 'PASS';
+      const vucCertificate = createFormalVucCertificate({
+        domain: `CONNECTOR_${spec.id.toUpperCase()}`,
+        status,
+        inputPayload: { connectorId: spec.id, webhookAttempted: webhookDelivery.attempted, context: liveContext },
+        outputPayload: { payload, webhookDelivery },
+        durationMs: Math.max(1, Date.now() - startedAt),
+      });
+
+      return res.json({
+        ok: status === 'PASS',
+        connector: spec,
+        payload,
+        webhookDelivery,
+        vucCertificate,
+        executedAt: new Date().toISOString(),
+      });
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.get('/.well-known/ai-plugin.json', (req, res) => {
+    const baseUrl = resolveAppBaseUrl(req.headers, req.protocol);
+    return res.json({
+      schema_version: 'v1',
+      name_for_human: 'ParametrIX CAD/CAM/CAE Studio',
+      name_for_model: 'parametrix_cad_studio',
+      description_for_human: 'Engenharia paramétrica 3D, FEA multifísica, CAM, PLM e prova VUC SHA-256 + Ed25519.',
+      description_for_model:
+        'Use /api/cad/llm-briefing before interpreting .IPT or .STEP files, and /api/mcp (JSON-RPC 2.0) for CAD, FEA, NURBS, CAM and VUC formal verification.',
+      auth: { type: process.env.PARAMETRIX_MCP_TOKEN ? 'service_http' : 'none' },
+      api: {
+        type: 'openapi',
+        url: `${baseUrl}/api/openapi.json`,
+      },
+      mcp: {
+        transport: 'http-jsonrpc-2.0',
+        url: `${baseUrl}/api/mcp`,
+      },
+      logo_url: `${baseUrl}/pwa-512x512.png`,
+      contact_email: 'sobrinhosj@gmail.com',
+      legal_info_url: `${baseUrl}/privacy`,
+    });
+  });
+
+  app.get('/privacy', (req, res) => {
+    const baseUrl = resolveAppBaseUrl(req.headers, req.protocol);
+    const html = `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Política de Privacidade · ParametrIX CAD Studio</title>
+  <style>
+    body { margin: 0; padding: 24px 16px; background: #0b0e14; color: #e2e8f0; font-family: system-ui, -apple-system, sans-serif; line-height: 1.65; }
+    main { max-width: 760px; margin: 0 auto; background: #111620; border: 1px solid rgba(255,255,255,0.1); border-radius: 12px; padding: 24px; }
+    h1, h2 { color: #f8fafc; margin-top: 20px; }
+    h1 { margin-top: 0; font-size: 22px; }
+    h2 { font-size: 16px; color: #38bdf8; }
+    p, li { color: #cbd5e1; font-size: 14px; }
+    a { color: #38bdf8; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Política de Privacidade · ParametrIX CAD Studio</h1>
+    <p>Aplicável ao aplicativo web, PWA e pacote Android (Google Play) distribuído em <strong>${baseUrl}</strong>.</p>
+    <h2>1. Dados coletados e autenticação</h2>
+    <p>O login é realizado via Conta Google (Firebase Authentication / OAuth 2.0) com identificação por UID e e-mail apenas para isolar projetos CAD, histórico e relatórios VUC do usuário autenticado.</p>
+    <h2>2. Persistência e arquivos de engenharia</h2>
+    <p>Projetos e evidências criptográficas (SHA-256 + Ed25519) podem ser armazenados no Firestore nomeado vinculado ao usuário e em banco SQLite local quando executado em modo offline/autônomo. Arquivos enviados (.STEP, .STP, .IPT, .STL, .DXF) são processados exclusivamente para cálculo geométrico, CAE/CAM e geração de deliverables solicitados pelo operador.</p>
+    <h2>3. Integrações opcionais (Google Drive e conectores MCP)</h2>
+    <p>O acesso ao Google Drive ocorre somente mediante autorização explícita do usuário no cliente. Chaves de provedores externos inseridas na sessão permanecem apenas em memória e não são gravadas em banco de dados.</p>
+    <h2>4. Exclusão de conta e contato</h2>
+    <p>Para solicitar remoção de dados ou esclarecimentos: <a href="mailto:sobrinhosj@gmail.com">sobrinhosj@gmail.com</a>.</p>
+  </main>
+</body>
+</html>`;
+    return res.type('text/html; charset=utf-8').send(html);
+  });
+
+  app.get('/.well-known/assetlinks.json', (req, res) => {
+    const baseUrl = resolveAppBaseUrl(req.headers, req.protocol);
+    const bundle = buildUnifiedConnectorsBundle({
+      baseUrl,
+      packageId: process.env.ANDROID_TWA_PACKAGE_ID,
+      sha256Fingerprint: process.env.ANDROID_TWA_SHA256,
+    });
+    return res.json(bundle.mobileApp.assetLinks);
   });
 
   // OpenClaw + NanoClaw + PicoClaw (ultra-low-RAM) Integration Endpoints

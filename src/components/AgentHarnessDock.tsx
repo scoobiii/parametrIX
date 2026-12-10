@@ -8,7 +8,6 @@ import {
   ExternalLink,
   FolderGit2,
   GitBranch,
-  KeyRound,
   Layers,
   ListChecks,
   MessageSquare,
@@ -60,8 +59,6 @@ export interface AgentHarnessDockProps {
     prompt: string;
     result: HarnessRunResult;
   }[];
-  sessionApiKeys: Record<string, string>;
-  onChangeSessionApiKey: (providerId: string, keyValue: string) => void;
   customBaseUrls: Record<string, string>;
   onChangeCustomBaseUrl: (providerId: string, baseUrl: string) => void;
   providerEnvStatuses?: HarnessProviderEnvStatus[];
@@ -144,8 +141,6 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
   onCreateDynamicProject,
   onRunHarness,
   history,
-  sessionApiKeys,
-  onChangeSessionApiKey,
   customBaseUrls,
   onChangeCustomBaseUrl,
   providerEnvStatuses = [],
@@ -246,7 +241,7 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/12 border border-emerald-400/35 text-[10px] font-mono-tabular text-emerald-200">
             <Cpu className="w-3 h-3 shrink-0" />
             {currentEngineMeta.id === 'local-llm'
-              ? 'Qwen 0.5B + VUC Nativo'
+              ? 'Qwen 0.6B + VUC Nativo'
               : currentEngineMeta.label}
           </span>
           {personaPlexPlan && (
@@ -739,7 +734,7 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
         </div>
       )}
 
-      {/* Modal de Configurações do Harness (Modelos + Chaves Opcionais em Memória) */}
+      {/* Modal de Configurações do Harness (Qwen 0.6B Nativo + Provedores Server-Side) */}
       {settingsOpen && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3">
           <div className="w-full max-w-2xl bg-[#111620] border border-white/15 rounded-2xl overflow-hidden shadow-2xl max-h-[90vh] flex flex-col">
@@ -747,7 +742,7 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
               <div className="flex items-center gap-2">
                 <Layers className="w-4 h-4 text-sky-400" />
                 <h3 className="font-display text-sm font-bold text-slate-100">
-                  Configurações do Harness · Qwen 0.5B Padrão + APIs Opcionais
+                  Configurações do Harness · Qwen 0.6B Nativo + Segredos do Servidor
                 </h3>
               </div>
               <button
@@ -761,17 +756,17 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
 
             <div className="p-4 overflow-y-auto space-y-3 text-xs">
               <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-400/35 text-[11px] text-emerald-200">
-                <strong>Zero-Install Padrão:</strong> o motor{' '}
-                <strong>Qwen 0.5B + SimpleTool Harness + Validador VUC Nativo</strong> roda
-                nativamente sem download de modelos. Chaves de API abaixo são opcionais e ficam{' '}
-                <strong>apenas na memória da sessão</strong>.
+                <strong>Qwen 0.6B Nativo no App:</strong> o núcleo{' '}
+                <strong>Qwen3 0.6B + SimpleTool Harness + Validador VUC</strong> executa
+                localmente sem exigir chave. Provedores externos (Gemini, Claude, GPT, DeepSeek,
+                Grok) utilizam exclusivamente variáveis configuradas nos{' '}
+                <strong>Segredos do Servidor</strong>.
               </div>
 
               <div className="space-y-2">
                 {HARNESS_OPTIONAL_API_PROVIDERS.map((prov) => {
                   const isSelected = selectedEngineId === prov.id;
                   const envStatus = providerEnvStatuses.find((s) => s.id === prov.id);
-                  const sessionVal = sessionApiKeys[prov.id] ?? '';
                   const baseUrlVal = customBaseUrls[prov.id] ?? prov.defaultBaseUrl;
                   return (
                     <div
@@ -797,20 +792,18 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
                           {prov.envVarName ? (
                             <span
                               className={`px-1.5 py-0.5 rounded border ${
-                                envStatus?.envKeyConfigured || sessionVal.trim()
+                                envStatus?.envKeyConfigured
                                   ? 'border-emerald-400/40 bg-emerald-500/10 text-emerald-300'
                                   : 'border-white/15 bg-white/5 text-slate-400'
                               }`}
                             >
-                              {sessionVal.trim()
-                                ? 'Chave na sessão'
-                                : envStatus?.envKeyConfigured
-                                  ? `${prov.envVarName} OK`
-                                  : `${prov.envVarName} opcional`}
+                              {envStatus?.envKeyConfigured
+                                ? `${prov.envVarName} ativa no servidor`
+                                : `Env ${prov.envVarName} (Servidor)`}
                             </span>
                           ) : (
                             <span className="px-1.5 py-0.5 rounded border border-emerald-400/40 bg-emerald-500/15 text-emerald-200">
-                              Embutido · Ativo Offline/Online
+                              Nativo no App · Offline/Online
                             </span>
                           )}
                         </div>
@@ -818,38 +811,17 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
 
                       <p className="text-[11px] text-slate-400">{prov.description}</p>
 
-                      {prov.kind !== 'embedded' && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                          <div>
-                            <label className="block text-[10px] text-slate-400 mb-0.5 flex items-center gap-1">
-                              <KeyRound className="w-3 h-3 text-amber-400" />
-                              API Chave Opcional ({prov.envVarName || 'Local'})
-                            </label>
-                            <input
-                              type="password"
-                              autoComplete="off"
-                              value={sessionVal}
-                              onChange={(e) => onChangeSessionApiKey(prov.id, e.target.value)}
-                              placeholder={`Deixe em branco para usar env (${prov.envVarName || 'nenhuma'})`}
-                              className="w-full px-2.5 py-1.5 text-[11px] bg-[#070a0f] border border-white/12 rounded text-slate-100 font-mono-tabular outline-none focus:border-sky-400"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[10px] text-slate-400 mb-0.5">
-                              URL Base (
-                              {prov.kind === 'local-endpoint'
-                                ? 'localhost :8080/:11434'
-                                : 'Endpoint oficial HTTPS'}
-                              )
-                            </label>
-                            <input
-                              type="text"
-                              value={baseUrlVal}
-                              readOnly={prov.kind === 'frontier-key'}
-                              onChange={(e) => onChangeCustomBaseUrl(prov.id, e.target.value)}
-                              className="w-full px-2.5 py-1.5 text-[11px] bg-[#070a0f] border border-white/12 rounded text-slate-300 font-mono-tabular outline-none focus:border-sky-400"
-                            />
-                          </div>
+                      {prov.kind === 'local-endpoint' && (
+                        <div className="pt-1">
+                          <label className="block text-[10px] text-slate-400 mb-0.5">
+                            URL Localhost llama.cpp / Ollama (:8080 ou :11434)
+                          </label>
+                          <input
+                            type="text"
+                            value={baseUrlVal}
+                            onChange={(e) => onChangeCustomBaseUrl(prov.id, e.target.value)}
+                            className="w-full px-2.5 py-1.5 text-[11px] bg-[#070a0f] border border-white/12 rounded text-slate-300 font-mono-tabular outline-none focus:border-sky-400"
+                          />
                         </div>
                       )}
                     </div>

@@ -46,7 +46,8 @@
     "git:protect-main": "bash scripts/apply_main_branch_protection.sh",
     "test:optical-coverage": "vitest run --config vitest.optical.config.ts",
     "optical:render": "tsx scripts/generate_optical_graphics.ts",
-    "pack:verify": "node scripts/test-npm-package.mjs"
+    "pack:verify": "node scripts/test-npm-package.mjs",
+    "app:mobile": "tsx scripts/generate_mobile_twa.mjs"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
