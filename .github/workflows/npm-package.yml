@@ -1,0 +1,39 @@
+name: npm full Studio package smoke test
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-package-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package-smoke:
+    name: Build, pack, install and execute CLI
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.15.0'
+          cache: 'npm'
+
+      - name: Install project dependencies without trusting the stale lockfile
+        run: npm install --package-lock=false --ignore-scripts --no-audit --no-fund
+
+      - name: Build complete Studio
+        run: npm run build
+
+      - name: Pack, install tarball in isolated consumer and smoke-test CLI
+        run: npm run pack:verify

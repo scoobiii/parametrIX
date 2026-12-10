@@ -2,11 +2,11 @@
   "schema": "parametrix.quality-suite.v1",
   "strict": true,
   "baseUrl": "http://127.0.0.1:3000",
-  "generatedAt": "2026-12-07T11:29:59.797Z",
+  "generatedAt": "2026-12-10T01:47:00.507Z",
   "inventory": {
-    "total": 326,
+    "total": 328,
     "byTopLevel": {
-      ".github": 8,
+      ".github": 9,
       "README.md": 1,
       "SYSTEM_INSTRUCTION.md": 1,
       "UGEE1000BR_PREPARACAO.md": 1,
@@ -33,7 +33,7 @@
       "proof": 12,
       "public": 1,
       "schemas": 1,
-      "scripts": 39,
+      "scripts": 40,
       "security_spec.md": 1,
       "server.ts": 1,
       "serverCadParser.ts": 1,
@@ -48,94 +48,26 @@
   },
   "checks": [
     {
-      "name": "inventory",
+      "name": "performance-p95",
       "status": "PASS",
       "details": {
-        "total": 326,
-        "byTopLevel": {
-          ".github": 8,
-          "README.md": 1,
-          "SYSTEM_INSTRUCTION.md": 1,
-          "UGEE1000BR_PREPARACAO.md": 1,
-          "architecture": 1,
-          "bin": 1,
-          "cad": 1,
-          "deliverables": 9,
-          "docker": 1,
-          "docker-compose.yml": 1,
-          "docs": 34,
-          "eslint.config.js": 1,
-          "firebase-applet-config.json": 1,
-          "firebase-blueprint.json": 1,
-          "firestore.rules.test.ts": 1,
-          "index.html": 1,
-          "library": 4,
-          "metadata.json": 1,
-          "models": 1,
-          "package-lock.json": 1,
-          "package.json": 1,
-          "packages": 4,
-          "plugins": 4,
-          "projects": 18,
-          "proof": 12,
-          "public": 1,
-          "schemas": 1,
-          "scripts": 39,
-          "security_spec.md": 1,
-          "server.ts": 1,
-          "serverCadParser.ts": 1,
-          "src": 114,
-          "tests": 53,
-          "tsconfig.json": 1,
-          "vite.config.ts": 1,
-          "vitest.config.ts": 1,
-          "vitest.mcp.config.ts": 1,
-          "vitest.optical.config.ts": 1
-        }
+        "health": {
+          "ok": true,
+          "status": 200,
+          "ms": 51.56
+        },
+        "requests": 20,
+        "errors": 0,
+        "p95Ms": 6.1
       }
     },
     {
-      "name": "scrum-agile-team",
+      "name": "stress-concurrency",
       "status": "PASS",
       "details": {
-        "required": [
-          "backlog",
-          "sprint",
-          "Definition of Done",
-          "quality workflow"
-        ]
-      }
-    },
-    {
-      "name": "gui-contract",
-      "status": "PASS",
-      "details": {
-        "components": true,
-        "appShell": true
-      }
-    },
-    {
-      "name": "ux-responsive-navigation",
-      "status": "PASS",
-      "details": {
-        "markers": [
-          "CAD",
-          "CAM",
-          "VUC",
-          "MCP"
-        ],
-        "responsive": true
-      }
-    },
-    {
-      "name": "accessibility-static",
-      "status": "PASS",
-      "details": {
-        "images": 8,
-        "missingAlt": 0,
-        "interactive": 792,
-        "accessibleLabels": 270,
-        "note": "Static gate; execute axe/real screen-reader checks in browser CI."
+        "concurrency": 48,
+        "elapsedMs": 138.46,
+        "errors": 0
       }
     },
     {
@@ -157,9 +89,9 @@
     }
   ],
   "summary": {
-    "passed": 6,
+    "passed": 3,
     "failed": 0,
     "blocked": 0,
-    "total": 6
+    "total": 3
   }
 }

@@ -3,10 +3,10 @@
   "private": false,
   "version": "1.0.0",
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=24.15.0"
   },
   "type": "module",
-  "main": "./server.ts",
+  "main": "./packages/core/src/index.ts",
   "scripts": {
     "dev": "tsx server.ts",
     "start": "tsx server.ts",
@@ -46,6 +46,7 @@
     "git:protect-main": "bash scripts/apply_main_branch_protection.sh",
     "test:optical-coverage": "vitest run --config vitest.optical.config.ts",
     "optical:render": "tsx scripts/generate_optical_graphics.ts",
+    "pack:verify": "node scripts/test-npm-package.mjs",
     "app:mobile": "tsx scripts/generate_mobile_twa.mjs"
   },
   "dependencies": {
@@ -124,17 +125,24 @@
     "vite.config.ts"
   ],
   "exports": {
-    ".": "./packages/core/src/index.ts",
-    "./adapters": "./packages/adapters/src/index.ts",
+    ".": {
+      "types": "./packages/core/src/index.ts",
+      "default": "./packages/core/src/index.ts"
+    },
+    "./adapters": {
+      "types": "./packages/adapters/src/index.ts",
+      "default": "./packages/adapters/src/index.ts"
+    },
     "./package.json": "./package.json"
   },
   "bin": {
-    "parametrix": "./packages/cli/bin/parametrix.mjs",
+    "parametrix": "./bin/parametrix-cli.mjs",
     "parametrix-studio": "./bin/parametrix-cli.mjs"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/scoobiii/parametrIX.git"
   },
-  "homepage": "https://scoobiii.github.io/parametrIX/"
+  "homepage": "https://scoobiii.github.io/parametrIX/",
+  "types": "./packages/core/src/index.ts"
 }
