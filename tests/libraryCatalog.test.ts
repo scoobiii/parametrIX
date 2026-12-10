@@ -28,8 +28,8 @@ describe('libraryCatalog', () => {
     expect(boxxer?.catalogSearchTags.length).toBeGreaterThan(3);
   });
 
-  it('discloses geometry provenance and conceptual evidence level for all 11 presets', () => {
-    expect(LIBRARY_CATALOG_ITEMS).toHaveLength(11);
+  it('discloses geometry provenance and conceptual evidence level for all 12 presets', () => {
+    expect(LIBRARY_CATALOG_ITEMS).toHaveLength(12);
     for (const item of LIBRARY_CATALOG_ITEMS) {
       expect(item.geometryEvidence.sourceLabel.length).toBeGreaterThan(5);
       expect(item.geometryEvidence.evidenceNote.length).toBeGreaterThan(20);

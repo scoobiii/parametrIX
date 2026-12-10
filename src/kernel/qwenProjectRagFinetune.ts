@@ -52,6 +52,8 @@ export const QWEN_CORE_MODEL_ID = 'qwen2.5-0.5b-instruct-q4';
 export const QWEN_CODER_MODEL_ID: Qwen05bVariantId = 'qwen2.5-coder-0.5b-instruct-q4';
 export const QWEN_CORE_GGUF_REL_PATH = 'models/qwen/qwen2.5-0.5b-instruct-q4_k_m.gguf';
 export const QWEN_CODER_GGUF_REL_PATH = 'models/qwen/qwen2.5-coder-0.5b-instruct-q4_k_m.gguf';
+export const QWEN_3_06B_MODEL_ID = 'qwen3-0.6b-q4';
+export const QWEN_3_06B_GGUF_REL_PATH = 'models/qwen/qwen3-0.6b-q4_k_m.gguf';
 
 export const QWEN_05B_SERIES_CATALOG: Record<
   Qwen05bVariantId,

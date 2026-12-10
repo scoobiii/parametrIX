@@ -6,6 +6,8 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import type { CamAgentContextSummary } from '../kernel/camAgentSystemInstruction';
 import {
+  QWEN_3_06B_GGUF_REL_PATH,
+  QWEN_3_06B_MODEL_ID,
   QWEN_CODER_GGUF_REL_PATH,
   QWEN_CORE_GGUF_REL_PATH,
   QWEN_CORE_MODEL_ID,
@@ -23,6 +25,7 @@ const execFileAsync = promisify(execFile);
 
 export interface LocalQwenRuntimeStatus {
   installed: boolean;
+  qwen06bInstalled: boolean;
   coderInstalled: boolean;
   instructInstalled: boolean;
   modelId: string;
@@ -65,6 +68,7 @@ export function resolveLocalQwenPaths(
   binDir: string;
   binaryPath: string | null;
   modelPath: string | null;
+  qwen06bModelPath: string | null;
   coderModelPath: string | null;
   instructModelPath: string | null;
   ragDatasetPath: string;
@@ -79,8 +83,10 @@ export function resolveLocalQwenPaths(
       ? cliBin
       : null;
 
+  const qwen06bCandidate = path.resolve(rootDir, QWEN_3_06B_GGUF_REL_PATH);
   const coderCandidate = path.resolve(rootDir, QWEN_CODER_GGUF_REL_PATH);
   const instructCandidate = path.resolve(rootDir, QWEN_CORE_GGUF_REL_PATH);
+  const qwen06bReady = fs.existsSync(qwen06bCandidate) && fs.statSync(qwen06bCandidate).size > 100_000_000;
   const coderReady = fs.existsSync(coderCandidate) && fs.statSync(coderCandidate).size > 100_000_000;
   const instructReady =
     fs.existsSync(instructCandidate) && fs.statSync(instructCandidate).size > 100_000_000;
@@ -88,10 +94,12 @@ export function resolveLocalQwenPaths(
   const orderedCandidates =
     preferredVariant === 'qwen2.5-0.5b-instruct-q4'
       ? [
+          qwen06bReady ? qwen06bCandidate : null,
           instructReady ? instructCandidate : null,
           coderReady ? coderCandidate : null,
         ]
       : [
+          qwen06bReady ? qwen06bCandidate : null,
           coderReady ? coderCandidate : null,
           instructReady ? instructCandidate : null,
         ];
@@ -104,6 +112,7 @@ export function resolveLocalQwenPaths(
     binDir,
     binaryPath,
     modelPath,
+    qwen06bModelPath: qwen06bReady ? qwen06bCandidate : null,
     coderModelPath: coderReady ? coderCandidate : null,
     instructModelPath: instructReady ? instructCandidate : null,
     ragDatasetPath,
@@ -158,7 +167,7 @@ export function syncQwenProjectRagDataset(
 }
 
 export function getLocalQwenStatus(rootDir = process.cwd()): LocalQwenRuntimeStatus {
-  const { binaryPath, modelPath, coderModelPath, instructModelPath, ragDatasetPath } =
+  const { binaryPath, modelPath, qwen06bModelPath, coderModelPath, instructModelPath, ragDatasetPath } =
     resolveLocalQwenPaths(rootDir);
   if (!fs.existsSync(ragDatasetPath)) {
     syncQwenProjectRagDataset(REGISTRY_CACHE.docs, undefined, rootDir);
@@ -170,9 +179,14 @@ export function getLocalQwenStatus(rootDir = process.cwd()): LocalQwenRuntimeSta
 
   return {
     installed: Boolean(binaryPath && modelPath),
+    qwen06bInstalled: Boolean(qwen06bModelPath),
     coderInstalled: Boolean(coderModelPath),
     instructInstalled: Boolean(instructModelPath),
-    modelId: coderModelPath ? 'qwen2.5-coder-0.5b-instruct-q4' : QWEN_CORE_MODEL_ID,
+    modelId: qwen06bModelPath
+      ? QWEN_3_06B_MODEL_ID
+      : coderModelPath
+        ? 'qwen2.5-coder-0.5b-instruct-q4'
+        : QWEN_CORE_MODEL_ID,
     binaryPath: binaryPath ? path.relative(rootDir, binaryPath) : null,
     modelPath: modelPath ? path.relative(rootDir, modelPath) : null,
     modelSizeBytes,

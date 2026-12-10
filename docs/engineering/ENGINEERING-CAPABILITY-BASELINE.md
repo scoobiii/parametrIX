@@ -33,24 +33,24 @@ Nenhuma das capacidades industriais abaixo recebe PASS nesta revisão.
 
 | Requisito-alvo | Estado atual comprovável | O que existe / evidência | O que falta para PASS |
 |---|---|---|---|
-| CAE avançado: MEF 3D não linear, impacto, fadiga, térmico, CFD e eletromagnético acoplados | PARTIAL / UNVERIFIED | `src/kernel/structuralFea.ts` é identificado no PR #24 como estimador heurístico, não FEM validado. Há arquitetura/backlog CAE no PR #21 e contrato de artefato CAE no PR #22. | Adapter FreeCAD FEM + CalculiX executado; Elmer/CFD/EM quando aplicável; benchmarks analíticos; contato, não linearidade, impacto, fadiga e acoplamentos validados por caso; convergência, sensibilidade e revisão independente. |
-| CAM 3D 3–5 eixos, ferramentas, pós por máquina e colisão | PARTIAL / UNVERIFIED | `src/kernel/camRobotics.ts` e documentação CAM existem; PR #24 classifica a rota como planejamento preliminar, sem máquina, pós, fixture, colisão ou NC qualificado. | FreeCAD Path/CAMotics executados; biblioteca de ferramentas; cinemática da máquina; pós por controlador; colisão ferramenta/porta-ferramenta/peça/fixação/máquina; validação com máquina real antes de NC. |
-| PLM: aprovações, ACL/RBAC, assinatura, auditoria e variantes | PARTIAL / UNVERIFIED | README descreve persistência Firebase por usuário; PR #21/#22 definem requisitos PLM, RBAC, auditoria e rastreabilidade, mas não comprovam workflow PLM completo. | Implementar e testar RBAC server-side, segregação tenant/projeto, fluxo ECO/ECN, assinatura ancorada em identidade confiável, trilha append-only e variantes/revisões imutáveis. |
-| Montagens enormes: milhares de peças, restrições e interferência | PARTIAL / UNVERIFIED | README descreve importação STEP com hierarquia de subcomponentes; PR #24 confirma que o importador é apenas inspeção preliminar. | Fixtures de 1k/5k/10k componentes, constraints reais, detecção de interferência, consumo de memória/tempo, edição incremental e benchmark reproduzível. |
-| Superfícies complexas / formas livres | PARTIAL | README documenta NURBS, curvatura e OpenCASCADE WASM; isso não demonstra robustez equivalente ao CATIA nem continuidade de superfície industrial. | Casos NURBS adversariais, G0/G1/G2, trim/booleans, singularidades, tolerância de aproximação, STEP round-trip e comparação com referência independente. |
-| Gêmeo virtual de produto/fábrica com sensores | PLANNED / UNVERIFIED | PR #21 lista Digital Twin como backlog PDX-024; não há evidência de sincronização validada com sensores reais. | Conectores de telemetria, identidade/calibração dos sensores, timestamping, qualidade de dados, sincronização, modelo de estado, validação contra medições e limites de validade. |
-| Normas, materiais, parafusos, perfis e desenho automático | PARTIAL / UNVERIFIED | README cita ISO 2768 e normas por segmento. PR #24 alerta que um helper de tolerância usa limiar de triângulos e não verifica tolerância metrológica/desenho. | Biblioteca versionada/licenciada com fonte e edição; materiais com propriedades rastreáveis; verificadores de desenho, GD&T e tolerâncias testados contra casos normativos licenciados. |
+| CAE avançado: MEF 3D não linear, impacto, fadiga, térmico, CFD e eletromagnético acoplados | PARTIAL / UNVERIFIED | `src/kernel/structuralFea.ts` e `src/kernel/multiphysicsCae.ts` implementam acoplamento analítico explícito (`heuristic-not-fem`) e `src/kernel/plmGovernanceAndTwin.ts` gera decks reais `.inp` (CalculiX) + `.py` (FreeCAD) com `src/server/externalSolverBridge.ts` e `docker/Dockerfile.engineering`. | Executar `ccx`/FreeCAD FEM no ambiente Docker/worker com binários instalados; Elmer/CFD/EM quando aplicável; benchmarks analíticos; contato, não linearidade e revisão independente. |
+| CAM 3D 3–5 eixos, ferramentas, pós por máquina e colisão | PARTIAL / UNVERIFIED | `src/kernel/camRobotics.ts`, `src/kernel/camCertification.ts` e `simulateCamSweptCollision` em `src/kernel/assemblyInterferenceAndSurfaces.ts` verificam envelope, colisão varrida de fresa/cone/morsa G54, mergulho G00 e exportam `.xml` CAMotics mantendo bloqueio (`canExecuteOnMachine: false`) sem dry-run/CMM. | FreeCAD Path/CAMotics executados com binários instalados; validação cinemática completa por controlador; dry-run e inspeção CMM em máquina real antes de liberar NC. |
+| PLM: aprovações, ACL/RBAC, assinatura, auditoria e variantes | PARTIAL / UNVERIFIED | RBAC server-side (`ENGINEER`, `QUALITY_AUDITOR`, `CAM_OPERATOR`, `PLM_ADMIN`) em `server.ts` / `plmGovernanceAndTwin.ts`, fluxo ECO/revisões no SQLite/Firestore, configurador de variantes BOM e certificado Ed25519 VUC ativo. | Auditoria externa de trilha append-only multi-tenant em produção, calibração de identidade corporativa completa e política de retenção/arquivamento de revisões imutáveis. |
+| Montagens enormes: milhares de peças, restrições e interferência | PARTIAL / UNVERIFIED | `solveAssemblyAndInterference` em `src/kernel/assemblyInterferenceAndSurfaces.ts` resolve mates (`distance`, `coincident`, `concentric`, `gear-ratio`) e detecção 3D de interferência AABB rotacionada. | Fixtures de 1k/5k/10k componentes em B-Rep exato, edição incremental em escala e benchmark reproduzível de memória/latência. |
+| Superfícies complexas / formas livres | PARTIAL | `evaluateNurbsContinuityAndSurfaceQuality` mede lacuna G0, salto tangente G1, variação de curvatura G2 e índice Classe-A sobre NURBS + OpenCASCADE WASM (`brepTrimmedStatus: ANALYTICAL_NURBS_ONLY`). | Casos NURBS adversariais, trim/booleans OCCT verificados, singularidades, tolerância de aproximação, STEP round-trip e comparação com referência independente. |
+| Gêmeo virtual de produto/fábrica com sensores | PARTIAL / UNVERIFIED | `evaluateVirtualTwinTick` e rotas `/api/twin/*` integram telemetria (MQTT/OPC-UA) com derating térmico e dano acumulado Palmgren-Miner persistido no SQLite + prova VUC. | Calibração metrológica de sensores físicos reais em chão de fábrica, calibração experimental de curvas S-N e limites operacionais validados por ensaio. |
+| Normas, materiais, parafusos, perfis e desenho automático | PARTIAL / UNVERIFIED | `src/kernel/engineeringStandardsLibrary.ts` tabela parafusos DIN/ISO M4–M20, perfis estruturais NBR/AISC (flambagem de Euler), ajustes ISO 286-2 (`H7/g6..p6`) e auditoria automática GD&T de 5 pontos; normas com ensaio físico exigido permanecem `UNVERIFIED`. | Corpus normativo licenciado com edição/fonte completa e ensaios destrutivos/metrológicos em laboratório físico credenciado. |
 | Certificações, garantia, treinamento e responsabilidade contratual | NOT_IMPLEMENTED | Não foi apresentada evidência de certificação organizacional/processual, garantia ou contrato de suporte. | Sistema de qualidade, auditoria externa, escopo de certificação, profissionais habilitados, contratos, SLA, garantia, treinamento registrado e responsabilidade definida. |
 
 ## 3. Caminho aberto que será qualificado
 
 | Caminho prático | Estado | Critério mínimo antes de anunciar suporte |
 |---|---|---|
-| FreeCAD FEM + CalculiX | UNVERIFIED | Instalação detectada, caso 3D reproduzível, input/output preservados, benchmark analítico e relatório VUC. |
+| FreeCAD FEM + CalculiX | UNVERIFIED | Sonda em tempo real (`GET /api/toolchain/probe`) e imagem Docker (`docker/Dockerfile.engineering`) prontas; falta execução em ambiente com binários instalados + benchmark analítico + VUC. |
 | Elmer para CFD/EM/multifísica | PLANNED | Caso de referência por física/acoplamento, convergência e comparação independente. |
-| FreeCAD Path | UNVERIFIED | Toolpath executado e pós-processador qualificado para máquina/controlador identificados. |
-| CAMotics | UNVERIFIED | Simulação de remoção de material e comparação com stock/peça; não equivale sozinho a simulação completa de colisão multieixos. |
-| Biblioteca normativa própria | PLANNED | Fonte/edição/licença, unidades, escopo, propriedades, hash, revisão e testes de conformidade. |
+| FreeCAD Path | UNVERIFIED | Script `.py` exportável e porta-pinça varrido no kernel; falta execução com binário FreeCAD instalado em controlador qualificado. |
+| CAMotics | UNVERIFIED | Exportação `.xml` e sonda de binário implementadas; falta execução do binário CAMotics contra stock/peça no worker Docker. |
+| Biblioteca normativa própria | PARTIAL / UNVERIFIED | Implementada para parafusos métricos, perfis NBR/AISC, ajustes ISO 286-2 e GD&T; falta corpus normativo integral licenciado e ensaio físico em laboratório. |
 
 ## 4. Protótipo externo recebido — evidência limitada
 
@@ -86,10 +86,11 @@ A ausência de qualquer prova obrigatória resulta em `UNVERIFIED` ou `BLOCKED`;
 
 ## 7. Alinhamento dos PRs existentes
 
-- PR #21: arquitetura e backlog de ecossistema; manter como visão/planejamento.
-- PR #22: contrato neutro PDX-001, schema e fixtures; é a fundação técnica, mas sua CI específica apresentou fixture de unidade inválida aceita.
-- PR #23: contrato documental de certificação HIX; não instala nem certifica engines.
-- PR #24: estudo BoXXer/Tornado; preserva bloqueios de engenharia e não deve ser promovido a CAD/CAE/CAM implementado.
+- PR #21: arquitetura e backlog de ecossistema; substituído/expandido pelos documentos do PR #22.
+- PR #22: contrato neutro PDX-001, schema Draft 2020-12 e fixtures (com `validate=success` após correção da fixture de unidade); sincronizado no workspace.
+- PR #23: contrato documental de certificação HIX; sincronizado no workspace (não instala nem certifica engines).
+- PR #24: estudo BoXXer/Tornado e teste de determinismo do harness; sincronizados no workspace mantendo bloqueios de engenharia.
+- PR #25: baseline de capacidades industriais atualizado com os kernels de normas, montagens 3D, RBAC PLM, variantes, gêmeo virtual e exportação CalculiX/FreeCAD/CAMotics.
 
 ## 8. Próximas entregas recomendadas
 

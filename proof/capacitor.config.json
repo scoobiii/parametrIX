@@ -1,0 +1,14 @@
+{
+  "appId": "br.com.parametrix.studio",
+  "appName": "ParametrIX CAD Studio",
+  "webDir": "dist",
+  "server": {
+    "url": "https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app",
+    "cleartext": false,
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true
+  }
+}

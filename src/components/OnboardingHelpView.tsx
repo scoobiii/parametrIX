@@ -2,10 +2,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
+  Box,
   Briefcase,
   Calendar,
   ChevronRight,
   Cloud,
+  Compass,
   Cpu,
   Download,
   FileText,
@@ -16,14 +18,19 @@ import {
   Lock,
   LogIn,
   LogOut,
+  MapPin,
   Palette,
   Pause,
   Play,
+  Plus,
   Puzzle,
+  RefreshCw,
   Save,
+  Search,
   ShieldCheck,
   Sparkles,
   Square,
+  Star,
   Terminal,
   Trash2,
   Volume2,
@@ -156,6 +163,10 @@ export const OnboardingHelpView: React.FC<OnboardingHelpViewProps> = ({
   const [projectNameInput, setProjectNameInput] = useState(surface.name);
   const [uploadBusy, setUploadBusy] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [mobileSearchQuery, setMobileSearchQuery] = useState('');
+  const [favoritePresetIds, setFavoritePresetIds] = useState<string[]>([
+    WORKSPACE_PROJECT_PRESETS[0]?.id ?? 'preset-gear-m2-z24',
+  ]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const speechSupported =
@@ -311,8 +322,18 @@ export const OnboardingHelpView: React.FC<OnboardingHelpViewProps> = ({
     WORKSPACE_PROJECT_PRESETS.find((p) => p.id.includes('fork') || p.segment === 'ciclismo-mobilidade') ??
     WORKSPACE_PROJECT_PRESETS[0];
 
+  const mobileFilteredPresets = WORKSPACE_PROJECT_PRESETS.filter((preset) => {
+    const q = mobileSearchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      preset.title.toLowerCase().includes(q) ||
+      preset.subtitle.toLowerCase().includes(q) ||
+      preset.badge.toLowerCase().includes(q)
+    );
+  });
+
   return (
-    <div className="w-full h-full overflow-y-auto overflow-x-hidden bg-[#fafaf8] text-[#191919]">
+    <div className="w-full h-full overflow-y-auto overflow-x-hidden bg-[#0f131b] lg:bg-[#fafaf8] text-slate-100 lg:text-[#191919]">
       {/* Hidden unified CAD/Image input */}
       <input
         ref={fileInputRef}
@@ -337,6 +358,295 @@ export const OnboardingHelpView: React.FC<OnboardingHelpViewProps> = ({
         }}
       />
 
+      {/* TRUE NATIVE MOBILE CAD HOME HUB (< lg) */}
+      <div className="lg:hidden min-h-full bg-[#0f131b] text-slate-100 px-3.5 pt-3 pb-24 space-y-4">
+        {/* Compact Native App Header Bar */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="text-sm font-extrabold tracking-tight text-white">ParametrIX</span>
+              <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/35 text-[10px] font-mono-tabular text-emerald-300">
+                VUC {vucPassedCount}/{vucTotalCount}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-400 truncate">
+              {surface.name} · {meshData.triangleCount.toLocaleString('pt-BR')} tri
+            </p>
+          </div>
+          {isAuthenticatedSession ? (
+            <button
+              type="button"
+              onClick={() => (onOpenErpEntry ? onOpenErpEntry() : onNavigate('ecosystem'))}
+              className="min-h-[38px] px-3 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 text-[11px] font-semibold truncate max-w-[140px] cursor-pointer"
+            >
+              {activeUserLabel?.split(' ')[0] || 'ERP/CRM'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onOpenLoginModal?.()}
+              className="min-h-[38px] px-3 rounded-full bg-[#1a2232] border border-white/15 text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <LogIn className="w-3.5 h-3.5 text-sky-400" />
+              Entrar
+            </button>
+          )}
+        </div>
+
+        {/* Primary Native Tiles: + Novo & Abrir Arquivo */}
+        <div className="grid grid-cols-12 gap-2.5">
+          <button
+            type="button"
+            onClick={() => onNavigate('viewport')}
+            className="col-span-4 min-h-[104px] rounded-2xl bg-[#182132] active:bg-[#212c42] border border-sky-400/35 p-3 flex flex-col items-center justify-center gap-2 text-center shadow-lg cursor-pointer"
+          >
+            <div className="w-10 h-10 rounded-full bg-sky-500/20 border border-sky-400/50 flex items-center justify-center text-sky-300">
+              <Plus className="w-5 h-5" />
+            </div>
+            <span className="text-xs font-bold text-slate-100">Novo</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={uploadBusy}
+            onClick={() => fileInputRef.current?.click()}
+            className="col-span-8 min-h-[104px] rounded-2xl bg-[#2f6fed] active:bg-[#255bd1] p-4 flex items-center justify-between gap-3 text-left shadow-lg cursor-pointer disabled:opacity-60"
+          >
+            <div className="min-w-0 space-y-1">
+              <span className="block text-sm font-bold text-white leading-tight">
+                {uploadBusy ? 'Importando CAD...' : 'Abrir Arquivo'}
+              </span>
+              <span className="block text-[10px] font-mono-tabular text-blue-100/90 leading-snug">
+                DWG · DXF · RVT · IFC · STL · OBJ · STEP · IPT
+              </span>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0 text-white">
+              {uploadBusy ? (
+                <Loader2 className="w-5 h-5 animate-spin" />
+              ) : (
+                <FolderOpen className="w-5 h-5" />
+              )}
+            </div>
+          </button>
+        </div>
+
+        {uploadError && (
+          <div className="p-3 rounded-xl bg-rose-950/75 border border-rose-400/40 text-xs text-rose-200">
+            {uploadError}
+          </div>
+        )}
+
+        {/* Secondary 3-Tile Action Row */}
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={() => onNavigate('files')}
+            className="min-h-[74px] rounded-2xl bg-[#151d2b] border border-emerald-400/25 p-2.5 flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer active:scale-[0.98]"
+          >
+            <div className="w-8 h-8 rounded-lg bg-emerald-500/20 text-emerald-300 flex items-center justify-center">
+              <RefreshCw className="w-4 h-4" />
+            </div>
+            <span className="text-[11px] font-semibold text-slate-200">Conversor</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              isAuthenticatedSession
+                ? onOpenErpEntry
+                  ? onOpenErpEntry()
+                  : onNavigate('ecosystem')
+                : onOpenLoginModal?.()
+            }
+            className="min-h-[74px] rounded-2xl bg-[#151d2b] border border-violet-400/25 p-2.5 flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer active:scale-[0.98]"
+          >
+            <div className="w-8 h-8 rounded-lg bg-violet-500/20 text-violet-300 flex items-center justify-center">
+              <MapPin className="w-4 h-4" />
+            </div>
+            <span className="text-[11px] font-semibold text-slate-200">GPS · ERP</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('viewport')}
+            className="min-h-[74px] rounded-2xl bg-[#151d2b] border border-rose-400/25 p-2.5 flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer active:scale-[0.98]"
+          >
+            <div className="w-8 h-8 rounded-lg bg-rose-500/20 text-rose-300 flex items-center justify-center">
+              <Box className="w-4 h-4" />
+            </div>
+            <span className="text-[11px] font-semibold text-slate-200">3D Studio</span>
+          </button>
+        </div>
+
+        {/* Search Input */}
+        <div className="flex items-center gap-2 px-3.5 min-h-[42px] rounded-full bg-[#151b26] border border-white/10">
+          <Search className="w-4 h-4 text-slate-400 shrink-0" />
+          <input
+            type="text"
+            value={mobileSearchQuery}
+            onChange={(e) => setMobileSearchQuery(e.target.value)}
+            placeholder="Buscar projetos STEP, CNC, turbinas..."
+            className="flex-1 min-w-0 bg-transparent text-xs text-slate-100 placeholder:text-slate-500 outline-none"
+          />
+        </div>
+
+        {/* Saved Cloud Projects if logged in */}
+        {savedProjects.length > 0 && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <span>NA MINHA CONTA ({savedProjects.length})</span>
+            </div>
+            <div className="space-y-2">
+              {savedProjects.map((proj) => (
+                <button
+                  key={proj.id}
+                  type="button"
+                  onClick={() => onLoadCloudProject(proj)}
+                  className={`w-full p-3 rounded-2xl border flex items-center justify-between gap-3 text-left cursor-pointer ${
+                    proj.id === activeProjectId
+                      ? 'bg-[#1a2538] border-sky-400/50'
+                      : 'bg-[#151b26] border-white/8'
+                  }`}
+                >
+                  <div className="w-11 h-11 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center font-mono-tabular text-[10px] font-bold text-sky-300 shrink-0">
+                    {proj.preset.slice(0, 4).toUpperCase()}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-xs font-semibold text-white truncate">{proj.name}</div>
+                    <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                      {proj.materialFinish} · {proj.camSettings.machineType}
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Arquivos Recentes & Presets Industriais */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            <span>ARQUIVOS RECENTES</span>
+            <button
+              type="button"
+              onClick={() => onNavigate('library')}
+              className="text-sky-400 font-semibold normal-case cursor-pointer"
+            >
+              Ver todos →
+            </button>
+          </div>
+          <div className="space-y-2">
+            {mobileFilteredPresets.map((preset) => {
+              const isFav = favoritePresetIds.includes(preset.id);
+              return (
+                <div
+                  key={preset.id}
+                  className="p-2.5 rounded-2xl bg-[#151b26] border border-white/8 flex items-center gap-3"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onApplyPreset(preset, true)}
+                    className="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer"
+                  >
+                    <div className="w-11 h-11 rounded-xl bg-[#1c2436] border border-white/10 flex flex-col items-center justify-center shrink-0">
+                      <Compass className="w-4 h-4 text-sky-300" />
+                      <span className="text-[8px] font-mono-tabular text-sky-200 mt-0.5">STEP</span>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-100 truncate">
+                        {preset.title}
+                      </div>
+                      <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                        {preset.badge} · {preset.subtitle}
+                      </div>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Favoritar ${preset.title}`}
+                    onClick={() =>
+                      setFavoritePresetIds((prev) =>
+                        prev.includes(preset.id)
+                          ? prev.filter((id) => id !== preset.id)
+                          : [...prev, preset.id]
+                      )
+                    }
+                    className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full text-slate-400 hover:text-amber-300 cursor-pointer shrink-0"
+                  >
+                    <Star
+                      className={`w-4 h-4 ${isFav ? 'fill-amber-400 text-amber-400' : ''}`}
+                    />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Collapsible Voice Guide, Deliverables & Quick Links */}
+        <details className="rounded-2xl bg-[#151b26] border border-white/8 p-3.5 text-xs">
+          <summary className="font-semibold text-slate-200 cursor-pointer flex items-center justify-between">
+            <span className="inline-flex items-center gap-2">
+              <Volume2 className="w-4 h-4 text-sky-400" />
+              Guia por Voz PT-BR, .ICS e Entregáveis ({deliverables.length})
+            </span>
+          </summary>
+          <div className="pt-3 space-y-2.5">
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={!speechSupported}
+                onClick={speakingTopicId ? stopSpeech : handleStartFullTour}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-sky-500 text-slate-950 font-semibold text-xs inline-flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
+              >
+                {speakingTopicId ? <Square className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                {speakingTopicId ? 'Parar Narração' : 'Ouvir Tour Completo'}
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadIcs}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#1d2536] border border-white/12 text-slate-200 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Calendar className="w-3.5 h-3.5" /> .ICS
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadMarkdownSummary}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#1d2536] border border-white/12 text-slate-200 text-xs inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <FileText className="w-3.5 h-3.5" /> .MD
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-2 text-[11px] text-slate-400">
+              <button
+                type="button"
+                onClick={() => onNavigate('cam')}
+                className="px-2.5 py-1 rounded-lg bg-white/5 text-slate-200 cursor-pointer"
+              >
+                CAM 8 Células
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('sustainability')}
+                className="px-2.5 py-1 rounded-lg bg-white/5 text-slate-200 cursor-pointer"
+              >
+                CAE &amp; LCA
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('mcp')}
+                className="px-2.5 py-1 rounded-lg bg-white/5 text-slate-200 cursor-pointer"
+              >
+                20 Conectores MCP
+              </button>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      {/* DESKTOP EDITORIAL LANDING (lg+) */}
+      <div className="hidden lg:block">
       {/* 1. PwC-Inspired Hero Section (Crisp Serif Editorial Headline + Bold Action Banner + People Photo) */}
       <section className="max-w-6xl mx-auto px-4 sm:px-8 pt-6 sm:pt-10 pb-8 space-y-6">
         <div className="max-w-4xl space-y-4">
@@ -1170,6 +1480,7 @@ export const OnboardingHelpView: React.FC<OnboardingHelpViewProps> = ({
           </span>
         </footer>
       </section>
+      </div>
     </div>
   );
 };
