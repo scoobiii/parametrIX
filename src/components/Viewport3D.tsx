@@ -6,6 +6,7 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   Activity,
+  ArrowLeft,
   ArrowLeftRight,
   Box,
   Check,
@@ -14,25 +15,33 @@ import {
   ChevronRight,
   ChevronUp,
   Circle,
+  Compass,
   Eye,
   EyeOff,
   FileUp,
   Gem,
   HelpCircle,
+  Layers,
   List,
   Loader2,
+  Maximize2,
   Minus,
+  Move,
+  PenTool,
   Plus,
   RotateCcw,
   Ruler,
   Send,
+  Share2,
   ShieldAlert,
   ShieldCheck,
   Sigma,
   SlidersHorizontal,
   Sparkles,
   SplitSquareHorizontal,
+  Terminal,
   Trash2,
+  Undo2,
   Volume2,
   Wand2,
 } from 'lucide-react';
@@ -248,6 +257,12 @@ interface Viewport3DProps {
   onRestartGan?: () => void;
   onScrubGanEpoch?: (index: number) => void;
   onCommitGan?: () => void;
+  onMobileBackHome?: () => void;
+  onOpenMobileAssistant?: () => void;
+  onOpenCommandPalette?: () => void;
+  onOpenSidebar?: () => void;
+  onExportFormat?: (fmt: 'stl' | 'dxf' | '3dm' | 'vuc') => void;
+  onUndoMobileFeature?: () => void;
 }
 
 const _vec3A = new THREE.Vector3();
@@ -996,6 +1011,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   onRestartGan,
   onScrubGanEpoch,
   onCommitGan,
+  onMobileBackHome,
+  onOpenMobileAssistant,
+  onOpenCommandPalette,
+  onOpenSidebar,
+  onExportFormat,
+  onUndoMobileFeature,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
@@ -1009,6 +1030,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const [feaSimPulsed, setFeaSimPulsed] = useState(false);
   const [curvatureHudOpen, setCurvatureHudOpen] = useState(false);
   const [mobileLegendOpen, setMobileLegendOpen] = useState(false);
+  const [mobileEditMode, setMobileEditMode] = useState<'object' | 'edit'>('object');
+  const [mobileStudioSheet, setMobileStudioSheet] = useState<
+    'none' | 'create' | 'edit' | 'move' | 'surface' | 'view' | 'export'
+  >('none');
 
   // IX Navigation Menus, Upload & Measurement state
   const [activeIxMenu, setActiveIxMenu] = useState<IxMenuTab>('none');
@@ -3899,10 +3924,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         </div>
       )}
 
-      {/* Menu IX Top Viewer Bar */}
+      {/* Menu IX Top Viewer Bar (Desktop lg+; mobile uses native floating top capsule) */}
       {!compact && (
-        <div className="absolute top-0 left-0 right-0 z-20 flex flex-col items-center pointer-events-none">
-          <div className="w-full h-12 sm:h-11 bg-[#161b24]/95 border-b border-white/10 flex items-center justify-between sm:justify-center gap-1 sm:gap-1.5 px-2 overflow-x-auto pointer-events-auto shadow-md">
+        <div className="absolute top-14 lg:top-0 left-0 right-0 z-20 flex flex-col items-center pointer-events-none">
+          <div className="hidden lg:flex w-full h-11 bg-[#161b24]/95 border-b border-white/10 items-center justify-center gap-1.5 px-2 overflow-x-auto pointer-events-auto shadow-md">
             <span className="font-display text-xs font-extrabold tracking-widest text-rose-400 px-2 py-0.5 rounded bg-rose-500/12 border border-rose-500/30 shrink-0 mr-0.5">
               IX
             </span>
@@ -4439,9 +4464,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         </div>
       )}
 
-      {/* Right-Side IX Red D-Pad + Zoom + VIEWS Menu */}
+      {/* Right-Side IX Red D-Pad + Zoom + VIEWS Menu (Desktop lg+) */}
       {!compact && (
-        <div className="absolute top-14 right-2 sm:right-3 z-20 flex flex-col items-end gap-2">
+        <div className="hidden lg:flex absolute top-14 right-3 z-20 flex-col items-end gap-2">
           <div className="bg-red-600 rounded-xl p-1.5 shadow-xl border border-red-400/40 flex flex-col items-center gap-1">
             <div className="grid grid-cols-3 gap-0.5">
               <div />
@@ -4568,9 +4593,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         </div>
       )}
 
-      {/* Bottom-Right IX Quick Help (?) FAB */}
+      {/* Bottom-Right IX Quick Help (?) FAB (Desktop lg+) */}
       {!compact && (
-        <div className="absolute bottom-3 sm:bottom-4 right-2.5 sm:right-3 z-20 flex flex-col items-end gap-2">
+        <div className="hidden lg:flex absolute bottom-4 right-3 z-20 flex-col items-end gap-2">
           {helpPopoverOpen && (
             <div className="w-64 bg-[#1a1f29]/95 border border-white/15 rounded-xl shadow-2xl p-3 text-xs text-slate-200 space-y-2">
               <div className="flex items-center justify-between border-b border-white/10 pb-1.5">
@@ -4627,7 +4652,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             : 'top-14 max-w-[calc(100%-128px)] sm:max-w-[440px]'
         }`}
       >
-        <div className="pointer-events-none text-xs font-medium text-slate-200 bg-[#0e131c]/95 border border-white/10 rounded-lg px-2.5 sm:px-3 py-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 max-w-full">
+        <div className="hidden lg:flex pointer-events-none text-xs font-medium text-slate-200 bg-[#0e131c]/95 border border-white/10 rounded-lg px-2.5 sm:px-3 py-1.5 flex-wrap items-center gap-x-2 gap-y-0.5 max-w-full">
           <span className="font-semibold text-slate-100 truncate max-w-[165px] sm:max-w-[220px]">
             {partProfile?.partName || importedModel?.filename || surface.name}
           </span>
@@ -4648,7 +4673,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         </div>
 
         {/* Quick Render Mode Toggle (Solid vs PBR Material) + Structural FEA, Curvature & GAN Bar */}
-        <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 w-fit">
+        <div className="hidden lg:flex pointer-events-auto flex-wrap items-center gap-1.5 w-fit">
           <div
             role="group"
             aria-label="Alternar renderização Sólido e Material PBR"
@@ -4749,7 +4774,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         </div>
 
         {(activeFea || onRunQuickFea) && (
-          <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 w-fit">
+          <div className="hidden lg:flex pointer-events-auto flex-wrap items-center gap-1.5 w-fit">
             <button
               type="button"
               onClick={handleQuickFeaRun}
@@ -5298,9 +5323,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         </div>
       )}
 
-      {/* Collapsible Engineering Shaders, Materials & Gizmo Dock */}
+      {/* Collapsible Engineering Shaders, Materials & Gizmo Dock (Desktop lg+) */}
       {!compact && (
-        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center max-w-[calc(100vw-116px)] sm:max-w-[90vw]">
+        <div className="hidden lg:flex absolute bottom-3 left-1/2 -translate-x-1/2 z-10 flex-col items-center max-w-[90vw]">
           <button
             type="button"
             onClick={() => setDockCollapsed((v) => !v)}
@@ -6050,6 +6075,629 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               )}
             </form>
           )}
+        </div>
+      )}
+
+      {/* TRUE NATIVE MOBILE 3D CAD STUDIO HUD (< lg) */}
+      {!compact && (
+        <div className="lg:hidden pointer-events-none absolute inset-0 z-25 flex flex-col justify-between">
+          {/* Top Floating Dark Glass Capsule + ViewCube + Side Tool Rails */}
+          <div className="p-2.5 space-y-2.5">
+            {/* Top Floating Capsule */}
+            <div className="pointer-events-auto h-11 px-2 rounded-2xl bg-[#151a25]/92 border border-white/12 shadow-xl flex items-center justify-between gap-1.5">
+              <button
+                type="button"
+                aria-label="Voltar para Início"
+                onClick={() => onMobileBackHome?.()}
+                className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-200 hover:bg-white/10 active:bg-white/15 shrink-0 cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+
+              <div className="min-w-0 flex-1 text-center px-1">
+                <div className="text-xs font-semibold text-white truncate">
+                  {partProfile?.partName || importedModel?.filename || surface.name}
+                </div>
+                <div className="text-[10px] font-mono-tabular text-sky-300/90 truncate">
+                  {components.length} peças · {totalTriangles.toLocaleString('pt-BR')} tri
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1 shrink-0">
+                {onUndoMobileFeature && (
+                  <button
+                    type="button"
+                    aria-label="Desfazer operação CAD"
+                    disabled={featureOps.length === 0}
+                    onClick={onUndoMobileFeature}
+                    className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-200 hover:bg-white/10 disabled:opacity-35 cursor-pointer"
+                  >
+                    <Undo2 className="w-4 h-4" />
+                  </button>
+                )}
+                {onResetPart && (
+                  <button
+                    type="button"
+                    aria-label="Limpar/Resetar peça"
+                    onClick={onResetPart}
+                    className="w-8 h-8 rounded-xl flex items-center justify-center text-rose-300 hover:bg-rose-500/15 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label="Enquadrar peça 3D"
+                  onClick={() =>
+                    onUpdateDisplay({ fitViewTrigger: display.fitViewTrigger + 1 })
+                  }
+                  className="w-8 h-8 rounded-xl flex items-center justify-center text-sky-300 hover:bg-sky-500/15 cursor-pointer"
+                >
+                  <Maximize2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Sub-row: Left ViewCube + OBJETO/EDIÇÃO + [+] | Right Contextual Rail */}
+            <div className="flex items-start justify-between gap-2 pt-0.5">
+              {/* Left Vertical Floating Controls */}
+              <div className="pointer-events-auto flex flex-col items-start gap-2">
+                {/* Interactive ViewCube Badge */}
+                <button
+                  type="button"
+                  aria-label="Alternar orientação ViewCube"
+                  onClick={() => {
+                    const order: CameraPreset[] = ['front', 'top', 'right', 'isometric'];
+                    const idx = order.indexOf(display.cameraPreset);
+                    const next = order[(idx + 1) % order.length];
+                    onUpdateDisplay({
+                      cameraPreset: next,
+                      cameraTrigger: display.cameraTrigger + 1,
+                    });
+                  }}
+                  className="w-12 h-12 rounded-xl bg-[#141a26]/90 border border-sky-400/50 shadow-lg flex flex-col items-center justify-center text-[9px] font-bold tracking-wider text-sky-200 active:scale-95 cursor-pointer"
+                >
+                  <Box className="w-4 h-4 text-sky-400 mb-0.5" />
+                  <span>{display.cameraPreset.slice(0, 5).toUpperCase()}</span>
+                </button>
+
+                {/* OBJETO / EDIÇÃO Vertical Mode Toggle */}
+                <div className="flex flex-col gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileEditMode('object');
+                      onUpdateDisplay({
+                        showControlCage: false,
+                        mode: display.mode === 'wireframe' ? 'component-pbr' : display.mode,
+                      });
+                    }}
+                    className={`w-[62px] py-2 rounded-xl border text-[9px] font-bold tracking-wide flex flex-col items-center justify-center gap-0.5 shadow-md cursor-pointer ${
+                      mobileEditMode === 'object'
+                        ? 'bg-[#2f6fed] border-blue-300/60 text-white'
+                        : 'bg-[#141a26]/90 border-white/12 text-slate-300'
+                    }`}
+                  >
+                    <Box className="w-3.5 h-3.5" />
+                    <span>OBJETO</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileEditMode('edit');
+                      onUpdateDisplay({
+                        showControlCage: true,
+                        showIsocurves: true,
+                      });
+                    }}
+                    className={`w-[62px] py-2 rounded-xl border text-[9px] font-bold tracking-wide flex flex-col items-center justify-center gap-0.5 shadow-md cursor-pointer ${
+                      mobileEditMode === 'edit'
+                        ? 'bg-[#2f6fed] border-blue-300/60 text-white'
+                        : 'bg-[#141a26]/90 border-white/12 text-slate-300'
+                    }`}
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    <span>EDIÇÃO</span>
+                  </button>
+                </div>
+
+                {/* Circular [+] Parametric Drawer & Tree Shortcut */}
+                <div className="rounded-2xl bg-[#141a26]/90 border border-white/12 p-1 flex flex-col items-center gap-1 shadow-lg">
+                  <button
+                    type="button"
+                    aria-label="Abrir painel de parâmetros CAD"
+                    onClick={() =>
+                      onOpenSidebar
+                        ? onOpenSidebar()
+                        : setMobileStudioSheet((s) => (s === 'create' ? 'none' : 'create'))
+                    }
+                    className="w-8 h-8 rounded-full bg-emerald-500/15 border border-emerald-400/45 text-emerald-300 flex items-center justify-center cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Árvore de peças e modelos"
+                    onClick={() => toggleIxMenu('models')}
+                    className={`w-8 h-7 rounded-lg flex items-center justify-center cursor-pointer ${
+                      activeIxMenu === 'models' ? 'bg-red-600 text-white' : 'text-slate-300'
+                    }`}
+                  >
+                    <ChevronDown className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Right Floating Vertical Contextual Tool Rail */}
+              <div className="pointer-events-auto rounded-2xl bg-[#141a26]/90 border border-white/12 p-1.5 flex flex-col items-center gap-1.5 shadow-xl">
+                <button
+                  type="button"
+                  onClick={() => toggleIxMenu('section')}
+                  className={`w-12 py-1.5 rounded-xl flex flex-col items-center gap-0.5 text-[9px] font-medium cursor-pointer ${
+                    activeIxMenu === 'section' || display.sectionEnabled
+                      ? 'bg-[#2f6fed] text-white'
+                      : 'text-slate-200 hover:bg-white/8'
+                  }`}
+                >
+                  <SplitSquareHorizontal className="w-4 h-4 text-rose-300" />
+                  <span>Corte</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => toggleIxMenu('measure')}
+                  className={`w-12 py-1.5 rounded-xl flex flex-col items-center gap-0.5 text-[9px] font-medium cursor-pointer ${
+                    activeIxMenu === 'measure' || Boolean(measureMode)
+                      ? 'bg-[#2f6fed] text-white'
+                      : 'text-slate-200 hover:bg-white/8'
+                  }`}
+                >
+                  <Ruler className="w-4 h-4 text-sky-300" />
+                  <span>Desenho</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleQuickFeaRun()}
+                  className={`w-12 py-1.5 rounded-xl flex flex-col items-center gap-0.5 text-[9px] font-medium cursor-pointer ${
+                    display.mode === 'stress-heatmap'
+                      ? 'bg-amber-500 text-slate-950'
+                      : 'text-slate-200 hover:bg-white/8'
+                  }`}
+                >
+                  <ShieldCheck className="w-4 h-4 text-emerald-300" />
+                  <span>Verificar</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setMobileStudioSheet((s) => (s === 'surface' ? 'none' : 'surface'))
+                  }
+                  className={`w-12 py-1.5 rounded-xl flex flex-col items-center gap-0.5 text-[9px] font-medium cursor-pointer ${
+                    mobileStudioSheet === 'surface'
+                      ? 'bg-[#2f6fed] text-white'
+                      : 'text-slate-200 hover:bg-white/8'
+                  }`}
+                >
+                  <Gem className="w-4 h-4 text-pink-300" />
+                  <span>Renderizar</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setMobileStudioSheet((s) => (s === 'export' ? 'none' : 'export'))
+                  }
+                  className={`w-12 py-1.5 rounded-xl flex flex-col items-center gap-0.5 text-[9px] font-medium cursor-pointer ${
+                    mobileStudioSheet === 'export'
+                      ? 'bg-[#2f6fed] text-white'
+                      : 'text-slate-200 hover:bg-white/8'
+                  }`}
+                >
+                  <Share2 className="w-4 h-4 text-slate-200" />
+                  <span>Arquivo</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Bottom Stack: Floating Popover Sheet + Status Pill + Glowing AI FAB + 7-Tool Native Studio Dock */}
+          <div className="space-y-2">
+            {/* Contextual Mobile Sheet Popover Above Dock */}
+            {mobileStudioSheet !== 'none' && (
+              <div className="pointer-events-auto mx-2.5 p-3 rounded-2xl bg-[#141a26]/95 border border-white/15 shadow-2xl space-y-2.5 text-xs text-slate-100">
+                <div className="flex items-center justify-between pb-1.5 border-b border-white/10">
+                  <span className="font-bold uppercase tracking-wider text-[11px] text-sky-300">
+                    {mobileStudioSheet === 'create'
+                      ? 'Criar & Importar Geometria'
+                      : mobileStudioSheet === 'edit'
+                        ? 'Edição NURBS & Caneta Mágica'
+                        : mobileStudioSheet === 'move'
+                          ? 'Mover, Gizmo & Rotação'
+                          : mobileStudioSheet === 'surface'
+                            ? 'Superfície & Material PBR'
+                            : mobileStudioSheet === 'view'
+                              ? 'Vistas Padrão & Enquadramento'
+                              : 'Exportação CAD & Prova VUC'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setMobileStudioSheet('none')}
+                    className="text-slate-400 hover:text-white px-1.5 cursor-pointer"
+                  >
+                    ×
+                  </button>
+                </div>
+
+                {mobileStudioSheet === 'create' && (
+                  <div className="grid grid-cols-2 gap-2">
+                    {onUploadFile && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileStudioSheet('none');
+                          uploadInputRef.current?.click();
+                        }}
+                        className="py-2.5 px-3 rounded-xl bg-[#2f6fed] text-white font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <FileUp className="w-4 h-4" /> Abrir CAD/Foto
+                      </button>
+                    )}
+                    {onOpenSidebar && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileStudioSheet('none');
+                          onOpenSidebar();
+                        }}
+                        className="py-2.5 px-3 rounded-xl bg-[#1d2536] border border-white/12 text-slate-100 font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <SlidersHorizontal className="w-4 h-4 text-sky-400" /> Parâmetros
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMagicPenActive(true);
+                        setMobileStudioSheet('none');
+                      }}
+                      className="col-span-2 py-2 px-3 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-200 font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Wand2 className="w-4 h-4" /> Ativar Caneta Mágica na Peça
+                    </button>
+                  </div>
+                )}
+
+                {mobileStudioSheet === 'edit' && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateDisplay({ showControlCage: !display.showControlCage })
+                      }
+                      className={`py-2 px-2.5 rounded-xl border font-medium cursor-pointer ${
+                        display.showControlCage
+                          ? 'bg-sky-500 text-slate-950 border-sky-300'
+                          : 'bg-[#1a2232] border-white/12 text-slate-200'
+                      }`}
+                    >
+                      Gaiola Controle
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateDisplay({
+                          mode: display.mode === 'wireframe' ? 'component-pbr' : 'wireframe',
+                        })
+                      }
+                      className={`py-2 px-2.5 rounded-xl border font-medium cursor-pointer ${
+                        display.mode === 'wireframe'
+                          ? 'bg-sky-500 text-slate-950 border-sky-300'
+                          : 'bg-[#1a2232] border-white/12 text-slate-200'
+                      }`}
+                    >
+                      Malha Wireframe
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMagicPenActive((v) => !v);
+                        setMobileStudioSheet('none');
+                      }}
+                      className={`py-2 px-2.5 rounded-xl border font-medium cursor-pointer ${
+                        magicPenActive
+                          ? 'bg-amber-400 text-slate-950 border-amber-300'
+                          : 'bg-[#1a2232] border-white/12 text-slate-200'
+                      }`}
+                    >
+                      Caneta Mágica
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        toggleIxMenu('explode');
+                        setMobileStudioSheet('none');
+                      }}
+                      className="py-2 px-2.5 rounded-xl border bg-[#1a2232] border-white/12 text-slate-200 font-medium cursor-pointer"
+                    >
+                      Explodir Peças
+                    </button>
+                  </div>
+                )}
+
+                {mobileStudioSheet === 'move' && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateDisplay({
+                          transformMode: display.transformMode === 'rotate' ? 'none' : 'rotate',
+                        })
+                      }
+                      className={`py-2 px-2.5 rounded-xl border font-medium cursor-pointer ${
+                        display.transformMode !== 'none'
+                          ? 'bg-amber-500 text-slate-950 border-amber-300'
+                          : 'bg-[#1a2232] border-white/12 text-slate-200'
+                      }`}
+                    >
+                      Gizmo 3D
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateDisplay({
+                          assemblyRotationDeg: [
+                            display.assemblyRotationDeg[0],
+                            (display.assemblyRotationDeg[1] + 45) % 360,
+                            display.assemblyRotationDeg[2],
+                          ],
+                        })
+                      }
+                      className="py-2 px-2.5 rounded-xl border bg-[#1a2232] border-white/12 text-slate-200 font-medium cursor-pointer"
+                    >
+                      Girar +45°
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onUpdateDisplay({ autoRotate: !display.autoRotate })}
+                      className={`py-2 px-2.5 rounded-xl border font-medium cursor-pointer ${
+                        display.autoRotate
+                          ? 'bg-sky-500 text-slate-950 border-sky-300'
+                          : 'bg-[#1a2232] border-white/12 text-slate-200'
+                      }`}
+                    >
+                      Auto-Giro
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateDisplay({ fitViewTrigger: display.fitViewTrigger + 1 })
+                      }
+                      className="py-2 px-2.5 rounded-xl border bg-emerald-500/15 border-emerald-400/40 text-emerald-200 font-medium cursor-pointer"
+                    >
+                      Enquadrar Tudo
+                    </button>
+                  </div>
+                )}
+
+                {mobileStudioSheet === 'surface' && (
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                      {modes.map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() =>
+                            onUpdateDisplay({
+                              mode: m.id,
+                              perComponentPbr: m.id === 'component-pbr',
+                            })
+                          }
+                          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                            display.mode === m.id
+                              ? 'bg-sky-500 text-slate-950'
+                              : 'bg-[#1a2232] text-slate-300'
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                      {FINISH_OPTIONS.map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() =>
+                            onUpdateDisplay({
+                              materialFinish: f.id,
+                              mode: 'component-pbr',
+                              perComponentPbr: true,
+                            })
+                          }
+                          className={`px-2 py-1 rounded-lg border flex items-center gap-1.5 text-[10px] whitespace-nowrap shrink-0 cursor-pointer ${
+                            display.materialFinish === f.id && display.mode === 'component-pbr'
+                              ? 'border-sky-400 bg-sky-500/20 text-white'
+                              : 'border-white/10 bg-[#1a2232] text-slate-300'
+                          }`}
+                        >
+                          <span
+                            className="w-2.5 h-2.5 rounded-full"
+                            style={{ backgroundColor: f.swatch }}
+                          />
+                          <span>{f.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {mobileStudioSheet === 'view' && (
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {standardViews.map((v) => (
+                      <button
+                        key={v.id}
+                        type="button"
+                        onClick={() => {
+                          onUpdateDisplay({
+                            cameraPreset: v.id,
+                            cameraTrigger: display.cameraTrigger + 1,
+                          });
+                          setMobileStudioSheet('none');
+                        }}
+                        className={`py-2 px-1 rounded-xl border text-[10px] font-bold cursor-pointer ${
+                          v.full ? 'col-span-2' : ''
+                        } ${
+                          display.cameraPreset === v.id
+                            ? 'bg-[#2f6fed] border-blue-300 text-white'
+                            : 'bg-[#1a2232] border-white/12 text-slate-200'
+                        }`}
+                      >
+                        {v.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {mobileStudioSheet === 'export' && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onExportFormat?.('stl');
+                        setMobileStudioSheet('none');
+                      }}
+                      className="py-2.5 px-3 rounded-xl bg-[#2f6fed] text-white font-semibold cursor-pointer"
+                    >
+                      Saída STL Binário
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onExportFormat?.('dxf');
+                        setMobileStudioSheet('none');
+                      }}
+                      className="py-2.5 px-3 rounded-xl bg-[#1a2232] border border-white/12 text-slate-100 font-semibold cursor-pointer"
+                    >
+                      Exportar DXF R2000
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onExportFormat?.('3dm');
+                        setMobileStudioSheet('none');
+                      }}
+                      className="py-2.5 px-3 rounded-xl bg-[#1a2232] border border-white/12 text-slate-100 font-semibold cursor-pointer"
+                    >
+                      Exportar 3DM NURBS
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileStudioSheet('none');
+                        if (onOpenScoobiiiModal) {
+                          onOpenScoobiiiModal();
+                        } else {
+                          onExportFormat?.('vuc');
+                        }
+                      }}
+                      className="py-2.5 px-3 rounded-xl bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 font-semibold cursor-pointer"
+                    >
+                      Prova Formal VUC
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Status Pill + Glowing AI Sparkle FAB Row */}
+            <div className="px-3 flex items-center justify-between gap-2">
+              <div className="w-11" aria-hidden="true" />
+              <div className="pointer-events-auto px-3.5 py-1.5 rounded-full bg-[#141a26]/90 border border-rose-400/45 shadow-lg flex items-center gap-2 text-[11px] font-medium text-slate-100 max-w-[65%]">
+                <span className="w-2 h-2 rounded-full bg-rose-400 shrink-0" />
+                <span className="truncate">
+                  {magicPenActive
+                    ? 'Caneta Mágica · Toque na peça'
+                    : measureMode
+                      ? 'Medição 3D ativa'
+                      : display.sectionEnabled
+                        ? `Corte ${display.sectionAxis.toUpperCase()} (${Math.round(display.sectionRatio * 100)}%)`
+                        : `${mobileEditMode === 'edit' ? 'Edição NURBS' : 'Objeto'} · ${display.mode}`}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                aria-label="Abrir Assistente CAD IA"
+                onClick={() => onOpenMobileAssistant?.()}
+                className="pointer-events-auto w-12 h-12 rounded-full bg-gradient-to-tr from-sky-500 via-indigo-500 to-cyan-400 text-white shadow-[0_0_24px_rgba(56,189,248,0.55)] border border-white/40 flex items-center justify-center active:scale-95 transition-transform cursor-pointer shrink-0"
+              >
+                <Sparkles className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Native 7-Tool Mobile Studio Bottom Dock */}
+            <div className="pointer-events-auto bg-[#111520]/96 border-t border-white/12 px-1 pt-1.5 pb-1.5 mobile-safe-bottom grid grid-cols-7 gap-0.5">
+              {(
+                [
+                  { id: 'create', label: 'CRIAR', icon: Plus },
+                  { id: 'edit', label: 'EDITAR', icon: PenTool },
+                  { id: 'move', label: 'MOVER', icon: Move },
+                  { id: 'surface', label: 'SUPERFÍCIE', icon: Layers },
+                  { id: 'view', label: 'VISTA', icon: Compass },
+                ] as const
+              ).map((tool) => {
+                const Icon = tool.icon;
+                const active = mobileStudioSheet === tool.id;
+                return (
+                  <button
+                    key={tool.id}
+                    type="button"
+                    onClick={() =>
+                      setMobileStudioSheet((prev) => (prev === tool.id ? 'none' : tool.id))
+                    }
+                    className={`min-h-[44px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-[8px] font-bold tracking-tight transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#2f6fed]/25 text-sky-300 border border-sky-400/45'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="truncate max-w-full px-0.5">{tool.label}</span>
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileStudioSheet('none');
+                  onOpenCommandPalette?.();
+                }}
+                className="min-h-[44px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-[8px] font-bold tracking-tight text-slate-300 hover:text-white cursor-pointer"
+              >
+                <Terminal className="w-4 h-4 shrink-0 text-sky-300" />
+                <span className="truncate max-w-full px-0.5">COMANDO</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setMobileStudioSheet((prev) => (prev === 'export' ? 'none' : 'export'))
+                }
+                className={`min-h-[44px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-[8px] font-bold tracking-tight transition-colors cursor-pointer ${
+                  mobileStudioSheet === 'export'
+                    ? 'bg-[#2f6fed]/25 text-sky-300 border border-sky-400/45'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <Share2 className="w-4 h-4 shrink-0 text-emerald-300" />
+                <span className="truncate max-w-full px-0.5">SAÍDA</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

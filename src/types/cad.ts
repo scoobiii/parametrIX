@@ -26,8 +26,8 @@ export type WorkspaceTab =
   | 'mcp'
   | 'plugins'
   | 'files'
-  | 'media-studio'
   | 'plm'
+  | 'media-studio'
   | 'admin';
 
 export type PresetId = 'shell' | 'impeller' | 'cavity' | 'diagrid';
@@ -1393,161 +1393,7 @@ export interface GanConformityReport {
   generatedAt: string;
 }
 
-
-/**
- * Engineering contracts introduced by the CAM, CAE, assembly and PLM kernels.
- * These interfaces describe the current deterministic software models; they do
- * not imply physical certification or a qualified external solver execution.
- */
 export type VerificationVerdict = 'PASS' | 'FAIL' | 'UNVERIFIED';
-
-export interface MachineEnvelopeSpec {
-  xMinMm: number;
-  xMaxMm: number;
-  yMinMm: number;
-  yMaxMm: number;
-  zMinMm: number;
-  zMaxMm: number;
-  maxSpindleRpm: number;
-  maxSpindlePowerKw: number;
-  maxFeedMmMin: number;
-  fixtureClearanceZMm: number;
-  targetRoughnessRaUm: number;
-}
-
-export interface ShopFloorVerificationEvidence {
-  dryRunVerified: boolean;
-  cmmInspectionPassed: boolean;
-  inspectorName: string;
-  workpieceSerial?: string;
-  cmmMaxDeviationMm: number;
-  cmmAllowedToleranceMm: number;
-}
-
-export interface CamCertificationCheck {
-  id: string;
-  title: string;
-  verdict: VerificationVerdict;
-  measuredText: string;
-  limitText: string;
-  notes: string;
-}
-
-export interface CamCertificationReport {
-  certificateId: string;
-  machineType: MachineType;
-  postFormat: PostProcessorFormat;
-  releaseVerdict: 'BLOCKED_FAIL' | 'PRE_VERIFIED_AWAITING_SHOPFLOOR' | 'CERTIFIED_RELEASE';
-  canExecuteOnMachine: boolean;
-  overallVerdict: VerificationVerdict;
-  postCodeSha256: string;
-  envelopeStats: {
-    xSpanMm: [number, number];
-    ySpanMm: [number, number];
-    zSpanMm: [number, number];
-    outOfBoundsPoints: number;
-    rapidClearanceViolations: number;
-  };
-  collisionStats: CamSweptCollisionReport;
-  dynamicsStats: {
-    mrrCm3PerMin: number;
-    estimatedPowerKw: number;
-    estimatedTorqueNm: number;
-    estimatedRoughnessRaUm: number;
-    additiveEnergyDensityJMm3?: number;
-  };
-  checks: CamCertificationCheck[];
-  blockingReasons: string[];
-  vucHash: string;
-  generatedAt: string;
-}
-
-export interface AssemblyPartTransform {
-  partId: string;
-  name: string;
-  translationMm: [number, number, number];
-  rotationDeg: [number, number, number];
-  localBoundsMinMm: [number, number, number];
-  localBoundsMaxMm: [number, number, number];
-}
-
-export interface AssemblyMateConstraint {
-  id: string;
-  type: 'coincident' | 'distance' | 'concentric' | 'gear-ratio';
-  partAId: string;
-  partBId: string;
-  anchorAMm: [number, number, number];
-  anchorBMm: [number, number, number];
-  targetDistanceMm?: number;
-  gearRatio?: number;
-}
-
-export interface AssemblyInterferencePair {
-  partAId: string;
-  partBId: string;
-  status: 'CLEAR' | 'TOUCHING_MATE' | 'INTERFERENCE_COLLISION';
-  minClearanceMm: number;
-  penetrationDepthMm: number;
-  overlapVolumeMm3Est: number;
-}
-
-export interface AssemblyAnalysisReport {
-  partCount: number;
-  constraintCount: number;
-  maxConstraintResidualMm: number;
-  collisionCount: number;
-  pairs: AssemblyInterferencePair[];
-  mateResiduals: Array<{
-    constraintId: string;
-    residualMm: number;
-    satisfied: boolean;
-  }>;
-  overallVerdict: VerificationVerdict;
-  vucHash: string;
-  generatedAt: string;
-}
-
-export interface NurbsSurfaceContinuityReport {
-  surfaceId: string;
-  uDegree: number;
-  vDegree: number;
-  sampleCount: number;
-  g0MaxGapMm: number;
-  g1MaxTangentJumpDeg: number;
-  g2MaxCurvatureDelta: number;
-  classAScorePct: number;
-  continuityClass: 'G2' | 'G1' | 'G0' | 'C0-DISCONTINUOUS';
-  brepTrimmedStatus: 'ANALYTICAL_NURBS_ONLY';
-  overallVerdict: VerificationVerdict;
-  vucHash: string;
-}
-
-export interface FixtureKeepoutBox {
-  id: string;
-  label: string;
-  minMm: [number, number, number];
-  maxMm: [number, number, number];
-}
-
-export interface CamSweptCollisionReport {
-  segmentsEvaluated: number;
-  fixtureCollisions: number;
-  holderCollisions: number;
-  rapidPlungeViolations: number;
-  minFixtureClearanceMm: number;
-  removedVolumeCm3Est: number;
-  peakMrrCm3PerMin: number;
-  verdict: VerificationVerdict;
-  collisionLog: string[];
-  vucHash: string;
-}
-
-export interface ExternalToolchainProbeResult {
-  binaries: Record<string, { installed: boolean; path: string | null }>;
-  readyForLocal3dFem: boolean;
-  readyForLocalCamotics: boolean;
-  checkedAt: string;
-}
 
 export type FluidMedium = 'air' | 'water-glycol' | 'natural-gas-exhaust' | 'vacuum';
 
@@ -1591,7 +1437,7 @@ export interface MultiphysicsCaeReport {
     dynamicPressurePa: number;
     dragForceN: number;
     heatRemovalEstimateW: number;
-    regime: 'vacuum-radiation' | 'turbulent' | 'laminar';
+    regime: 'laminar' | 'turbulent' | 'vacuum-radiation';
     verdict: VerificationVerdict;
   };
   modal: {
@@ -1611,47 +1457,69 @@ export interface MultiphysicsCaeReport {
   generatedAt: string;
 }
 
-export interface SolverDeckExportResult {
-  calculixInp: string;
-  freecadMacroPy: string;
-  camoticsXml: string;
-  deckSha256: string;
+export interface MachineEnvelopeSpec {
+  xMinMm: number;
+  xMaxMm: number;
+  yMinMm: number;
+  yMaxMm: number;
+  zMinMm: number;
+  zMaxMm: number;
+  maxSpindleRpm: number;
+  maxSpindlePowerKw: number;
+  maxFeedMmMin: number;
+  fixtureClearanceZMm: number;
+  targetRoughnessRaUm: number;
 }
 
-export interface VirtualTwinTelemetrySample {
-  sourceProtocol: 'MQTT' | 'OPC-UA' | 'HTTP' | 'MODBUS';
-  machineId: string;
-  spindleTempC: number;
-  ambientTempC: number;
-  vibrationRmsMmS: number;
-  motorCurrentA: number;
-  coolantFlowLpm: number;
-  loopPressureBar: number;
-  dutySeconds: number;
+export interface ShopFloorVerificationEvidence {
+  dryRunVerified: boolean;
+  cmmInspectionPassed: boolean;
+  inspectorName: string;
+  cmmMaxDeviationMm: number;
+  cmmAllowedToleranceMm: number;
+  workpieceSerial: string;
+  verifiedAtIso?: string;
 }
 
-export interface VirtualTwinStateReport {
-  machineId: string;
-  sourceProtocol: VirtualTwinTelemetrySample['sourceProtocol'];
-  thermalDeratePct: number;
-  incrementalFatigueDamage: number;
-  cumulativeFatigueDamage: number;
-  remainingLifePct: number;
-  healthStatus: 'NOMINAL' | 'DERATE_WARNING' | 'CRITICAL_STOP';
-  recommendedAction: string;
+export interface CamCertificationCheck {
+  id: 'envelope-limits' | 'fixture-clearance' | 'swept-collision' | 'cutting-dynamics' | 'post-integrity' | 'shopfloor-cmm';
+  title: string;
+  verdict: VerificationVerdict;
+  measuredText: string;
+  limitText: string;
+  notes: string;
+}
+
+export interface CamCertificationReport {
+  certificateId: string;
+  machineType: MachineType;
+  postFormat: PostProcessorFormat;
+  releaseVerdict: 'CERTIFIED_RELEASE' | 'PRE_VERIFIED_AWAITING_SHOPFLOOR' | 'BLOCKED_FAIL';
+  canExecuteOnMachine: boolean;
+  overallVerdict: VerificationVerdict;
+  postCodeSha256: string;
+  envelopeStats: {
+    xSpanMm: [number, number];
+    ySpanMm: [number, number];
+    zSpanMm: [number, number];
+    outOfBoundsPoints: number;
+    rapidClearanceViolations: number;
+  };
+  collisionStats?: CamSweptCollisionReport;
+  dynamicsStats: {
+    mrrCm3PerMin: number;
+    estimatedPowerKw: number;
+    estimatedTorqueNm: number;
+    estimatedRoughnessRaUm: number;
+    additiveEnergyDensityJMm3?: number;
+  };
+  checks: CamCertificationCheck[];
+  blockingReasons: string[];
   vucHash: string;
-  evaluatedAt: string;
+  generatedAt: string;
 }
 
 export type PlmLifecycleState = 'IN_WORK' | 'IN_REVIEW' | 'RELEASED' | 'OBSOLETE';
-export type PlmUserRole = 'ENGINEER' | 'CAM_OPERATOR' | 'QUALITY_AUDITOR' | 'PLM_ADMIN';
-
-export interface PlmRoleAssignment {
-  email: string;
-  role: PlmUserRole;
-  assignedBy: string;
-  updatedAt?: string;
-}
 
 export interface PlmBomItem {
   itemNo: number;
@@ -1662,67 +1530,6 @@ export interface PlmBomItem {
   processLabel: string;
   toleranceSpec: string;
   estimatedMassKg: number;
-}
-
-export interface PlmVariantOption {
-  optionCode: string;
-  label: string;
-  value: string;
-  massDeltaKg: number;
-  costDeltaBrl: number;
-  materialOverride?: MaterialFinish;
-}
-
-export interface PlmVariantConfiguration {
-  variantId: string;
-  partNumber: string;
-  baseRevision: string;
-  selectedOptions: PlmVariantOption[];
-  resolvedBomCount: number;
-  resolvedMassKg: number;
-  resolvedCostDeltaBrl: number;
-  vucHash: string;
-}
-
-export interface EngineeringStandardEntry {
-  code: string;
-  organization: string;
-  title: string;
-  domain: string;
-  applicableSegments: ApplicationSegment[];
-  verificationMethod: string;
-  requiresPhysicalTest: boolean;
-}
-
-export interface PlmTraceabilityMatrixRow {
-  requirementId: string;
-  standardCode: string;
-  standardTitle: string;
-  domain: string;
-  criterionText: string;
-  measuredEvidence: string;
-  verdict: VerificationVerdict;
-  requiresPhysicalTest: boolean;
-}
-
-export interface PlmComplianceDossier {
-  partNumber: string;
-  revisionCode: string;
-  lifecycleState: PlmLifecycleState;
-  segment: ApplicationSegment;
-  cadSha256: string;
-  bom: PlmBomItem[];
-  standardsEvaluated: PlmTraceabilityMatrixRow[];
-  summary: {
-    passCount: number;
-    failCount: number;
-    unverifiedCount: number;
-    totalStandards: number;
-    overallComplianceVerdict: VerificationVerdict;
-  };
-  honestStatement: string;
-  vucHash: string;
-  generatedAt: string;
 }
 
 export interface PlmRevisionRecord {
@@ -1762,18 +1569,45 @@ export interface PlmChangeOrder {
   updatedAt: string;
 }
 
-export type Iso286FitCode = 'H7/g6' | 'H7/h6' | 'H7/k6' | 'H7/p6' | 'H8/f7';
+export interface EngineeringStandardEntry {
+  code: string;
+  organization: 'ISO' | 'ASME' | 'ABNT' | 'ASTM' | 'SAE' | 'NASA';
+  title: string;
+  domain: 'CAD/GD&T' | 'CAE/Multifísica' | 'CAM/Manufatura' | 'Turbomáquinas' | 'Qualidade/PLM';
+  applicableSegments: ApplicationSegment[];
+  verificationMethod: string;
+  requiresPhysicalTest: boolean;
+}
 
-export interface Iso286FitEvaluation {
-  fitCode: Iso286FitCode;
-  nominalDiameterMm: number;
-  holeDeviationUm: [number, number];
-  shaftDeviationUm: [number, number];
-  minClearanceUm: number;
-  maxClearanceUm: number;
-  fitKind: 'clearance' | 'transition' | 'interference';
-  standardCode: 'ISO 286-2';
+export interface PlmTraceabilityMatrixRow {
+  requirementId: string;
+  standardCode: string;
+  standardTitle: string;
+  domain: EngineeringStandardEntry['domain'];
+  criterionText: string;
+  measuredEvidence: string;
+  verdict: VerificationVerdict;
+  requiresPhysicalTest: boolean;
+}
+
+export interface PlmComplianceDossier {
+  partNumber: string;
+  revisionCode: string;
+  lifecycleState: PlmLifecycleState;
+  segment: ApplicationSegment;
+  cadSha256: string;
+  bom: PlmBomItem[];
+  standardsEvaluated: PlmTraceabilityMatrixRow[];
+  summary: {
+    passCount: number;
+    failCount: number;
+    unverifiedCount: number;
+    totalStandards: number;
+    overallComplianceVerdict: VerificationVerdict;
+  };
+  honestStatement: string;
   vucHash: string;
+  generatedAt: string;
 }
 
 export interface MetricFastenerSpec {
@@ -1792,7 +1626,7 @@ export interface MetricFastenerSpec {
 
 export interface FastenerPreloadResult {
   designation: string;
-  propertyClass: MetricFastenerSpec['propertyClass'];
+  propertyClass: '8.8' | '10.9' | '12.9';
   nutFactorK: number;
   recommendedPreloadN: number;
   tighteningTorqueNm: number;
@@ -1830,6 +1664,20 @@ export interface StructuralProfileCheckResult {
   vucHash: string;
 }
 
+export type Iso286FitCode = 'H7/g6' | 'H7/h6' | 'H7/p6' | 'H8/f7' | 'H7/k6';
+
+export interface Iso286FitEvaluation {
+  fitCode: Iso286FitCode;
+  nominalDiameterMm: number;
+  holeDeviationUm: [number, number];
+  shaftDeviationUm: [number, number];
+  minClearanceUm: number;
+  maxClearanceUm: number;
+  fitKind: 'clearance' | 'transition' | 'interference';
+  standardCode: 'ISO 286-2';
+  vucHash: string;
+}
+
 export interface AutomatedDrawingAuditCheck {
   id: string;
   standardRef: string;
@@ -1844,4 +1692,158 @@ export interface AutomatedDrawingAuditReport {
   overallVerdict: VerificationVerdict;
   vucHash: string;
   generatedAt: string;
+}
+
+export type AssemblyMateType = 'coincident' | 'concentric' | 'distance' | 'gear-ratio';
+
+export interface AssemblyPartTransform {
+  partId: string;
+  name: string;
+  translationMm: [number, number, number];
+  rotationDeg: [number, number, number];
+  localBoundsMinMm: [number, number, number];
+  localBoundsMaxMm: [number, number, number];
+  verticesFlat?: number[];
+  indicesFlat?: number[];
+}
+
+export interface AssemblyMateConstraint {
+  id: string;
+  type: AssemblyMateType;
+  partAId: string;
+  partBId: string;
+  anchorAMm: [number, number, number];
+  anchorBMm: [number, number, number];
+  targetDistanceMm?: number;
+  gearRatio?: number;
+}
+
+export interface AssemblyInterferencePair {
+  partAId: string;
+  partBId: string;
+  status: 'CLEAR' | 'TOUCHING_MATE' | 'INTERFERENCE_COLLISION';
+  minClearanceMm: number;
+  penetrationDepthMm: number;
+  overlapVolumeMm3Est: number;
+}
+
+export interface AssemblyAnalysisReport {
+  partCount: number;
+  constraintCount: number;
+  maxConstraintResidualMm: number;
+  collisionCount: number;
+  pairs: AssemblyInterferencePair[];
+  mateResiduals: Array<{ constraintId: string; residualMm: number; satisfied: boolean }>;
+  overallVerdict: VerificationVerdict;
+  vucHash: string;
+  generatedAt: string;
+}
+
+export interface NurbsSurfaceContinuityReport {
+  surfaceId: string;
+  uDegree: number;
+  vDegree: number;
+  sampleCount: number;
+  g0MaxGapMm: number;
+  g1MaxTangentJumpDeg: number;
+  g2MaxCurvatureDelta: number;
+  classAScorePct: number;
+  continuityClass: 'G0' | 'G1' | 'G2' | 'C0-DISCONTINUOUS';
+  brepTrimmedStatus: 'ANALYTICAL_NURBS_ONLY' | 'VERIFIED_OCCT_BREP';
+  overallVerdict: VerificationVerdict;
+  vucHash: string;
+}
+
+export interface FixtureKeepoutBox {
+  id: string;
+  label: string;
+  minMm: [number, number, number];
+  maxMm: [number, number, number];
+}
+
+export interface CamSweptCollisionReport {
+  segmentsEvaluated: number;
+  fixtureCollisions: number;
+  holderCollisions: number;
+  rapidPlungeViolations: number;
+  minFixtureClearanceMm: number;
+  removedVolumeCm3Est: number;
+  peakMrrCm3PerMin: number;
+  verdict: VerificationVerdict;
+  collisionLog: string[];
+  vucHash: string;
+}
+
+export type PlmUserRole = 'ENGINEER' | 'QUALITY_AUDITOR' | 'CAM_OPERATOR' | 'PLM_ADMIN';
+
+export interface PlmRoleAssignment {
+  email: string;
+  role: PlmUserRole;
+  assignedBy: string;
+  updatedAt: string;
+}
+
+export interface PlmVariantOption {
+  optionCode: string;
+  label: string;
+  value: string;
+  massDeltaKg: number;
+  costDeltaBrl: number;
+  materialOverride?: MaterialFinish;
+}
+
+export interface PlmVariantConfiguration {
+  variantId: string;
+  partNumber: string;
+  baseRevision: string;
+  selectedOptions: PlmVariantOption[];
+  resolvedBomCount: number;
+  resolvedMassKg: number;
+  resolvedCostDeltaBrl: number;
+  vucHash: string;
+}
+
+export interface VirtualTwinTelemetrySample {
+  sourceProtocol: 'MQTT' | 'OPC-UA' | 'HTTP-Moonraker' | 'SSH-KUKA-Bridge' | 'GRBL-Serial-WS' | 'SIMULATED_BENCH';
+  machineId: string;
+  spindleTempC: number;
+  ambientTempC: number;
+  vibrationRmsMmS: number;
+  motorCurrentA: number;
+  coolantFlowLpm: number;
+  loopPressureBar: number;
+  dutySeconds: number;
+}
+
+export interface VirtualTwinStateReport {
+  machineId: string;
+  sourceProtocol: VirtualTwinTelemetrySample['sourceProtocol'];
+  thermalDeratePct: number;
+  incrementalFatigueDamage: number;
+  cumulativeFatigueDamage: number;
+  remainingLifePct: number;
+  healthStatus: 'NOMINAL' | 'DERATE_WARNING' | 'CRITICAL_STOP';
+  recommendedAction: string;
+  vucHash: string;
+  evaluatedAt: string;
+}
+
+export interface ExternalToolchainProbeResult {
+  binaries: {
+    freecadcmd: { installed: boolean; path: string | null };
+    calculixCcx: { installed: boolean; path: string | null };
+    gmsh: { installed: boolean; path: string | null };
+    camotics: { installed: boolean; path: string | null };
+    openfoam: { installed: boolean; path: string | null };
+  };
+  readyForLocal3dFem: boolean;
+  readyForLocalCamotics: boolean;
+  checkedAt: string;
+}
+
+export interface SolverDeckExportResult {
+  calculixInp: string;
+  freecadMacroPy: string;
+  camoticsXml: string;
+  deckSha256: string;
 }

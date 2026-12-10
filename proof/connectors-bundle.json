@@ -1,0 +1,66 @@
+{
+  "claude": {
+    "id": "claude",
+    "title": "Claude (App · Web · Desktop MCP)",
+    "subtitle": "Custom Connector remoto MCP HTTP ou ponte STDIO para Claude Desktop",
+    "transport": "MCP HTTP JSON-RPC 2.0 + mcp-remote / STDIO",
+    "endpointUrl": "https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/api/mcp",
+    "secondaryUrl": "https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/api/agent/onboarding",
+    "configFilename": "claude_desktop_config.json",
+    "configJson": "{\n  \"remoteConnector\": {\n    \"name\": \"ParametrIX CAD/CAM/VUC\",\n    \"url\": \"https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/api/mcp\",\n    \"transport\": \"http-jsonrpc-2.0\",\n    \"headers\": {\n      \"Authorization\": \"Bearer <PARAMETRIX_MCP_TOKEN>\"\n    }\n  },\n  \"mcpServers\": {\n    \"parametrix\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"mcp-remote\",\n        \"https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/api/mcp\"\n      ],\n      \"env\": {\n        \"PARAMETRIX_URL\": \"https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app\"\n      }\n    },\n    \"parametrix-stdio-local\": {\n      \"command\": \"python3\",\n      \"args\": [\n        \"scripts/hermes/parametrix_mcp_stdio.py\"\n      ],\n      \"env\": {\n        \"PARAMETRIX_URL\": \"https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app\"\n      }\n    }\n  }\n}",
+    "stepsPtBr": [
+      "No app/web do Claude (Customize → Connectors), adicione Custom Connector com a URL MCP abaixo.",
+      "No Claude Desktop, cole o bloco mcpServers em claude_desktop_config.json.",
+      "Ao enviar .IPT ou .STEP, oriente o Claude a chamar cad_inspect_ipt_step_briefing primeiro."
+    ],
+    "curlVerify": "curl -fsS -X POST https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/api/mcp -H \"Content-Type: application/json\" -d '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}'"
+  },
+  "manus": {
+    "id": "manus",
+    "title": "Manus (Custom MCP Connector)",
+    "subtitle": "Conector Streamable HTTP JSON-RPC 2.0 com descoberta de ferramentas CAD/CAM/VUC",
+    "transport": "MCP Streamable HTTP / JSON-RPC 2.0",
+    "endpointUrl": "https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/api/mcp",
+    "secondaryUrl": "https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/llms.txt",
+    "configFilename": "manus-mcp-connector.json",
+    "configJson": "{\n  \"mcpServers\": {\n    \"parametrix\": {\n      \"transport\": \"streamable-http\",\n      \"url\": \"https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/api/mcp\",\n      \"headers\": {\n        \"Content-Type\": \"application/json\",\n        \"Authorization\": \"Bearer <PARAMETRIX_MCP_TOKEN>\"\n      },\n      \"toolsDiscovery\": \"https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/api/agent/onboarding\",\n      \"llmBriefingEndpoint\": \"https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/api/cad/llm-briefing\",\n      \"vucVerifyEndpoint\": \"https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/api/vuc/formal-verify\"\n    }\n  }\n}",
+    "stepsPtBr": [
+      "No Manus (Settings → Connectors → Custom MCP), importe o JSON abaixo ou informe a URL MCP.",
+      "Se ativar PARAMETRIX_MCP_TOKEN no servidor, substitua o Bearer token antes de salvar.",
+      "Valide chamando tools/list e tools/call (cad_get_scoobiii_vuc_proof)."
+    ],
+    "curlVerify": "curl -fsS -X POST https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/api/mcp -H \"Content-Type: application/json\" -d '{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"cad_get_scoobiii_vuc_proof\",\"arguments\":{}}}'"
+  },
+  "gpt": {
+    "id": "gpt",
+    "title": "ChatGPT / GPT (Actions OpenAPI + MCP)",
+    "subtitle": "Schema OpenAPI 3.0.3 com operationId para Custom GPTs + URL MCP Developer Mode",
+    "transport": "OpenAPI 3.0.3 Actions + Remote MCP",
+    "endpointUrl": "https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/api/openapi.json",
+    "secondaryUrl": "https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/.well-known/ai-plugin.json",
+    "configFilename": "chatgpt-gpt-connector.json",
+    "configJson": "{\n  \"customGptAction\": {\n    \"schemaFormat\": \"OpenAPI 3.0.3\",\n    \"schemaUrl\": \"https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/api/openapi.json\",\n    \"aiPluginManifestUrl\": \"https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/.well-known/ai-plugin.json\",\n    \"privacyPolicyUrl\": \"https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/privacy\",\n    \"recommendedOperations\": [\n      \"cadInspectLlmBriefing\",\n      \"executeMcpJsonRpc\",\n      \"submitCamService\",\n      \"runMultiphysicsCae\",\n      \"certifyCamOperation\",\n      \"generateFormalVucProof\"\n    ]\n  },\n  \"developerModeMcp\": {\n    \"serverLabel\": \"parametrix_cad_studio\",\n    \"serverUrl\": \"https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/api/mcp\",\n    \"allowedTools\": [\n      \"cad_inspect_ipt_step_briefing\",\n      \"cad_get_bbox\",\n      \"cad_run_structural_fea\",\n      \"cad_evaluate_nurbs_metrics\",\n      \"cad_get_scoobiii_vuc_proof\"\n    ]\n  }\n}",
+    "stepsPtBr": [
+      "Em Custom GPT → Create new action → Import from URL, cole o link /api/openapi.json.",
+      "No ChatGPT Developer Mode (MCP), use a URL /api/mcp diretamente.",
+      "Use /api/cad/llm-briefing para resumir binários .IPT/.STEP sem estourar o contexto do GPT."
+    ],
+    "curlVerify": "curl -fsS https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/api/openapi.json | head -c 400"
+  },
+  "app": {
+    "id": "app",
+    "title": "App Mobile (PWA · TWA Android · Recursivo)",
+    "subtitle": "Manifesto instalável no celular, TWA Bubblewrap (.aab) e Capacitor",
+    "transport": "PWA Workbox + TWA Digital Asset Links + WS /ws",
+    "endpointUrl": "https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/manifest.webmanifest",
+    "secondaryUrl": "https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/health",
+    "configFilename": "twa-manifest.json",
+    "configJson": "{\n  \"pwaManifestUrl\": \"https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/manifest.webmanifest\",\n  \"healthcheckUrl\": \"https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/health\",\n  \"assetLinksUrl\": \"https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/.well-known/assetlinks.json\",\n  \"keystoreStatus\": \"AWAITING_RELEASE_KEYSTORE_SHA256\",\n  \"twaManifest\": {\n    \"packageId\": \"br.com.parametrix.studio\",\n    \"host\": \"ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app\",\n    \"name\": \"ParametrIX CAD Studio\",\n    \"launcherName\": \"ParametrIX C\",\n    \"display\": \"standalone\",\n    \"themeColor\": \"#05070B\",\n    \"themeColorDark\": \"#05070B\",\n    \"navigationColor\": \"#05070B\",\n    \"navigationColorDark\": \"#05070B\",\n    \"backgroundColor\": \"#05070B\",\n    \"enableNotifications\": true,\n    \"startUrl\": \"/\",\n    \"iconUrl\": \"https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/pwa-512x512.png\",\n    \"maskableIconUrl\": \"https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/pwa-maskable-512x512.png\",\n    \"monochromeIconUrl\": \"https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/pwa-192x192.png\",\n    \"webManifestUrl\": \"https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/manifest.webmanifest\",\n    \"shortcuts\": [\n      {\n        \"name\": \"Editor 3D CAD\",\n        \"shortName\": \"Editor 3D\",\n        \"url\": \"https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/?tab=viewport\",\n        \"chosenIconUrl\": \"https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/pwa-192x192.png\"\n      },\n      {\n        \"name\": \"Conectores MCP\",\n        \"shortName\": \"MCP & App\",\n        \"url\": \"https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/?tab=mcp\",\n        \"chosenIconUrl\": \"https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/pwa-192x192.png\"\n      }\n    ],\n    \"fallbackType\": \"customtabs\",\n    \"orientation\": \"any\",\n    \"appVersionName\": \"1.0.0\",\n    \"appVersionCode\": 1,\n    \"signingKey\": {\n      \"path\": \"./android-release.keystore\",\n      \"alias\": \"parametrix-release\"\n    }\n  },\n  \"capacitorConfig\": {\n    \"appId\": \"br.com.parametrix.studio\",\n    \"appName\": \"ParametrIX CAD Studio\",\n    \"webDir\": \"dist\",\n    \"server\": {\n      \"url\": \"https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app\",\n      \"cleartext\": false,\n      \"androidScheme\": \"https\"\n    },\n    \"android\": {\n      \"allowMixedContent\": false,\n      \"captureInput\": true\n    }\n  },\n  \"inAppBridge\": {\n    \"windowGlobal\": \"window.__PARAMETRIX_MCP__\",\n    \"websocketRelay\": \"wss://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/ws\",\n    \"mobileProfile\": \"mobile-pwa-twa\"\n  }\n}",
+    "stepsPtBr": [
+      "No Android Chrome, toque em Instalar App no menu mobile (ou Adicionar à tela inicial).",
+      "Para gerar .aab da Play Store, rode keytool (keystore real), gere SHA-256 e rode Bubblewrap.",
+      "No Termux mobile, rode npm run app:mobile && npm run onboard && npm run ci para loop recursivo."
+    ],
+    "curlVerify": "curl -fsS https://ais-dev-s6phxgnwh4a34ly66yzhst-695828667965.us-west2.run.app/health"
+  }
+}
