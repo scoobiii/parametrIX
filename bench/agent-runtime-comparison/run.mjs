@@ -6,7 +6,7 @@ import { hostname, platform, release, totalmem, cpus } from 'node:os';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = resolve(fileURLToPath(new URL('../../..', import.meta.url)));
+const root = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const taskPath = resolve(root, process.env.BENCH_TASK_FILE || 'bench/agent-runtime-comparison/tasks/gear-iso-001.md');
 const outputDir = resolve(root, process.env.BENCH_OUTPUT_DIR || 'bench-results');
 const repetitions = Number.parseInt(process.env.BENCH_REPETITIONS || '10', 10);
