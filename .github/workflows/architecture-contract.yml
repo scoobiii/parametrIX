@@ -25,7 +25,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '24.15.0'
+          node-version: '24.22.3'
       - name: Verify machine-readable architecture contract
         run: node scripts/verify-architecture-contract.mjs
       - name: Verify normative architecture document exists

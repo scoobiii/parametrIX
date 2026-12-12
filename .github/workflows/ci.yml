@@ -25,10 +25,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 24.15.0
+      - name: Setup Node.js 24.22.3
         uses: actions/setup-node@v4
         with:
-          node-version: '24.15.0'
+          node-version: '24.22.3'
           cache: 'npm'
 
       - name: Install dependencies
@@ -96,10 +96,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 24.15.0
+      - name: Setup Node.js 24.22.3
         uses: actions/setup-node@v4
         with:
-          node-version: '24.15.0'
+          node-version: '24.22.3'
           cache: 'npm'
 
       - name: Install dependencies
