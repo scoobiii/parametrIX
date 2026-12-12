@@ -14,7 +14,7 @@ consumers: ParametrIX ADM, HIX, VUC, TURBIX product specification
 
 # ADM — Control Plane de Engenharia
 
-**Produto de referência:** TURBIX — Industrial Turbine Engineering Platform  
+**Produto de referência:** TURBIX — Industrial Turbine Engineering Platform<br>
 **Integração atual:** ParametrIX ADM · **Versão:** 0.1.0 · **Data:** 2026-12-02
 
 ## Objetivo e limites

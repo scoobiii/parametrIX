@@ -11,7 +11,7 @@ CONSUMIDORES: ParametrIX, TURBIX, HIX, VUC, MEX Energia
 -->
 # ParametrIX — backlog integrado de engenharia física e infraestrutura computacional
 
-**Data:** 2026-12-02 · **Versão:** 1.0.0-draft · **Status:** PLANNED  
+**Data:** 2026-12-02 · **Versão:** 1.0.0-draft · **Status:** PLANNED<br>
 Este backlog complementa PDX-001…024. Os IDs abaixo são itens de backlog, não PRs abertos.
 
 ## Objetivo

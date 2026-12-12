@@ -1,7 +1,7 @@
 # ParametrIX library — industrial gas turbine reference
 
-**Example ID:** `GT-NG-INDUSTRIAL-001`  
-**Status:** `UNVERIFIED / RESEARCH REFERENCE`  
+**Example ID:** `GT-NG-INDUSTRIAL-001`<br>
+**Status:** `UNVERIFIED / RESEARCH REFERENCE`<br>
 **Purpose:** reusable digital-engineering example, not a production turbine design.
 
 ## Included component tree

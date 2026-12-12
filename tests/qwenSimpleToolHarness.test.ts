@@ -434,4 +434,3 @@ describe('Qwen 0.5B + SimpleTool Harness Kernel', () => {
     expect(semanticProjection(first)).toEqual(semanticProjection(second));
   });
 });
-

@@ -11,9 +11,9 @@ CONSUMIDORES: ParametrIX, HIX, VUC, TURBIX
 -->
 # ParametrIX — Engineering Capability Baseline
 
-**Versão:** 1.0.0  
-**Data:** 2026-12-07  
-**Finalidade:** distinguir código existente, execução observada, integração qualificada e capacidade ainda planejada.  
+**Versão:** 1.0.0<br>
+**Data:** 2026-12-07<br>
+**Finalidade:** distinguir código existente, execução observada, integração qualificada e capacidade ainda planejada.<br>
 **Regra:** documentação, nome de módulo, arquivo de código ou CI verde não comprovam desempenho industrial nem validade física.
 
 ## 1. Escala de status

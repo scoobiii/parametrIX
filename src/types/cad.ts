@@ -1847,4 +1847,3 @@ export interface SolverDeckExportResult {
   camoticsXml: string;
   deckSha256: string;
 }
-

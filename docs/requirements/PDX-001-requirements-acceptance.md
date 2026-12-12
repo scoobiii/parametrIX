@@ -11,7 +11,7 @@ CONSUMIDORES: ParametrIX Core, HIX, VUC, adapters CAD/CAE/CAM e laboratório
 -->
 # PDX-001 — Requirements & Interoperability Acceptance
 
-**Status:** PROPOSED / aguardando PO e arquitetura  
+**Status:** PROPOSED / aguardando PO e arquitetura<br>
 **Escopo:** contrato canônico de artefatos e fronteira de adapters. Não implementa integração proprietária nem controle de máquinas.
 
 ## Personas e casos de uso

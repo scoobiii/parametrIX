@@ -14,8 +14,8 @@ consumers: Product Owner, Scrum Master, senior engineering team, HIX, VUC
 
 # TURBIX / ADM — Backlog Ágil e Plano de Entrega
 
-**Versão:** 0.1.0 · **Data:** 2026-12-02 · **Estado:** PLANNED  
-**Produto:** TURBIX — Industrial Turbine Engineering Platform  
+**Versão:** 0.1.0 · **Data:** 2026-12-02 · **Estado:** PLANNED<br>
+**Produto:** TURBIX — Industrial Turbine Engineering Platform<br>
 **Integração:** ParametrIX ADM · **Orquestração:** HIX · **Verificação:** VUC
 
 > Este backlog é planejamento. Itens não são considerados implementados até haver PR, CI executado, revisão e evidência VUC.
