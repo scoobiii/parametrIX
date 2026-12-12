@@ -1,7 +1,17 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Database, Loader2, ShieldCheck, WifiOff, X } from 'lucide-react';
+import {
+  CheckCircle2,
+  Database,
+  ExternalLink,
+  Loader2,
+  ShieldCheck,
+  Sparkles,
+  WifiOff,
+  X,
+} from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { ECOSYSTEM_ROLE_DEFINITIONS } from '../kernel/ecosystemErpLogistics';
+import { GOOGLE_FREE_QUOTA_SUMMARY } from '../kernel/googleAuthDiagnostics';
 import type { AuthProviderKind, EcosystemRole } from '../types/cad';
 
 interface OfflineAuthModalProps {
@@ -48,6 +58,7 @@ export const OfflineAuthModal: React.FC<OfflineAuthModalProps> = ({
   const {
     user,
     backendProfile,
+    authDiagnostic,
     signInWithGoogle,
     reuseOrSignInGoogle,
     refreshBackendSession,
@@ -261,8 +272,33 @@ export const OfflineAuthModal: React.FC<OfflineAuthModalProps> = ({
           </button>
 
           {error && (
-            <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-800 space-y-2">
-              <p className="leading-relaxed">{error}</p>
+            <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-900 space-y-2.5">
+              <p className="font-semibold leading-snug">{error}</p>
+              {authDiagnostic && (
+                <div className="p-2.5 bg-white/85 border border-rose-200 rounded-lg text-[11px] text-slate-800 space-y-1.5 leading-relaxed">
+                  <div>
+                    <span className="font-semibold text-rose-800">Causa: </span>
+                    {authDiagnostic.causeExplanation}
+                  </div>
+                  <div className="font-semibold text-slate-900">Como corrigir:</div>
+                  <ul className="list-disc pl-4 space-y-0.5 text-slate-700">
+                    {authDiagnostic.fixSteps.map((step, idx) => (
+                      <li key={idx}>{step}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {authDiagnostic?.suggestOpenTopTab && typeof window !== 'undefined' && (
+                <a
+                  href={window.location.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full min-h-[38px] px-3 py-1.5 bg-[#0091ff] hover:bg-[#0284c7] text-white font-semibold rounded-md text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Abrir app em nova aba fora do preview</span>
+                </a>
+              )}
               <button
                 type="button"
                 disabled={busy}
@@ -274,6 +310,11 @@ export const OfflineAuthModal: React.FC<OfflineAuthModalProps> = ({
               </button>
             </div>
           )}
+
+          <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-[11px] text-emerald-900 flex items-start gap-2 leading-relaxed">
+            <Sparkles className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+            <span>{GOOGLE_FREE_QUOTA_SUMMARY}</span>
+          </div>
 
           <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-600 flex items-start gap-2 leading-relaxed">
             <Database className="w-4 h-4 text-[#0091ff] shrink-0 mt-0.5" />

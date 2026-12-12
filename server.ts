@@ -330,7 +330,8 @@ function formatFriendlyGeminiError(err: unknown): { status: number; message: str
   if (/429|RESOURCE_EXHAUSTED|quota/i.test(raw)) {
     return {
       status: 429,
-      message: 'Limite momentâneo de requisições da API atingido (429). Aguarde alguns segundos.',
+      message:
+        'Limite momentâneo da cota gratuita Gemini atingido (429). Todo cliente Google tem Free Tier com reset automático por minuto/dia (sem necessidade de cartão); tente em segundos ou use o modo local Qwen/SimpleTool.',
     };
   }
   if (/API key|401|403/i.test(raw)) {
@@ -3097,25 +3098,85 @@ ${ragBlock}`;
 
   let activeBackendProjectId: string = WORKSPACE_PROJECT_PRESETS[0]?.id || 'preset-gear-m2-z24';
 
-  app.get('/api/harness/status', (_req, res) => {
+  const resolveHarnessGoogleAuth = async (
+    req: express.Request
+  ): Promise<{
+    verified: boolean;
+    email: string | null;
+    provider: string | null;
+    method: string;
+  }> => {
+    const token = extractSessionTokenFromHeaders(req.headers.authorization, req.headers.cookie);
+    if (token) {
+      const claims = verifySessionToken(token);
+      if (claims) {
+        return {
+          verified: true,
+          email: claims.email,
+          provider: claims.provider,
+          method: 'session-jwt',
+        };
+      }
+    }
+
+    const headerFbToken =
+      typeof req.headers['x-firebase-id-token'] === 'string'
+        ? req.headers['x-firebase-id-token'].trim()
+        : '';
+    const bearerRaw =
+      typeof req.headers.authorization === 'string' && req.headers.authorization.startsWith('Bearer ')
+        ? req.headers.authorization.slice(7).trim()
+        : '';
+    const fbCandidate = headerFbToken || bearerRaw;
+    if (fbCandidate && fbCandidate.split('.').length === 3) {
+      try {
+        const verified = await verifyFirebaseIdToken(fbCandidate, firebaseProjectId);
+        return {
+          verified: true,
+          email: verified.email,
+          provider: verified.signInProvider || 'google',
+          method: 'firebase-rs256',
+        };
+      } catch {
+        // Invalid or expired Firebase token
+      }
+    }
+
+    return {
+      verified: false,
+      email: null,
+      provider: null,
+      method: 'none',
+    };
+  };
+
+  app.get('/api/harness/status', async (req, res) => {
     const projects = buildHarnessDynamicProjectList();
     const activeProject =
       projects.find((p) => p.id === activeBackendProjectId) ?? projects[0] ?? null;
+    const localQwen = getLocalQwenStatus();
+    const googleAuth = await resolveHarnessGoogleAuth(req);
 
     const providers = HARNESS_OPTIONAL_API_PROVIDERS.map((p) => ({
       id: p.id,
       label: p.label,
       envVarName: p.envVarName,
-      envKeyConfigured: Boolean(p.envVarName && process.env[p.envVarName]?.trim()),
+      envKeyConfigured:
+        p.id === 'qwen'
+          ? Boolean(localQwen.installed || (p.envVarName && process.env[p.envVarName]?.trim()))
+          : Boolean(p.envVarName && process.env[p.envVarName]?.trim()),
       defaultBaseUrl: p.defaultBaseUrl,
       defaultModel: p.defaultModel,
       kind: p.kind,
+      category: p.category,
       description: p.description,
     }));
 
     return res.json({
       defaultEngineId: 'local-llm',
       zeroDownloadReady: true,
+      localQwen,
+      googleAuth,
       providers,
       simpleToolSchemas: SIMPLE_TOOL_SCHEMAS,
       activeProject,
@@ -3206,6 +3267,9 @@ ${ragBlock}`;
       HARNESS_OPTIONAL_API_PROVIDERS.find((p) => p.id === requestedEngineId) ??
       HARNESS_OPTIONAL_API_PROVIDERS[0];
 
+    const googleAuth = await resolveHarnessGoogleAuth(req);
+    const localQwen = getLocalQwenStatus();
+
     const projects = buildHarnessDynamicProjectList();
     const bodyCtx = (req.body?.context ?? {}) as Partial<HarnessLiveWorkspaceContext>;
     const currentProj =
@@ -3256,36 +3320,222 @@ ${ragBlock}`;
       providerMeta.kind === 'local-endpoint' || providerMeta.id === 'local-llm'
     );
 
-    if (providerMeta.id !== 'local-llm') {
-      const canCallExternal =
-        (providerMeta.kind === 'local-endpoint' && safeBaseUrl.startsWith('http://127.0.0.1')) ||
-        (providerMeta.kind === 'local-endpoint' && safeBaseUrl.startsWith('http://localhost')) ||
-        Boolean(effectiveApiKey);
+    const runtimeDetails: NonNullable<typeof harnessResult.runtimeDetails> = {
+      mode:
+        providerMeta.id === 'local-llm'
+          ? 'embedded'
+          : providerMeta.id === 'qwen'
+            ? 'qwen-local'
+            : providerMeta.id === 'gemini'
+              ? 'gemini-google-auth'
+              : 'llm-api-key',
+      secretConfigured:
+        providerMeta.id === 'local-llm'
+          ? true
+          : providerMeta.id === 'qwen'
+            ? Boolean(localQwen.installed || effectiveApiKey)
+            : Boolean(effectiveApiKey),
+      googleAuthVerified: googleAuth.verified,
+      googleEmail: googleAuth.email,
+      requiresGoogleLogin: providerMeta.id === 'gemini' && !googleAuth.verified,
+      upstreamUsed: false,
+      upstreamModel: null,
+      upstreamError: null,
+      qwenLocalBackend:
+        providerMeta.id === 'local-llm'
+          ? 'embedded'
+          : providerMeta.id === 'qwen'
+            ? localQwen.installed
+              ? 'llama-cpp-cli'
+              : 'setup-needed'
+            : undefined,
+    };
 
-      if (canCallExternal) {
-        try {
-          const systemHarnessPrompt = `Você é o copiloto ParametrIX (${layer.toUpperCase()}) sobre o Harness SimpleTool. Projeto ativo: "${harnessResult.activeProject.title}". Resposta determinística do kernel já executada: "${harnessResult.reply}". Complemente em até 2 frases objetivas em português PT-BR sem inventar números.`;
+    const systemHarnessPrompt = `Você é o copiloto ParametrIX (${layer.toUpperCase()}) sobre o Harness SimpleTool. Projeto ativo: "${harnessResult.activeProject.title}". Resposta determinística do kernel já executada: "${harnessResult.reply}". ${googleAuth.email ? `Sessão Google autenticada: ${googleAuth.email}. ` : ''}Complemente em até 2 frases objetivas em português PT-BR sem inventar números.`;
 
-          if (providerMeta.id === 'gemini' && effectiveApiKey) {
-            const geminiClient = getGeminiClient();
-            const { response, usedModel } = await generateContentWithFallback(geminiClient, {
-              systemInstruction: systemHarnessPrompt,
-              contents: [{ role: 'user', parts: [{ text: prompt }] }],
-            });
-            const extra = (response.text || '').trim();
-            if (extra) {
-              harnessResult.reply = `${harnessResult.reply}\n\n[${usedModel}]: ${extra}`;
-              harnessResult.trajectory.push({
-                stepIndex: harnessResult.trajectory.length + 1,
-                phase: 'KERNEL',
-                toolName: `frontier_${providerMeta.id}_refine`,
-                args: { model: usedModel, keySource: 'server-env' },
-                resultSummary: `Refinamento via ${usedModel} concluído sobre SimpleTool.`,
-                durationMs: Date.now() - startedAt,
-                status: 'ok',
-              });
+    if (providerMeta.id === 'qwen') {
+      const isLocalHttp =
+        safeBaseUrl.startsWith('http://127.0.0.1') || safeBaseUrl.startsWith('http://localhost');
+      let qwenHttpSuccess = false;
+
+      if (isLocalHttp) {
+        const candidateModels = safeBaseUrl.includes(':11434')
+          ? [providerMeta.defaultModel, 'qwen3:0.6b', 'qwen2.5-coder:0.5b', 'qwen2.5:0.5b']
+          : [providerMeta.defaultModel];
+        for (const modelCandidate of candidateModels) {
+          try {
+            const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+            if (effectiveApiKey) {
+              headers.Authorization = `Bearer ${effectiveApiKey}`;
             }
-          } else if (providerMeta.id === 'claude' && effectiveApiKey) {
+            const qwenResp = await fetch(`${safeBaseUrl}/chat/completions`, {
+              method: 'POST',
+              headers,
+              body: JSON.stringify({
+                model: modelCandidate,
+                max_tokens: 220,
+                temperature: 0.2,
+                messages: [
+                  { role: 'system', content: systemHarnessPrompt },
+                  { role: 'user', content: prompt },
+                ],
+              }),
+              signal: AbortSignal.timeout(4500),
+            });
+            if (qwenResp.ok) {
+              const payload = (await qwenResp.json()) as {
+                choices?: { message?: { content?: string } }[];
+              };
+              const extra = payload.choices?.[0]?.message?.content?.trim();
+              if (extra) {
+                qwenHttpSuccess = true;
+                runtimeDetails.upstreamUsed = true;
+                runtimeDetails.upstreamModel = modelCandidate;
+                runtimeDetails.qwenLocalBackend = 'local-http';
+                harnessResult.reply = `${harnessResult.reply}\n\n[Qwen Local HTTP (${modelCandidate})]: ${extra}`;
+                harnessResult.trajectory.push({
+                  stepIndex: harnessResult.trajectory.length + 1,
+                  phase: 'KERNEL',
+                  toolName: 'qwen_local_http',
+                  args: { endpoint: safeBaseUrl, model: modelCandidate },
+                  resultSummary: `Qwen Local via endpoint ${safeBaseUrl} (${modelCandidate}) executado.`,
+                  durationMs: Date.now() - startedAt,
+                  status: 'ok',
+                });
+                break;
+              }
+            }
+          } catch {
+            // Local HTTP server unavailable; check local llama.cpp CLI GGUF next
+          }
+        }
+      }
+
+      if (!qwenHttpSuccess && localQwen.installed) {
+        try {
+          const qwenInfer = await runLocalQwenInference({
+            query: prompt,
+            cadSummary: {
+              partName: liveContext.partName,
+              activeSegment: liveContext.segment,
+              machineType: liveContext.machineType,
+              safetyFactor: liveContext.safetyFactor,
+              vucHash: liveContext.vucHash,
+            },
+            maxTokens: 160,
+          });
+          runtimeDetails.upstreamUsed = true;
+          runtimeDetails.upstreamModel = qwenInfer.modelUsed;
+          runtimeDetails.qwenLocalBackend = 'llama-cpp-cli';
+          harnessResult.reply = `${harnessResult.reply}\n\n[${qwenInfer.modelUsed}]: ${qwenInfer.reply}`;
+          harnessResult.trajectory.push({
+            stepIndex: harnessResult.trajectory.length + 1,
+            phase: 'KERNEL',
+            toolName: 'qwen_local_gguf_cli',
+            args: { model: qwenInfer.modelVariant, ragSources: qwenInfer.ragSourcesUsed.length },
+            resultSummary: `Inferência local GGUF (${qwenInfer.modelUsed}) em ${qwenInfer.durationMs} ms.`,
+            durationMs: qwenInfer.durationMs,
+            status: 'ok',
+          });
+        } catch (err) {
+          const errMsg = err instanceof Error ? err.message : String(err);
+          runtimeDetails.upstreamError = errMsg;
+          harnessResult.trajectory.push({
+            stepIndex: harnessResult.trajectory.length + 1,
+            phase: 'KERNEL',
+            toolName: 'qwen_local_gguf_error',
+            args: { endpoint: safeBaseUrl },
+            resultSummary: `Qwen Local GGUF falhou: ${errMsg.slice(0, 160)}`,
+            durationMs: Date.now() - startedAt,
+            status: 'info',
+          });
+        }
+      } else if (!qwenHttpSuccess) {
+        runtimeDetails.qwenLocalBackend = 'setup-needed';
+        runtimeDetails.upstreamError =
+          'Servidor Qwen Local (:8080/:11434) indisponível e pesos .gguf não instalados em models/qwen.';
+        harnessResult.trajectory.push({
+          stepIndex: harnessResult.trajectory.length + 1,
+          phase: 'KERNEL',
+          toolName: 'qwen_local_setup_required',
+          args: { endpoint: safeBaseUrl, ggufInstalled: false },
+          resultSummary:
+            'Ação determinística SimpleTool executada. Para inferência GGUF local, execute "bash scripts/install_qwen_local.sh" ou inicie Ollama (:11434).',
+          durationMs: Date.now() - startedAt,
+          status: 'info',
+        });
+      }
+    } else if (providerMeta.id === 'gemini') {
+      if (!googleAuth.verified) {
+        harnessResult.trajectory.push({
+          stepIndex: harnessResult.trajectory.length + 1,
+          phase: 'CONTEXTO',
+          toolName: 'google_auth_session_check',
+          args: { verified: false },
+          resultSummary:
+            'Sessão Google não vinculada no navegador. Clique em "Entrar com Google" para autenticar sua conta no Gemini.',
+          durationMs: Date.now() - startedAt,
+          status: 'info',
+        });
+      }
+      if (effectiveApiKey) {
+        try {
+          const geminiClient = getGeminiClient();
+          const { response, usedModel } = await generateContentWithFallback(geminiClient, {
+            systemInstruction: systemHarnessPrompt,
+            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          });
+          const extra = (response.text || '').trim();
+          if (extra) {
+            runtimeDetails.upstreamUsed = true;
+            runtimeDetails.upstreamModel = usedModel;
+            const authTag = googleAuth.email ? ` · Auth Google: ${googleAuth.email}` : '';
+            harnessResult.reply = `${harnessResult.reply}\n\n[${usedModel}${authTag}]: ${extra}`;
+            harnessResult.trajectory.push({
+              stepIndex: harnessResult.trajectory.length + 1,
+              phase: 'KERNEL',
+              toolName: 'frontier_gemini_refine',
+              args: {
+                model: usedModel,
+                googleAuthVerified: googleAuth.verified,
+                googleEmail: googleAuth.email || 'anonymous',
+              },
+              resultSummary: `Refinamento via ${usedModel} (${googleAuth.email || 'Segredo Servidor'}) concluído.`,
+              durationMs: Date.now() - startedAt,
+              status: 'ok',
+            });
+          }
+        } catch (err) {
+          const friendly = formatFriendlyGeminiError(err);
+          runtimeDetails.upstreamError = friendly.message;
+          harnessResult.trajectory.push({
+            stepIndex: harnessResult.trajectory.length + 1,
+            phase: 'KERNEL',
+            toolName: 'frontier_gemini_error',
+            args: { status: friendly.status },
+            resultSummary: friendly.message,
+            durationMs: Date.now() - startedAt,
+            status: 'info',
+          });
+        }
+      } else {
+        runtimeDetails.upstreamError =
+          'GEMINI_API_KEY não configurada em Settings > Secrets no servidor.';
+        harnessResult.trajectory.push({
+          stepIndex: harnessResult.trajectory.length + 1,
+          phase: 'KERNEL',
+          toolName: 'frontier_gemini_secret_missing',
+          args: { envVar: 'GEMINI_API_KEY', googleAuthVerified: googleAuth.verified },
+          resultSummary:
+            'Configure GEMINI_API_KEY em Settings > Secrets para ativar respostas Gemini sobre o SimpleTool.',
+          durationMs: Date.now() - startedAt,
+          status: 'info',
+        });
+      }
+    } else if (providerMeta.id !== 'local-llm') {
+      if (effectiveApiKey) {
+        try {
+          if (providerMeta.id === 'claude') {
             const claudeResp = await fetch(`${safeBaseUrl}/messages`, {
               method: 'POST',
               headers: {
@@ -3307,21 +3557,38 @@ ${ragBlock}`;
               };
               const extra = payload.content?.find((c) => c.type === 'text')?.text?.trim();
               if (extra) {
+                runtimeDetails.upstreamUsed = true;
+                runtimeDetails.upstreamModel = providerMeta.defaultModel;
                 harnessResult.reply = `${harnessResult.reply}\n\n[${providerMeta.defaultModel}]: ${extra}`;
+                harnessResult.trajectory.push({
+                  stepIndex: harnessResult.trajectory.length + 1,
+                  phase: 'KERNEL',
+                  toolName: 'frontier_claude_refine',
+                  args: { model: providerMeta.defaultModel, keySource: 'server-secret' },
+                  resultSummary: `Refinamento via ${providerMeta.defaultModel} concluído.`,
+                  durationMs: Date.now() - startedAt,
+                  status: 'ok',
+                });
               }
+            } else {
+              runtimeDetails.upstreamError = `Anthropic HTTP ${claudeResp.status}`;
+              harnessResult.trajectory.push({
+                stepIndex: harnessResult.trajectory.length + 1,
+                phase: 'KERNEL',
+                toolName: 'frontier_claude_error',
+                args: { status: claudeResp.status },
+                resultSummary: `API Claude retornou HTTP ${claudeResp.status}.`,
+                durationMs: Date.now() - startedAt,
+                status: 'info',
+              });
             }
-          } else if (
-            safeBaseUrl.startsWith('https://') ||
-            safeBaseUrl.startsWith('http://127.0.0.1') ||
-            safeBaseUrl.startsWith('http://localhost')
-          ) {
-            const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-            if (effectiveApiKey) {
-              headers.Authorization = `Bearer ${effectiveApiKey}`;
-            }
+          } else if (safeBaseUrl.startsWith('https://')) {
             const oaiResp = await fetch(`${safeBaseUrl}/chat/completions`, {
               method: 'POST',
-              headers,
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${effectiveApiKey}`,
+              },
               body: JSON.stringify({
                 model: providerMeta.defaultModel,
                 max_tokens: 220,
@@ -3339,15 +3606,60 @@ ${ragBlock}`;
               };
               const extra = payload.choices?.[0]?.message?.content?.trim();
               if (extra) {
+                runtimeDetails.upstreamUsed = true;
+                runtimeDetails.upstreamModel = providerMeta.defaultModel;
                 harnessResult.reply = `${harnessResult.reply}\n\n[${providerMeta.defaultModel}]: ${extra}`;
+                harnessResult.trajectory.push({
+                  stepIndex: harnessResult.trajectory.length + 1,
+                  phase: 'KERNEL',
+                  toolName: `frontier_${providerMeta.id}_refine`,
+                  args: { model: providerMeta.defaultModel, keySource: 'server-secret' },
+                  resultSummary: `Refinamento via ${providerMeta.defaultModel} concluído.`,
+                  durationMs: Date.now() - startedAt,
+                  status: 'ok',
+                });
               }
+            } else {
+              runtimeDetails.upstreamError = `${providerMeta.label} HTTP ${oaiResp.status}`;
+              harnessResult.trajectory.push({
+                stepIndex: harnessResult.trajectory.length + 1,
+                phase: 'KERNEL',
+                toolName: `frontier_${providerMeta.id}_error`,
+                args: { status: oaiResp.status },
+                resultSummary: `${providerMeta.label} retornou HTTP ${oaiResp.status}.`,
+                durationMs: Date.now() - startedAt,
+                status: 'info',
+              });
             }
           }
-        } catch {
-          // Graceful fallback: Qwen 0.6B + SimpleTool Harness already executed deterministically
+        } catch (err) {
+          const errMsg = err instanceof Error ? err.message : String(err);
+          runtimeDetails.upstreamError = errMsg;
+          harnessResult.trajectory.push({
+            stepIndex: harnessResult.trajectory.length + 1,
+            phase: 'KERNEL',
+            toolName: `frontier_${providerMeta.id}_error`,
+            args: { error: errMsg.slice(0, 80) },
+            resultSummary: `Falha ao contatar ${providerMeta.label}: ${errMsg.slice(0, 120)}`,
+            durationMs: Date.now() - startedAt,
+            status: 'info',
+          });
         }
+      } else {
+        runtimeDetails.upstreamError = `${providerMeta.envVarName} não configurada em Settings > Secrets.`;
+        harnessResult.trajectory.push({
+          stepIndex: harnessResult.trajectory.length + 1,
+          phase: 'KERNEL',
+          toolName: `frontier_${providerMeta.id}_secret_missing`,
+          args: { envVar: providerMeta.envVarName },
+          resultSummary: `Configure ${providerMeta.envVarName} em Settings > Secrets no servidor para habilitar ${providerMeta.label}.`,
+          durationMs: Date.now() - startedAt,
+          status: 'info',
+        });
       }
     }
+
+    harnessResult.runtimeDetails = runtimeDetails;
 
     const proof = sqliteStore.recordVucProof(
       `HARNESS_${layer.toUpperCase()}`,
@@ -3357,17 +3669,28 @@ ${ragBlock}`;
         layer,
         projectId: harnessResult.activeProject.id,
         compressionRatio: harnessResult.compressionStats.compressionRatio,
+        googleEmail: googleAuth.email,
+        qwenLocalBackend: runtimeDetails.qwenLocalBackend,
         vucHash: harnessResult.vucHash,
       }
     );
     const formalVuc = createFormalVucCertificate({
       domain: `HARNESS_QWEN05B_${layer.toUpperCase()}`,
       status: 'PASS',
-      inputPayload: { engineId: providerMeta.id, layer, prompt, projectId: currentProj?.id },
+      inputPayload: {
+        engineId: providerMeta.id,
+        layer,
+        prompt,
+        projectId: currentProj?.id,
+        googleAuthVerified: googleAuth.verified,
+        googleEmail: googleAuth.email,
+      },
       outputPayload: {
         activeProjectId: harnessResult.activeProject.id,
         actionsCount: harnessResult.actionsToApply.length,
         compressionRatio: harnessResult.compressionStats.compressionRatio,
+        upstreamUsed: runtimeDetails.upstreamUsed,
+        qwenLocalBackend: runtimeDetails.qwenLocalBackend,
         vucHash: harnessResult.vucHash,
       },
       durationMs: Math.max(1, Date.now() - startedAt),
@@ -3375,6 +3698,8 @@ ${ragBlock}`;
 
     return res.json({
       ...harnessResult,
+      googleAuth,
+      localQwen,
       serverVucHash: proof.vucHash,
       formalVuc,
       projects,

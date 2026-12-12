@@ -365,7 +365,7 @@ export function parseRhinoCommandPrompt(rawPrompt: string): ParsedRhinoPromptRes
   };
 }
 
-class ObjMeshBuilder {
+export class ObjMeshBuilder {
   private verts: [number, number, number][] = [];
   private lines: string[] = [];
 
@@ -676,8 +676,8 @@ class ObjMeshBuilder {
       const tx = next[0] - prev[0];
       const ty = next[1] - prev[1];
       const len = Math.hypot(tx, ty);
-      const nx = -ty / len;
-      const ny = tx / len;
+      const nx = len > 1e-6 ? -ty / len : 0;
+      const ny = len > 1e-6 ? tx / len : 1;
       const [px, py] = points[i];
 
       for (let s = 0; s < radialSegs; s++) {

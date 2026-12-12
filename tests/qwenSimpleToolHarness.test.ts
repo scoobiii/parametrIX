@@ -28,9 +28,16 @@ const baseContext: HarnessLiveWorkspaceContext = {
 };
 
 describe('Qwen 0.5B + SimpleTool Harness Kernel', () => {
-  it('expõe schemas SimpleTool comprimidos (4-6x) e Qwen 0.5B como motor padrão sem download', () => {
+  it('expõe schemas SimpleTool comprimidos (4-6x), Qwen Local, Gemini Auth Google e LLM API Keys', () => {
     expect(HARNESS_OPTIONAL_API_PROVIDERS[0]?.id).toBe('local-llm');
     expect(HARNESS_OPTIONAL_API_PROVIDERS[0]?.kind).toBe('embedded');
+    expect(HARNESS_OPTIONAL_API_PROVIDERS.find((p) => p.id === 'qwen')?.category).toBe('qwen-local');
+    expect(HARNESS_OPTIONAL_API_PROVIDERS.find((p) => p.id === 'gemini')?.category).toBe(
+      'gemini-google-auth'
+    );
+    expect(
+      HARNESS_OPTIONAL_API_PROVIDERS.filter((p) => p.category === 'llm-api-key').map((p) => p.id)
+    ).toEqual(expect.arrayContaining(['openai', 'claude', 'deepseek', 'grok']));
     expect(SIMPLE_TOOL_SCHEMAS.length).toBe(7);
     for (const s of SIMPLE_TOOL_SCHEMAS) {
       expect(s.argSlots.length).toBeLessThanOrEqual(6);

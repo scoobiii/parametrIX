@@ -121,9 +121,37 @@ async function extractPixelReliefAndOptimizedBase64(
       depths[i] = isFg
         ? Math.max(0.2, Math.min(1, bgLum > 0.5 ? 1 - lum * 0.65 : contrast))
         : 0;
-      if (isFg) fgCount++;
     }
   }
+
+  // Morphological speck removal: prune isolated 1-pixel noise so stray glare/shadows don't float
+  const cleanedMask = new Uint8Array(foregroundMask);
+  fgCount = 0;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const idx = r * cols + c;
+      if (foregroundMask[idx] === 1) {
+        let neigh = 0;
+        for (let dr = -1; dr <= 1; dr++) {
+          for (let dc = -1; dc <= 1; dc++) {
+            if (dr === 0 && dc === 0) continue;
+            const nr = r + dr;
+            const nc = c + dc;
+            if (nr >= 0 && nr < rows && nc >= 0 && nc < cols && foregroundMask[nr * cols + nc] === 1) {
+              neigh++;
+            }
+          }
+        }
+        if (neigh < 2) {
+          cleanedMask[idx] = 0;
+          depths[idx] = 0;
+        } else {
+          fgCount++;
+        }
+      }
+    }
+  }
+  foregroundMask.set(cleanedMask);
 
   const coveragePct = (fgCount / Math.max(1, cols * rows)) * 100;
 

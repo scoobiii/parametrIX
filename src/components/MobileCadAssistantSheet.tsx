@@ -33,6 +33,11 @@ interface MobileCadAssistantSheetProps {
   history: { id: string; prompt: string; result: HarnessRunResult }[];
   activeProjectTitle: string;
   serverQwenReady?: boolean;
+  googleUserEmail?: string | null;
+  googleAuthBusy?: boolean;
+  onSignInGoogle?: () => Promise<void>;
+  customBaseUrls?: Record<string, string>;
+  onChangeCustomBaseUrl?: (providerId: string, baseUrl: string) => void;
 }
 
 const QUICK_MOBILE_PROMPTS: { label: string; cmd: string; layer?: HarnessLayer }[] = [
@@ -56,6 +61,11 @@ export const MobileCadAssistantSheet: React.FC<MobileCadAssistantSheetProps> = (
   history,
   activeProjectTitle,
   serverQwenReady = false,
+  googleUserEmail = null,
+  googleAuthBusy = false,
+  onSignInGoogle,
+  customBaseUrls = {},
+  onChangeCustomBaseUrl,
 }) => {
   const [prompt, setPrompt] = useState('');
   const [busy, setBusy] = useState(false);
@@ -78,7 +88,13 @@ export const MobileCadAssistantSheet: React.FC<MobileCadAssistantSheetProps> = (
 
   const selectedEnvReady =
     selectedProvider.kind === 'embedded' ||
-    Boolean(providerEnvStatuses.find((s) => s.id === selectedProvider.id)?.envKeyConfigured);
+    (selectedProvider.id === 'qwen' && serverQwenReady) ||
+    (selectedProvider.id === 'gemini'
+      ? Boolean(
+          googleUserEmail &&
+            providerEnvStatuses.find((s) => s.id === selectedProvider.id)?.envKeyConfigured
+        )
+      : Boolean(providerEnvStatuses.find((s) => s.id === selectedProvider.id)?.envKeyConfigured));
 
   if (!open) return null;
 
@@ -194,8 +210,8 @@ export const MobileCadAssistantSheet: React.FC<MobileCadAssistantSheetProps> = (
           </button>
         </div>
 
-        {/* Engine Pill Selector (Matches Mobile Screenshot Capsule) */}
-        <div className="px-4 pb-2 relative">
+        {/* Engine Pill Selector */}
+        <div className="px-4 pb-2 relative space-y-2">
           <button
             type="button"
             onClick={() => setEngineMenuOpen((v) => !v)}
@@ -206,7 +222,11 @@ export const MobileCadAssistantSheet: React.FC<MobileCadAssistantSheetProps> = (
               <span className="text-xs font-bold tracking-wide text-indigo-200 truncate uppercase">
                 {selectedProvider.id === 'local-llm'
                   ? 'QWEN 0.6B NATIVO'
-                  : selectedProvider.label.split('(')[0].trim()}
+                  : selectedProvider.id === 'qwen'
+                    ? 'QWEN LOCAL GGUF'
+                    : selectedProvider.id === 'gemini'
+                      ? `GEMINI · ${googleUserEmail ? googleUserEmail.split('@')[0] : 'AUTH GOOGLE'}`
+                      : `${selectedProvider.label.split('(')[0].trim()} (API KEY)`}
               </span>
             </span>
             <span className="flex items-center gap-1.5 text-[11px] font-mono-tabular text-slate-300 shrink-0">
@@ -215,47 +235,133 @@ export const MobileCadAssistantSheet: React.FC<MobileCadAssistantSheetProps> = (
                   selectedEnvReady ? 'bg-emerald-400' : 'bg-amber-400'
                 }`}
               />
-              <span>{selectedEnvReady ? 'Pronto' : 'Local Fallback'}</span>
+              <span>
+                {selectedEnvReady
+                  ? 'Pronto'
+                  : selectedProvider.id === 'gemini' && !googleUserEmail
+                    ? 'Login Google'
+                    : 'Local Fallback'}
+              </span>
               <ChevronDown className="w-4 h-4 text-slate-400" />
             </span>
           </button>
 
+          {selectedProvider.id === 'gemini' && !googleUserEmail && onSignInGoogle && (
+            <div className="px-3 py-2 rounded-2xl bg-sky-500/12 border border-sky-400/35 flex items-center justify-between gap-2">
+              <span className="text-[11px] text-sky-100">
+                Conecte sua conta Google para usar o Gemini autenticado.
+              </span>
+              <button
+                type="button"
+                disabled={googleAuthBusy}
+                onClick={() => void onSignInGoogle()}
+                className="px-3 py-1.5 rounded-full bg-sky-500 text-slate-950 font-semibold text-[11px] shrink-0 cursor-pointer disabled:opacity-50"
+              >
+                {googleAuthBusy ? 'Conectando...' : 'Entrar Google'}
+              </button>
+            </div>
+          )}
+
           {engineMenuOpen && (
-            <div className="mt-2 p-2 rounded-2xl bg-[#0b0f18] border border-white/15 space-y-1 max-h-56 overflow-y-auto shadow-xl">
-              <div className="px-2 py-1 text-[10px] font-mono-tabular text-cyan-300 flex items-center gap-1.5">
+            <div className="p-2.5 rounded-2xl bg-[#0b0f18] border border-white/15 space-y-2.5 max-h-72 overflow-y-auto shadow-xl">
+              <div className="px-1.5 py-1 text-[10px] font-mono-tabular text-cyan-300 flex items-center gap-1.5">
                 <Cpu className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">{neuralProbe.capabilitySummary}</span>
               </div>
-              {HARNESS_OPTIONAL_API_PROVIDERS.map((prov) => {
-                const envReady =
-                  prov.kind === 'embedded' ||
-                  Boolean(providerEnvStatuses.find((s) => s.id === prov.id)?.envKeyConfigured);
-                const active = selectedEngineId === prov.id;
-                return (
-                  <button
-                    key={prov.id}
-                    type="button"
-                    onClick={() => {
-                      onSelectEngine(prov.id as AgentProviderId | 'openai');
-                      setEngineMenuOpen(false);
-                    }}
-                    className={`w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs cursor-pointer ${
-                      active
-                        ? 'bg-indigo-500/25 border border-indigo-400/50 text-white'
-                        : 'hover:bg-white/5 text-slate-300'
-                    }`}
-                  >
-                    <span className="truncate font-medium">{prov.label}</span>
-                    <span
-                      className={`text-[10px] font-mono-tabular shrink-0 ${
-                        envReady ? 'text-emerald-300' : 'text-slate-500'
-                      }`}
-                    >
-                      {prov.kind === 'embedded' ? 'NATIVO' : envReady ? 'SECRET OK' : 'FALLBACK 0.6B'}
-                    </span>
-                  </button>
-                );
-              })}
+
+              {(
+                [
+                  { key: 'qwen-local', heading: 'Qwen Nativo & Qwen Local' },
+                  { key: 'gemini-google-auth', heading: 'Gemini via Auth Google' },
+                  { key: 'llm-api-key', heading: 'LLM via API Key (Segredos Servidor)' },
+                ] as const
+              ).map((group) => (
+                <div key={group.key} className="space-y-1">
+                  <div className="px-2 text-[9px] font-mono-tabular uppercase tracking-wider text-slate-400">
+                    {group.heading}
+                  </div>
+                  {HARNESS_OPTIONAL_API_PROVIDERS.filter((p) => p.category === group.key).map(
+                    (prov) => {
+                      const envReady =
+                        prov.kind === 'embedded' ||
+                        (prov.id === 'qwen' && serverQwenReady) ||
+                        Boolean(providerEnvStatuses.find((s) => s.id === prov.id)?.envKeyConfigured);
+                      const active = selectedEngineId === prov.id;
+                      return (
+                        <div key={prov.id} className="space-y-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSelectEngine(prov.id as AgentProviderId | 'openai');
+                              if (prov.id !== 'qwen') setEngineMenuOpen(false);
+                            }}
+                            className={`w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs cursor-pointer ${
+                              active
+                                ? 'bg-indigo-500/25 border border-indigo-400/50 text-white'
+                                : 'hover:bg-white/5 text-slate-300'
+                            }`}
+                          >
+                            <span className="truncate font-medium">{prov.label}</span>
+                            <span
+                              className={`text-[10px] font-mono-tabular shrink-0 ${
+                                envReady ? 'text-emerald-300' : 'text-slate-400'
+                              }`}
+                            >
+                              {prov.id === 'local-llm'
+                                ? 'NATIVO'
+                                : prov.id === 'qwen'
+                                  ? serverQwenReady
+                                    ? 'GGUF OK'
+                                    : ':8080/:11434'
+                                  : prov.id === 'gemini'
+                                    ? googleUserEmail
+                                      ? envReady
+                                        ? 'GOOGLE OK'
+                                        : 'SECRET'
+                                      : 'AUTH GOOGLE'
+                                    : envReady
+                                      ? 'API KEY OK'
+                                      : 'SECRETS'}
+                            </span>
+                          </button>
+                          {prov.id === 'qwen' && active && onChangeCustomBaseUrl && (
+                            <div className="px-2 pb-1 space-y-1.5">
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onChangeCustomBaseUrl('qwen', 'http://127.0.0.1:8080/v1');
+                                    setEngineMenuOpen(false);
+                                  }}
+                                  className="px-2 py-1 rounded-lg bg-[#141a28] border border-sky-400/35 text-[10px] font-mono-tabular text-sky-200 cursor-pointer"
+                                >
+                                  llama.cpp :8080
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onChangeCustomBaseUrl('qwen', 'http://127.0.0.1:11434/v1');
+                                    setEngineMenuOpen(false);
+                                  }}
+                                  className="px-2 py-1 rounded-lg bg-[#141a28] border border-emerald-400/35 text-[10px] font-mono-tabular text-emerald-200 cursor-pointer"
+                                >
+                                  Ollama :11434
+                                </button>
+                              </div>
+                              <input
+                                type="text"
+                                value={customBaseUrls.qwen ?? prov.defaultBaseUrl}
+                                onChange={(e) => onChangeCustomBaseUrl('qwen', e.target.value)}
+                                className="w-full px-2.5 py-1 rounded-lg bg-[#070a0f] border border-white/15 text-[10px] font-mono-tabular text-slate-200 outline-none focus:border-sky-400"
+                              />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    }
+                  )}
+                </div>
+              ))}
             </div>
           )}
         </div>
@@ -291,6 +397,26 @@ export const MobileCadAssistantSheet: React.FC<MobileCadAssistantSheetProps> = (
                 <p className="text-xs text-slate-200 leading-relaxed whitespace-pre-wrap">
                   {item.result.reply}
                 </p>
+                {item.result.runtimeDetails && (
+                  <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                    {item.result.runtimeDetails.googleAuthVerified && (
+                      <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/35 text-[9px] font-mono-tabular text-sky-200">
+                        Auth Google: {item.result.runtimeDetails.googleEmail || 'ativo'}
+                      </span>
+                    )}
+                    {item.result.runtimeDetails.qwenLocalBackend &&
+                      item.result.runtimeDetails.qwenLocalBackend !== 'embedded' && (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/12 border border-emerald-400/35 text-[9px] font-mono-tabular text-emerald-200">
+                          Qwen Local: {item.result.runtimeDetails.qwenLocalBackend}
+                        </span>
+                      )}
+                    {item.result.runtimeDetails.upstreamError && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-400/30 text-[9px] font-mono-tabular text-amber-200">
+                        {item.result.runtimeDetails.upstreamError}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           ))}

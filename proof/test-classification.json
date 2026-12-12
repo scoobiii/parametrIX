@@ -1,6 +1,6 @@
 {
   "schema": "parametrix.test-classification.v1",
-  "files": 47,
+  "files": 48,
   "rows": [
     {
       "file": "tests/agentProvenanceHeader.test.ts",
@@ -78,6 +78,13 @@
       "file": "tests/githubActionsStatus.test.ts",
       "classification": [
         "unitário-determinístico"
+      ],
+      "productionMockRisk": false
+    },
+    {
+      "file": "tests/googleAuthDiagnostics.test.ts",
+      "classification": [
+        "mock"
       ],
       "productionMockRisk": false
     },

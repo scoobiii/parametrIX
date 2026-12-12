@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  ObjMeshBuilder,
   RHINO_COMMAND_CATALOG,
   buildRhinoFrostbiteRackObj,
   buildRhinoIaeUgee1000brTurbineObj,
@@ -283,6 +284,89 @@ describe('rhinoGeometryEngine kernel', () => {
     const socObj = buildRhinoSocInterposerObj();
     expect(socObj).toContain('o Substrato_Interposer_Silicio_7nm');
     expect(socObj).toContain('o Dissipador_Cobre_IHS_CPO');
+
+    const tubeBuilder = new ObjMeshBuilder();
+    tubeBuilder.beginObject('DupCurveTest');
+    tubeBuilder.addCurvedTubeXY([[0, 0], [0, 0], [20, 10]], 0, 3, 6);
+    const tubeObj = tubeBuilder.toObjString();
+    expect(tubeObj).not.toContain('NaN');
+  });
+
+  it('generates clean CAM toolpaths across Y-shifted horizontal imported models, sparse XZ heightmaps, and non-finite fallback meshes', () => {
+    const surface = buildNurbsSurfaceFromParams({
+      preset: 'shell',
+      spanX: 120,
+      spanY: 80,
+      archHeight: 30,
+      waveAmplitude: 4,
+      twistDeg: 0,
+      thicknessMm: 5,
+      uDivisions: 12,
+      vDivisions: 12,
+      ribCountU: 1,
+      ribCountV: 1,
+      ribHeightMm: 6,
+      attractorStrength: 0,
+    });
+    const meshData = tessellateNurbsSurface(surface, 2, 2, 8);
+    const camSettings: CamSettings = {
+      machineType: 'cnc-5axis',
+      strategy: 'raster',
+      toolId: 'tool-ball-8',
+      stepoverPct: 35,
+      stepdownMm: 2,
+      stockMarginMm: 0.1,
+      safeZMm: 20,
+      cutSpeedMultiplier: 1,
+      postFormat: 'fanuc-nc',
+    };
+
+    // 1. Horizontal Y-shifted rotor with empty bin gaps
+    const rotorPath = generateCamToolpath(surface, meshData, camSettings, {
+      id: 'imp-h',
+      filename: 'rotor.stp',
+      format: 'STEP',
+      positions: new Float32Array([0, 40, 0, 120, 55, 10, 0, 45, 20]),
+      normals: new Float32Array(9),
+      triangleCount: 1,
+      entityCount: 1,
+      layers: [],
+      boundingBox: { min: [0, 35, 0], max: [120, 65, 25], size: [120, 30, 25] },
+      notes: '',
+    });
+    expect(rotorPath.points.length).toBeGreaterThan(10);
+    expect(rotorPath.points.every((pt) => Number.isFinite(pt.y))).toBe(true);
+
+    // 2. Vertical sparse heightmap with empty XZ cells
+    const vertPath = generateCamToolpath(surface, meshData, camSettings, {
+      id: 'imp-v',
+      filename: 'fork.obj',
+      format: 'OBJ',
+      positions: new Float32Array([0, 10, 0, 50, 90, 50, 10, 20, 10]),
+      normals: new Float32Array(9),
+      triangleCount: 1,
+      entityCount: 1,
+      layers: [],
+      boundingBox: { min: [0, 10, 0], max: [50, 90, 50], size: [50, 80, 50] },
+      notes: '',
+    });
+    expect(vertPath.points.length).toBeGreaterThan(10);
+    expect(vertPath.points.every((pt) => pt.z >= 10)).toBe(true);
+
+    // 3. Non-finite coordinates fallback (covers empty validCells defaultY path)
+    const nanPath = generateCamToolpath(surface, meshData, camSettings, {
+      id: 'imp-nan',
+      filename: 'sparse.obj',
+      format: 'OBJ',
+      positions: new Float32Array([Number.NaN, 15, Number.NaN, 0, Number.NaN, 0, Number.NaN, Number.NaN, 0]),
+      normals: new Float32Array(9),
+      triangleCount: 1,
+      entityCount: 1,
+      layers: [],
+      boundingBox: { min: [0, 10, 0], max: [20, 30, 20], size: [20, 20, 20] },
+      notes: '',
+    });
+    expect(nanPath.points.every((pt) => Number.isFinite(pt.z))).toBe(true);
   });
 });
 

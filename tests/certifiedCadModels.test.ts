@@ -133,4 +133,130 @@ describe('certifiedCadModels kernel (CAx-IF & OpenCASCADE B-Rep)', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it('sanitizes degenerate/NaN/inverted meshes, preserves STEP inner holes/circles/solids, and builds watertight image relief', async () => {
+    const {
+      sanitizeTriangleMesh,
+      parseSTEPorIFC,
+      buildCadModelFromVisionAndPixels,
+    } = await import('../src/kernel/cadFormats');
+    const { analyzeTriangleMeshIntegrity } = await import('../src/kernel/meshIntegrity');
+
+    // 1. sanitizeTriangleMesh filters NaN + zero-area triangles and flips inverted normals
+    const dirtyPos = new Float32Array([
+      0, 0, 0, 10, 0, 0, 0, 10, 0,
+      0, 0, 0, 1, 0, 0, 2, 0, 0,
+      Number.NaN, 0, 0, 1, 0, 0, 0, 1, 0,
+    ]);
+    const invertedNorm = new Float32Array([
+      0, 0, -1, 0, 0, -1, 0, 0, -1,
+      0, 0, 1, 0, 0, 1, 0, 0, 1,
+      0, 0, 1, 0, 0, 1, 0, 0, 1,
+    ]);
+    const clean = sanitizeTriangleMesh(dirtyPos, invertedNorm);
+    expect(clean.positions.length).toBe(9);
+    expect(clean.normals[2]).toBeGreaterThan(0.9);
+
+    // 2. STEP parser with MANIFOLD_SOLID_BREP + concave L outer loop + inner circular FACE_BOUND hole + .F. sense
+    const stepWithHole = `ISO-10303-21;
+HEADER;
+FILE_NAME('plate_hole.stp','2026-12-01T00:00:00',('eng'),('org'),'','','');
+ENDSEC;
+DATA;
+#1=DIRECTION('',(0.,0.,1.));
+#2=DIRECTION('',(1.,0.,0.));
+#3=CARTESIAN_POINT('',(10.,10.,0.));
+#4=AXIS2_PLACEMENT_3D('',#3,#1,#2);
+#5=CIRCLE('',#4,3.);
+#10=CARTESIAN_POINT('',(13.,10.,0.));
+#20=CARTESIAN_POINT('',(0.,0.,0.));
+#21=CARTESIAN_POINT('',(30.,0.,0.));
+#22=CARTESIAN_POINT('',(30.,10.,0.));
+#23=CARTESIAN_POINT('',(18.,10.,0.));
+#24=CARTESIAN_POINT('',(18.,25.,0.));
+#25=CARTESIAN_POINT('',(0.,25.,0.));
+#30=VERTEX_POINT('',#20);
+#31=VERTEX_POINT('',#21);
+#32=VERTEX_POINT('',#22);
+#33=VERTEX_POINT('',#23);
+#34=VERTEX_POINT('',#24);
+#35=VERTEX_POINT('',#25);
+#36=VERTEX_POINT('',#10);
+#40=EDGE_CURVE('',#30,#31,#100,.T.);
+#41=EDGE_CURVE('',#31,#32,#100,.T.);
+#42=EDGE_CURVE('',#32,#33,#100,.T.);
+#43=EDGE_CURVE('',#33,#34,#100,.T.);
+#44=EDGE_CURVE('',#34,#35,#100,.T.);
+#45=EDGE_CURVE('',#35,#30,#100,.T.);
+#46=EDGE_CURVE('',#36,#36,#5,.T.);
+#50=ORIENTED_EDGE('',*,*,#40,.T.);
+#51=ORIENTED_EDGE('',*,*,#41,.T.);
+#52=ORIENTED_EDGE('',*,*,#42,.T.);
+#53=ORIENTED_EDGE('',*,*,#43,.T.);
+#54=ORIENTED_EDGE('',*,*,#44,.T.);
+#55=ORIENTED_EDGE('',*,*,#45,.T.);
+#56=ORIENTED_EDGE('',*,*,#46,.T.);
+#60=EDGE_LOOP('',(#50,#51,#52,#53,#54,#55));
+#61=EDGE_LOOP('',(#56));
+#70=FACE_OUTER_BOUND('',#60,.T.);
+#71=FACE_BOUND('',#61,.T.);
+#80=ADVANCED_FACE('',(#70,#71),#90,.F.);
+#91=CLOSED_SHELL('',(#80));
+#92=MANIFOLD_SOLID_BREP('Placa_Usinada_Com_Furo',#91);
+#93=ADVANCED_FACE('',(#70),#90,.T.);
+#94=CLOSED_SHELL('',(#93));
+#95=MANIFOLD_SOLID_BREP('Segunda_Placa',#94);
+ENDSEC;
+END-ISO-10303-21;`;
+    const parsedStep = parseSTEPorIFC(stepWithHole, 'plate_hole.stp', 'STEP');
+    expect(parsedStep.components?.length).toBe(2);
+    expect(parsedStep.components?.[0].name).toBe('Placa_Usinada_Com_Furo');
+    expect(parsedStep.components?.[0].triangleCount).toBeGreaterThan(10);
+
+    // 3. Watertight smooth heightfield from image pixels (empty blueprint.components -> uses heightmap only)
+    const w = 16;
+    const h = 16;
+    const mask = new Uint8Array(w * h);
+    const depth = new Float32Array(w * h);
+    for (let r = 3; r <= 12; r++) {
+      for (let c = 4; c <= 11; c++) {
+        const idx = r * w + c;
+        mask[idx] = 1;
+        depth[idx] = 0.5 + 0.4 * Math.sin((c / w) * Math.PI);
+      }
+    }
+    const imgModel = buildCadModelFromVisionAndPixels({
+      filename: 'engrenagem.png',
+      blueprint: {
+        partName: 'Engrenagem Limpa',
+        manufacturer: 'Parametrix',
+        modelCode: 'ENG-01',
+        segment: 'industrial-cnc',
+        primaryMaterial: 'aluminum',
+        intendedUse: 'Transmissão',
+        specifications: [],
+        certifications: [],
+        recommendedLoadN: 1000,
+        minSafetyFactor: 2,
+        maxDeflectionMm: 1,
+        criticalInspectionNote: 'OK',
+        constructionMode: 'extruded-relief',
+        overallDimensionsMm: { width: 100, height: 100, depth: 20 },
+        components: [],
+      },
+      reliefGrid: {
+        cols: w,
+        rows: h,
+        aspectRatio: 1,
+        foregroundMask: mask,
+        depths: depth,
+        coveragePct: 35,
+      },
+    });
+    expect(imgModel.triangleCount).toBeGreaterThan(100);
+    const integrity = analyzeTriangleMeshIntegrity(imgModel.positions);
+    expect(integrity.nonFiniteVertexCount).toBe(0);
+    expect(integrity.degenerateTriangleCount).toBe(0);
+    expect(integrity.isClosedManifold).toBe(true);
+  });
 });

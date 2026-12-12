@@ -77,6 +77,7 @@ export default defineConfig({
         'src/kernel/plmGovernanceAndTwin.ts',
         'src/kernel/mobileConnectors.ts',
         'src/kernel/qwenNative06bEngine.ts',
+        'src/kernel/googleAuthDiagnostics.ts',
         'src/server/externalSolverBridge.ts',
       ],
       thresholds: {

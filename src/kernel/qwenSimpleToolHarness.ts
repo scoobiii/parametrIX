@@ -89,6 +89,18 @@ export interface HarnessLiveWorkspaceContext {
   vucHash: string;
 }
 
+export interface HarnessRuntimeDetails {
+  mode: 'embedded' | 'qwen-local' | 'gemini-google-auth' | 'llm-api-key';
+  secretConfigured: boolean;
+  googleAuthVerified: boolean;
+  googleEmail?: string | null;
+  requiresGoogleLogin?: boolean;
+  upstreamUsed: boolean;
+  upstreamModel?: string | null;
+  upstreamError?: string | null;
+  qwenLocalBackend?: 'embedded' | 'llama-cpp-cli' | 'local-http' | 'setup-needed';
+}
+
 export interface HarnessRunResult {
   engineId: AgentProviderId | 'openai';
   engineLabel: string;
@@ -106,6 +118,7 @@ export interface HarnessRunResult {
   reply: string;
   vucHash: string;
   geometryValidation: HarnessGeometryVucValidation;
+  runtimeDetails?: HarnessRuntimeDetails;
   executedAtIso: string;
 }
 
@@ -168,6 +181,8 @@ export const SIMPLE_TOOL_SCHEMAS: SimpleToolSchemaDescriptor[] = [
   },
 ];
 
+export type HarnessProviderCategory = 'qwen-local' | 'gemini-google-auth' | 'llm-api-key';
+
 export const HARNESS_OPTIONAL_API_PROVIDERS: {
   id: string;
   label: string;
@@ -175,71 +190,81 @@ export const HARNESS_OPTIONAL_API_PROVIDERS: {
   defaultBaseUrl: string;
   defaultModel: string;
   kind: 'embedded' | 'frontier-key' | 'local-endpoint';
+  category: HarnessProviderCategory;
   description: string;
 }[] = [
   {
     id: 'local-llm',
-    label: 'Qwen 0.6B Nativo + SimpleTool (Padrão · Offline)',
+    label: 'Qwen 0.6B Nativo + SimpleTool (App Offline)',
     envVarName: '',
     defaultBaseUrl: 'embedded://qwen3-0.6b-simpletool',
     defaultModel: 'qwen3-0.6b-simpletool-v1',
     kind: 'embedded',
+    category: 'qwen-local',
     description:
       'Motor nativo no app com Qwen 0.6B SimpleTool + Super-RAG local determinístico, troca dinâmica de projeto e prova formal VUC sem chave externa.',
   },
   {
-    id: 'deepseek',
-    label: 'DeepSeek API (Segredo Servidor)',
-    envVarName: 'DEEPSEEK_API_KEY',
-    defaultBaseUrl: 'https://api.deepseek.com/v1',
-    defaultModel: 'deepseek-chat',
-    kind: 'frontier-key',
-    description: 'Usa DEEPSEEK_API_KEY configurada nos Segredos do servidor sobre o esquema SimpleTool.',
-  },
-  {
-    id: 'gemini',
-    label: 'Google Gemini (Segredo Servidor)',
-    envVarName: 'GEMINI_API_KEY',
-    defaultBaseUrl: 'https://generativelanguage.googleapis.com',
-    defaultModel: 'gemini-4-hydrogen',
-    kind: 'frontier-key',
-    description: 'Usa GEMINI_API_KEY do servidor via @google/genai sobre o esquema SimpleTool.',
-  },
-  {
-    id: 'openai',
-    label: 'OpenAI GPT (Segredo Servidor)',
-    envVarName: 'OPENAI_API_KEY',
-    defaultBaseUrl: 'https://api.openai.com/v1',
-    defaultModel: 'gpt-4o-mini',
-    kind: 'frontier-key',
-    description: 'Usa OPENAI_API_KEY configurada nos Segredos do servidor sobre o esquema SimpleTool.',
-  },
-  {
-    id: 'claude',
-    label: 'Anthropic Claude (Segredo Servidor)',
-    envVarName: 'ANTHROPIC_API_KEY',
-    defaultBaseUrl: 'https://api.anthropic.com/v1',
-    defaultModel: 'claude-3-7-sonnet-latest',
-    kind: 'frontier-key',
-    description: 'Usa ANTHROPIC_API_KEY configurada nos Segredos do servidor.',
-  },
-  {
-    id: 'grok',
-    label: 'xAI Grok (Segredo Servidor)',
-    envVarName: 'XAI_API_KEY',
-    defaultBaseUrl: 'https://api.x.ai/v1',
-    defaultModel: 'grok-3-mini',
-    kind: 'frontier-key',
-    description: 'Usa XAI_API_KEY configurada nos Segredos do servidor.',
-  },
-  {
     id: 'qwen',
-    label: 'Qwen 0.6B GGUF / Localhost :8080 (llama.cpp)',
+    label: 'Qwen Local GGUF / llama.cpp / Ollama (:8080 · :11434)',
     envVarName: 'QWEN_API_KEY',
     defaultBaseUrl: 'http://127.0.0.1:8080/v1',
     defaultModel: 'qwen3-0.6b-q4',
     kind: 'local-endpoint',
-    description: 'Conecta servidor local llama.cpp / Ollama (:8080 ou :11434) com Qwen3 0.6B GGUF.',
+    category: 'qwen-local',
+    description:
+      'Executa Qwen Local via binário llama.cpp + pesos .gguf no host ou endpoint localhost (:8080 llama-server / :11434 Ollama).',
+  },
+  {
+    id: 'gemini',
+    label: 'Google Gemini (Auth Google + Segredo Servidor)',
+    envVarName: 'GEMINI_API_KEY',
+    defaultBaseUrl: 'https://generativelanguage.googleapis.com',
+    defaultModel: 'gemini-4-hydrogen',
+    kind: 'frontier-key',
+    category: 'gemini-google-auth',
+    description:
+      'Autenticado via Login Google (Firebase RS256 / OAuth) + GEMINI_API_KEY em Settings > Secrets via @google/genai.',
+  },
+  {
+    id: 'openai',
+    label: 'OpenAI GPT (API Key · Segredo Servidor)',
+    envVarName: 'OPENAI_API_KEY',
+    defaultBaseUrl: 'https://api.openai.com/v1',
+    defaultModel: 'gpt-4o-mini',
+    kind: 'frontier-key',
+    category: 'llm-api-key',
+    description: 'Usa OPENAI_API_KEY configurada em Settings > Secrets sobre o esquema SimpleTool.',
+  },
+  {
+    id: 'claude',
+    label: 'Anthropic Claude (API Key · Segredo Servidor)',
+    envVarName: 'ANTHROPIC_API_KEY',
+    defaultBaseUrl: 'https://api.anthropic.com/v1',
+    defaultModel: 'claude-3-7-sonnet-latest',
+    kind: 'frontier-key',
+    category: 'llm-api-key',
+    description: 'Usa ANTHROPIC_API_KEY configurada em Settings > Secrets sobre o esquema SimpleTool.',
+  },
+  {
+    id: 'deepseek',
+    label: 'DeepSeek API (API Key · Segredo Servidor)',
+    envVarName: 'DEEPSEEK_API_KEY',
+    defaultBaseUrl: 'https://api.deepseek.com/v1',
+    defaultModel: 'deepseek-chat',
+    kind: 'frontier-key',
+    category: 'llm-api-key',
+    description: 'Usa DEEPSEEK_API_KEY configurada em Settings > Secrets sobre o esquema SimpleTool.',
+  },
+  {
+    id: 'grok',
+    label: 'xAI Grok (API Key · Segredo Servidor)',
+    envVarName: 'XAI_API_KEY',
+    defaultBaseUrl: 'https://api.x.ai/v1',
+    defaultModel: 'grok-3-mini',
+    kind: 'frontier-key',
+    category: 'llm-api-key',
+    description: 'Usa XAI_API_KEY configurada em Settings > Secrets sobre o esquema SimpleTool.',
   },
 ];
 

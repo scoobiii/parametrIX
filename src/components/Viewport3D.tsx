@@ -434,24 +434,24 @@ function applyPbrFinishToMaterial(
   mat.sheenRoughness = 1.0;
   mat.sheenColor.setHex(0x000000);
   mat.anisotropy = 0;
-  mat.envMapIntensity = 1.6;
+  mat.envMapIntensity = 1.05;
   mat.emissive.setHex(0x000000);
   mat.emissiveIntensity = 0;
 
   switch (finish) {
     case 'aluminum':
-      mat.color.setHex(0xd8e0ea);
-      mat.metalness = 0.84;
-      mat.roughness = 0.22;
-      mat.anisotropy = 0.65;
-      mat.clearcoat = 0.14;
+      mat.color.setHex(0xc4cfdc);
+      mat.metalness = 0.82;
+      mat.roughness = 0.27;
+      mat.anisotropy = 0.55;
+      mat.clearcoat = 0.1;
       break;
     case 'titanium':
-      mat.color.setHex(0x94a3b8);
+      mat.color.setHex(0x8fa0b5);
       mat.metalness = 0.84;
-      mat.roughness = 0.26;
-      mat.anisotropy = 0.72;
-      mat.envMapIntensity = 1.65;
+      mat.roughness = 0.28;
+      mat.anisotropy = 0.65;
+      mat.envMapIntensity = 1.1;
       break;
     case 'clay':
       mat.color.setHex(0xd6cfc7);
@@ -1287,7 +1287,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
+    renderer.toneMappingExposure = 0.96;
     renderer.localClippingEnabled = true;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = !isSoftwareGl;
@@ -1361,10 +1361,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     transformHelper.visible = false;
     scene.add(transformHelper);
 
-    const hemi = new THREE.HemisphereLight(0xf1f5f9, 0x64748b, 1.18);
+    const hemi = new THREE.HemisphereLight(0xf1f5f9, 0x64748b, 0.62);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xfff4e6, 2.15);
+    const keyLight = new THREE.DirectionalLight(0xfff4e6, 1.45);
     keyLight.position.set(280, 440, 260);
     keyLight.castShadow = !isSoftwareGl;
     keyLight.shadow.mapSize.width = 1024;
@@ -1380,15 +1380,15 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     keyLight.shadow.normalBias = 1.2;
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0x7dd3fc, 1.0);
+    const rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.72);
     rimLight.position.set(-280, 240, -240);
     scene.add(rimLight);
 
-    const fillLight = new THREE.DirectionalLight(0xcbd5e1, 1.15);
+    const fillLight = new THREE.DirectionalLight(0xcbd5e1, 0.58);
     fillLight.position.set(-160, -260, 200);
     scene.add(fillLight);
 
-    const underBounceLight = new THREE.DirectionalLight(0xdbeafe, 0.95);
+    const underBounceLight = new THREE.DirectionalLight(0xdbeafe, 0.42);
     underBounceLight.position.set(160, -280, -160);
     scene.add(underBounceLight);
 
@@ -2344,8 +2344,54 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.BufferAttribute(localPos, 3));
-        if (comp.normals && comp.normals.length === comp.positions.length) {
-          g.setAttribute('normal', new THREE.BufferAttribute(comp.normals, 3));
+        if (comp.normals && comp.normals.length === localPos.length) {
+          const cleanNormals = new Float32Array(comp.normals);
+          for (let i = 0; i + 8 < localPos.length; i += 9) {
+            const ax = localPos[i];
+            const ay = localPos[i + 1];
+            const az = localPos[i + 2];
+            const ux = localPos[i + 3] - ax;
+            const uy = localPos[i + 4] - ay;
+            const uz = localPos[i + 5] - az;
+            const vx = localPos[i + 6] - ax;
+            const vy = localPos[i + 7] - ay;
+            const vz = localPos[i + 8] - az;
+            const fnx = uy * vz - uz * vy;
+            const fny = uz * vx - ux * vz;
+            const fnz = ux * vy - uy * vx;
+            const fLen = Math.hypot(fnx, fny, fnz);
+            const gnx = fLen > 1e-8 ? fnx / fLen : 0;
+            const gny = fLen > 1e-8 ? fny / fLen : 1;
+            const gnz = fLen > 1e-8 ? fnz / fLen : 0;
+            for (let k = 0; k < 3; k++) {
+              const ni = i + k * 3;
+              const nx = cleanNormals[ni];
+              const ny = cleanNormals[ni + 1];
+              const nz = cleanNormals[ni + 2];
+              const nLen = Math.hypot(nx, ny, nz);
+              if (!Number.isFinite(nLen) || nLen < 1e-5) {
+                cleanNormals[ni] = gnx;
+                cleanNormals[ni + 1] = gny;
+                cleanNormals[ni + 2] = gnz;
+              } else {
+                const inv = 1 / nLen;
+                const uxn = nx * inv;
+                const uyn = ny * inv;
+                const uzn = nz * inv;
+                const dot = uxn * gnx + uyn * gny + uzn * gnz;
+                if (dot < -0.15) {
+                  cleanNormals[ni] = gnx;
+                  cleanNormals[ni + 1] = gny;
+                  cleanNormals[ni + 2] = gnz;
+                } else {
+                  cleanNormals[ni] = uxn;
+                  cleanNormals[ni + 1] = uyn;
+                  cleanNormals[ni + 2] = uzn;
+                }
+              }
+            }
+          }
+          g.setAttribute('normal', new THREE.BufferAttribute(cleanNormals, 3));
         } else {
           g.computeVertexNormals();
         }
@@ -2353,7 +2399,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         g.computeBoundingSphere();
 
         const mat = new THREE.MeshPhysicalMaterial({
-          color: 0xcbd5e1,
+          color: 0xc4cfdc,
           metalness: 0.78,
           roughness: 0.28,
           side: THREE.DoubleSide,
@@ -2375,15 +2421,37 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         refs.importedMeshGroup.add(m);
       }
 
-      if (importedModel.wireSegments && importedModel.wireSegments.length > 0) {
-        const wg = new THREE.BufferGeometry();
-        wg.setAttribute('position', new THREE.BufferAttribute(importedModel.wireSegments, 3));
-        refs.importedWireGroup.add(
-          new THREE.LineSegments(
-            wg,
-            new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.48 })
-          )
-        );
+      if (importedModel.wireSegments && importedModel.wireSegments.length >= 6) {
+        const cleanWire: number[] = [];
+        const ws = importedModel.wireSegments;
+        for (let i = 0; i + 5 < ws.length; i += 6) {
+          const x0 = ws[i];
+          const y0 = ws[i + 1];
+          const z0 = ws[i + 2];
+          const x1 = ws[i + 3];
+          const y1 = ws[i + 4];
+          const z1 = ws[i + 5];
+          if (
+            Number.isFinite(x0) &&
+            Number.isFinite(y0) &&
+            Number.isFinite(z0) &&
+            Number.isFinite(x1) &&
+            Number.isFinite(y1) &&
+            Number.isFinite(z1)
+          ) {
+            cleanWire.push(x0, y0, z0, x1, y1, z1);
+          }
+        }
+        if (cleanWire.length >= 6) {
+          const wg = new THREE.BufferGeometry();
+          wg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(cleanWire), 3));
+          refs.importedWireGroup.add(
+            new THREE.LineSegments(
+              wg,
+              new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.48 })
+            )
+          );
+        }
       }
     } else {
       refs.floor.position.y = -0.5;

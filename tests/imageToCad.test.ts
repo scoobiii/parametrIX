@@ -81,6 +81,9 @@ describe('imageToCad kernel', () => {
                         const data = new Uint8ClampedArray(w * h * 4);
                         for (let i = 0; i < w * h; i++) {
                           const p = i * 4;
+                          const rIdx = Math.floor(i / w);
+                          const cIdx = i % w;
+                          const isSpeck = rIdx === 0 && cIdx === Math.floor(w / 2);
                           const isCenter = i > w * 2 && i < w * (h - 2);
                           if (opts.transparentCorners) {
                             data[p] = isCenter ? 120 : 255;
@@ -88,14 +91,14 @@ describe('imageToCad kernel', () => {
                             data[p + 2] = isCenter ? 140 : 255;
                             data[p + 3] = isCenter ? 255 : 0;
                           } else if (opts.darkBg) {
-                            data[p] = isCenter ? 220 : 10;
-                            data[p + 1] = isCenter ? 220 : 10;
-                            data[p + 2] = isCenter ? 220 : 10;
+                            data[p] = isCenter || isSpeck ? 220 : 10;
+                            data[p + 1] = isCenter || isSpeck ? 220 : 10;
+                            data[p + 2] = isCenter || isSpeck ? 220 : 10;
                             data[p + 3] = 255;
                           } else {
-                            data[p] = isCenter ? 20 : 240;
-                            data[p + 1] = isCenter ? 20 : 240;
-                            data[p + 2] = isCenter ? 20 : 240;
+                            data[p] = isCenter || isSpeck ? 20 : 240;
+                            data[p + 1] = isCenter || isSpeck ? 20 : 240;
+                            data[p + 2] = isCenter || isSpeck ? 20 : 240;
                             data[p + 3] = 255;
                           }
                         }

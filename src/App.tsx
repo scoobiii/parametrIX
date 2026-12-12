@@ -292,9 +292,11 @@ export default function App() {
     user,
     backendProfile,
     sessionToken,
+    firebaseIdToken,
     googleAccessToken,
     authReady,
     authBusy,
+    reuseOrSignInGoogle,
     connectGoogleDrive,
     logout,
   } = useAuth();
@@ -1283,6 +1285,8 @@ export default function App() {
       setDisplay((d) => ({
         ...d,
         showImportedOverlay: true,
+        showToolpath: false,
+        showMachine: false,
         isolationTarget: 'all',
         selectedComponentId: null,
         hiddenComponentIds: [],
@@ -1780,16 +1784,30 @@ export default function App() {
 
     const fetchHarnessStatus = async () => {
       try {
-        const resp = await fetch('/api/harness/status');
+        const headers: Record<string, string> = {};
+        if (sessionToken) headers.Authorization = `Bearer ${sessionToken}`;
+        if (firebaseIdToken) headers['x-firebase-id-token'] = firebaseIdToken;
+        const resp = await fetch('/api/harness/status', {
+          credentials: 'include',
+          headers,
+        });
         if (!resp.ok || !active) return;
         const data = (await resp.json()) as {
           providers?: HarnessProviderEnvStatus[];
           projects?: HarnessProjectDescriptor[];
           activeProject?: HarnessProjectDescriptor | null;
+          localQwen?: {
+            installed: boolean;
+            ragExamplesCount: number;
+            ready: boolean;
+            modelId?: string;
+            modelSizeBytes?: number;
+          };
         };
         if (data.providers) setHarnessProviderEnvStatuses(data.providers);
         if (data.projects && data.projects.length > 0) setHarnessProjects(data.projects);
         if (data.activeProject?.id) setHarnessActiveProjectId(data.activeProject.id);
+        if (data.localQwen) setLocalQwenStatus(data.localQwen);
       } catch {
         // Offline fallback preserves bundled presets
       }
@@ -3206,6 +3224,47 @@ export default function App() {
     }
   };
 
+  const handleHarnessGoogleSignIn = async () => {
+    try {
+      const authRes = await reuseOrSignInGoogle('client');
+      const nextEmail = authRes.user?.email || authRes.profile?.email || null;
+      if (nextEmail) {
+        setHarnessEngineId('gemini');
+        setSelectedAgentId('gemini');
+        setLastVoiceStatus(`Gemini vinculado à conta Google: ${nextEmail}`);
+      }
+      const headers: Record<string, string> = {};
+      if (authRes.profile?.sessionToken || sessionToken) {
+        headers.Authorization = `Bearer ${authRes.profile?.sessionToken || sessionToken}`;
+      }
+      if (firebaseIdToken) {
+        headers['x-firebase-id-token'] = firebaseIdToken;
+      }
+      const statusResp = await fetch('/api/harness/status', {
+        credentials: 'include',
+        headers,
+      }).catch(() => null);
+      if (statusResp?.ok) {
+        const sData = (await statusResp.json()) as {
+          providers?: HarnessProviderEnvStatus[];
+          localQwen?: {
+            installed: boolean;
+            ragExamplesCount: number;
+            ready: boolean;
+            modelId?: string;
+            modelSizeBytes?: number;
+          };
+        };
+        if (sData.providers) setHarnessProviderEnvStatuses(sData.providers);
+        if (sData.localQwen) setLocalQwenStatus(sData.localQwen);
+      }
+    } catch (err) {
+      setLastVoiceStatus(
+        err instanceof Error ? err.message : 'Não foi possível concluir o login Google.'
+      );
+    }
+  };
+
   const handleRunHarness = async (
     layer: HarnessLayer,
     prompt: string
@@ -3218,11 +3277,18 @@ export default function App() {
 
     const customBaseUrl = (harnessCustomBaseUrls[engineToUse] || '').trim();
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (sessionToken) {
+      headers.Authorization = `Bearer ${sessionToken}`;
+    }
+    if (firebaseIdToken) {
+      headers['x-firebase-id-token'] = firebaseIdToken;
+    }
 
     let result: HarnessRunResult | null = null;
     try {
       const resp = await fetch('/api/harness/run', {
         method: 'POST',
+        credentials: 'include',
         headers,
         body: JSON.stringify({
           layer,
@@ -3236,8 +3302,16 @@ export default function App() {
         const data = (await resp.json()) as HarnessRunResult & {
           projects?: HarnessProjectDescriptor[];
           formalVuc?: FormalVucCertificate;
+          localQwen?: {
+            installed: boolean;
+            ragExamplesCount: number;
+            ready: boolean;
+            modelId?: string;
+            modelSizeBytes?: number;
+          };
         };
         if (data.projects) setHarnessProjects(data.projects);
+        if (data.localQwen) setLocalQwenStatus(data.localQwen);
         if (data.formalVuc) {
           void verifyFormalVucAndNotify(data.formalVuc);
         }
@@ -3417,6 +3491,9 @@ export default function App() {
     setPrevaylerBatch(resumedState);
   };
 
+  const activeGoogleEmail =
+    user?.email || (backendProfile?.provider === 'google' ? backendProfile.email : null) || null;
+
   const makeHarnessDockProps = (
     layer: HarnessLayer
   ): Omit<AgentHarnessDockProps, 'layer' | 'title'> => ({
@@ -3435,6 +3512,12 @@ export default function App() {
     onChangeCustomBaseUrl: (providerId, baseUrl) =>
       setHarnessCustomBaseUrls((prev) => ({ ...prev, [providerId]: baseUrl })),
     providerEnvStatuses: harnessProviderEnvStatuses,
+    googleUserEmail: activeGoogleEmail,
+    googleAuthBusy: authBusy,
+    onSignInGoogle: handleHarnessGoogleSignIn,
+    onLogoutGoogle: logout,
+    localQwenStatus,
+    onSyncQwenRag: handleSyncQwenRag,
     personaPlexPlan,
     personaPlexVoiceActive,
     personaPlexVideoActive,
@@ -6058,7 +6141,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Mobile AI Agent Harness Sheet (Qwen 0.6B Nativo + Gemini/Frontier Server Secrets) */}
+      {/* Mobile AI Agent Harness Sheet (Qwen Local/Nativo + Gemini Auth Google + API Keys Servidor) */}
       <MobileCadAssistantSheet
         open={mobileAssistantOpen}
         onClose={() => setMobileAssistantOpen(false)}
@@ -6075,6 +6158,13 @@ export default function App() {
         history={harnessHistoryByLayer[activeEngineeringArea]}
         activeProjectTitle={partProfile.partName || surface.name}
         serverQwenReady={Boolean(localQwenStatus?.installed)}
+        googleUserEmail={activeGoogleEmail}
+        googleAuthBusy={authBusy}
+        onSignInGoogle={handleHarnessGoogleSignIn}
+        customBaseUrls={harnessCustomBaseUrls}
+        onChangeCustomBaseUrl={(providerId, baseUrl) =>
+          setHarnessCustomBaseUrls((prev) => ({ ...prev, [providerId]: baseUrl }))
+        }
       />
 
       {/* Mobile Floating Command Palette Modal */}

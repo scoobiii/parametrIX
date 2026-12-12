@@ -1,12 +1,17 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import {
   GoogleAuthProvider,
+  getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
   signOut,
   type User,
 } from 'firebase/auth';
-import { auth, googleProvider } from '../firebase';
+import { auth, googleDriveProvider, googleProvider } from '../firebase';
+import {
+  mapGoogleAuthDiagnostic,
+  type GoogleAuthDiagnostic,
+} from '../kernel/googleAuthDiagnostics';
 import { ensureUserProfile } from '../services/userWorkspaceStore';
 import type { AuthUserProfile, EcosystemRole } from '../types/cad';
 
@@ -33,6 +38,7 @@ interface AuthContextValue {
   authReady: boolean;
   authBusy: boolean;
   authError: string | null;
+  authDiagnostic: GoogleAuthDiagnostic | null;
   signInWithGoogle: (role?: EcosystemRole) => Promise<User | null>;
   reuseOrSignInGoogle: (role?: EcosystemRole) => Promise<{
     user: User | null;
@@ -47,22 +53,6 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-function mapFirebaseAuthError(providerLabel: string, err: unknown): string {
-  const code = (err as { code?: string })?.code ?? '';
-  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-    return `Login ${providerLabel} cancelado antes da conclusão.`;
-  }
-  if (code === 'auth/popup-blocked') {
-    return `Pop-up bloqueado pelo navegador. Permita pop-ups para entrar com ${providerLabel}.`;
-  }
-  if (code === 'auth/operation-not-allowed') {
-    return `Provedor ${providerLabel} precisa ser ativado no Firebase Console (Authentication > Sign-in method) para este projeto.`;
-  }
-  return err instanceof Error
-    ? `Falha na autenticação ${providerLabel}: ${err.message}`
-    : `Falha ao autenticar com ${providerLabel}.`;
-}
-
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [backendProfile, setBackendProfile] = useState<AuthUserProfile | null>(null);
@@ -74,6 +64,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [authReady, setAuthReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authDiagnostic, setAuthDiagnostic] = useState<GoogleAuthDiagnostic | null>(null);
 
   const authenticateFirebaseWithBackend = async (
     fbUser: User,
@@ -177,12 +168,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     void hydrateProvidersAndSession();
 
+    void getRedirectResult(auth)
+      .then(async (redirectCred) => {
+        if (!active || !redirectCred) return;
+        const oauthCred = GoogleAuthProvider.credentialFromResult(redirectCred);
+        if (oauthCred?.accessToken) {
+          setGoogleAccessToken(oauthCred.accessToken);
+        }
+        if (redirectCred.user) {
+          await ensureUserProfile(redirectCred.user).catch(() => {});
+          await authenticateFirebaseWithBackend(redirectCred.user);
+        }
+      })
+      .catch((redirectErr) => {
+        if (!active) return;
+        const diag = mapGoogleAuthDiagnostic('Google', redirectErr);
+        setAuthDiagnostic(diag);
+        setAuthError(diag.userMessage);
+      });
+
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       cleanupRetry();
       setUser(nextUser);
       setAuthReady(true);
 
       if (nextUser) {
+        setAuthError(null);
+        setAuthDiagnostic(null);
         void authenticateFirebaseWithBackend(nextUser);
         try {
           await ensureUserProfile(nextUser);
@@ -330,6 +342,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signInWithGoogle = async (role: EcosystemRole = 'client'): Promise<User | null> => {
     setAuthBusy(true);
     setAuthError(null);
+    setAuthDiagnostic(null);
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
@@ -342,16 +355,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       return cred.user ?? null;
     } catch (fbErr) {
-      const fbMsg = mapFirebaseAuthError('Google', fbErr);
+      const diag = mapGoogleAuthDiagnostic('Google', fbErr);
       if (
         oauthProviders?.google?.oauthServerConfigured &&
-        (fbMsg.includes('Firebase Console') || fbMsg.includes('operation-not-allowed'))
+        (diag.code === 'auth/operation-not-allowed' || diag.userMessage.includes('Firebase Console'))
       ) {
         await signInWithGoogleOAuthPopupFallback(role);
         return null;
       }
-      setAuthError(fbMsg);
-      throw new Error(fbMsg);
+      setAuthDiagnostic(diag);
+      setAuthError(diag.userMessage);
+      throw new Error(diag.userMessage);
     } finally {
       setAuthBusy(false);
     }
@@ -366,6 +380,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }> => {
     setAuthBusy(true);
     setAuthError(null);
+    setAuthDiagnostic(null);
     try {
       if (auth.currentUser) {
         await ensureUserProfile(auth.currentUser);
@@ -393,8 +408,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const connectGoogleDrive = async (): Promise<string | null> => {
     setAuthBusy(true);
     setAuthError(null);
+    setAuthDiagnostic(null);
     try {
-      const cred = await signInWithPopup(auth, googleProvider);
+      const cred = await signInWithPopup(auth, googleDriveProvider);
       const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
       const token = oauthCred?.accessToken ?? null;
       setGoogleAccessToken(token);
@@ -404,9 +420,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       return token;
     } catch (err) {
-      const message = mapFirebaseAuthError('Google Drive', err);
-      setAuthError(message);
-      throw new Error(message);
+      const diag = mapGoogleAuthDiagnostic('Google Drive', err);
+      setAuthDiagnostic(diag);
+      setAuthError(diag.userMessage);
+      throw new Error(diag.userMessage);
     } finally {
       setAuthBusy(false);
     }
@@ -415,6 +432,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const logout = async () => {
     setAuthBusy(true);
     setAuthError(null);
+    setAuthDiagnostic(null);
     try {
       await Promise.all([
         signOut(auth).catch(() => {}),
@@ -444,12 +462,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         authReady,
         authBusy,
         authError,
+        authDiagnostic,
         signInWithGoogle,
         reuseOrSignInGoogle,
         connectGoogleDrive,
         refreshBackendSession,
         logout,
-        clearAuthError: () => setAuthError(null),
+        clearAuthError: () => {
+          setAuthError(null);
+          setAuthDiagnostic(null);
+        },
       }}
     >
       {children}

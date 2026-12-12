@@ -309,9 +309,7 @@ function createImportedSurfaceSampler(
   const zSpan = Math.max(1e-3, bbox.size[2]);
 
   const isHorizontalRotor =
-    bbox.size[0] > Math.max(bbox.size[1], bbox.size[2]) * 1.4 &&
-    bbox.min[1] < -bbox.size[1] * 0.2 &&
-    bbox.max[1] > bbox.size[1] * 0.2;
+    bbox.size[0] > Math.max(bbox.size[1], bbox.size[2]) * 1.4;
 
   if (isHorizontalRotor) {
     const bins = 48;
@@ -352,16 +350,36 @@ function createImportedSurfaceSampler(
 
   const grid = 20;
   const topY = new Float32Array(grid * grid).fill(-Infinity);
+  const validCells: { ix: number; iz: number; y: number }[] = [];
   for (let i = 0; i + 2 < pos.length; i += 3) {
     const ix = Math.min(grid - 1, Math.max(0, Math.floor(((pos[i] - xMin) / xSpan) * (grid - 1))));
     const iz = Math.min(grid - 1, Math.max(0, Math.floor(((pos[i + 2] - zMin) / zSpan) * (grid - 1))));
     const idx = ix * grid + iz;
     if (pos[i + 1] > topY[idx]) topY[idx] = pos[i + 1];
   }
-  let fillY = bbox.min[1] + bbox.size[1] * 0.35;
-  for (let k = 0; k < topY.length; k++) {
-    if (topY[k] > -Infinity) fillY = topY[k];
-    else topY[k] = fillY;
+  for (let ix = 0; ix < grid; ix++) {
+    for (let iz = 0; iz < grid; iz++) {
+      const y = topY[ix * grid + iz];
+      if (y > -Infinity) validCells.push({ ix, iz, y });
+    }
+  }
+  const defaultY = bbox.min[1] + bbox.size[1] * 0.5;
+  for (let ix = 0; ix < grid; ix++) {
+    for (let iz = 0; iz < grid; iz++) {
+      const idx = ix * grid + iz;
+      if (topY[idx] === -Infinity) {
+        let bestY = defaultY;
+        let bestDist = Infinity;
+        for (const vc of validCells) {
+          const d = (vc.ix - ix) * (vc.ix - ix) + (vc.iz - iz) * (vc.iz - iz);
+          if (d < bestDist) {
+            bestDist = d;
+            bestY = vc.y;
+          }
+        }
+        topY[idx] = bestY;
+      }
+    }
   }
 
   return (u: number, v: number) => {

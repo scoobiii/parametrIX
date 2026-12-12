@@ -112,6 +112,111 @@ export function computeCreaseNormals(
   return smooth;
 }
 
+export function sanitizeTriangleMesh(
+  positions: Float32Array,
+  rawNormals?: Float32Array,
+  smoothCreaseDeg?: number
+): { positions: Float32Array; normals: Float32Array } {
+  const triCount = Math.floor(positions.length / 9);
+  if (triCount === 0) {
+    return { positions: new Float32Array(0), normals: new Float32Array(0) };
+  }
+
+  const hasRawNormals = Boolean(rawNormals && rawNormals.length >= triCount * 9);
+  const keptPos: number[] = [];
+  const keptNorm: number[] = [];
+  const faceNormals: number[] = [];
+
+  for (let t = 0; t < triCount; t++) {
+    const i = t * 9;
+    const ax = positions[i], ay = positions[i + 1], az = positions[i + 2];
+    const bx = positions[i + 3], by = positions[i + 4], bz = positions[i + 5];
+    const cx = positions[i + 6], cy = positions[i + 7], cz = positions[i + 8];
+
+    if (
+      !Number.isFinite(ax) || !Number.isFinite(ay) || !Number.isFinite(az) ||
+      !Number.isFinite(bx) || !Number.isFinite(by) || !Number.isFinite(bz) ||
+      !Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(cz)
+    ) {
+      continue;
+    }
+
+    const ux = bx - ax, uy = by - ay, uz = bz - az;
+    const vx = cx - ax, vy = cy - ay, vz = cz - az;
+    const fnx = uy * vz - uz * vy;
+    const fny = uz * vx - ux * vz;
+    const fnz = ux * vy - uy * vx;
+    const len = Math.hypot(fnx, fny, fnz);
+    if (!Number.isFinite(len) || len < 1e-9) {
+      continue;
+    }
+
+    const inv = 1 / len;
+    const nfx = fnx * inv;
+    const nfy = fny * inv;
+    const nfz = fnz * inv;
+
+    keptPos.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+    faceNormals.push(nfx, nfy, nfz);
+
+    if (hasRawNormals && rawNormals) {
+      for (let v = 0; v < 3; v++) {
+        const vo = i + v * 3;
+        let nx = rawNormals[vo];
+        let ny = rawNormals[vo + 1];
+        let nz = rawNormals[vo + 2];
+        const nLen = Math.hypot(nx, ny, nz);
+        if (!Number.isFinite(nx) || !Number.isFinite(ny) || !Number.isFinite(nz) || nLen < 1e-6) {
+          keptNorm.push(nfx, nfy, nfz);
+        } else {
+          nx /= nLen;
+          ny /= nLen;
+          nz /= nLen;
+          const dot = nx * nfx + ny * nfy + nz * nfz;
+          if (dot < -0.15) {
+            keptNorm.push(-nx, -ny, -nz);
+          } else {
+            keptNorm.push(nx, ny, nz);
+          }
+        }
+      }
+    }
+  }
+
+  const cleanPositions = new Float32Array(keptPos);
+  if (cleanPositions.length === 0) {
+    return { positions: cleanPositions, normals: new Float32Array(0) };
+  }
+
+  if (typeof smoothCreaseDeg === 'number' && smoothCreaseDeg > 0) {
+    const smooth = computeCreaseNormals(cleanPositions, smoothCreaseDeg);
+    for (let t = 0; t < faceNormals.length / 3; t++) {
+      const nfx = faceNormals[t * 3];
+      const nfy = faceNormals[t * 3 + 1];
+      const nfz = faceNormals[t * 3 + 2];
+      for (let v = 0; v < 3; v++) {
+        const vo = t * 9 + v * 3;
+        const nx = smooth[vo];
+        const ny = smooth[vo + 1];
+        const nz = smooth[vo + 2];
+        const nLen = Math.hypot(nx, ny, nz);
+        if (!Number.isFinite(nLen) || nLen < 1e-6 || nx * nfx + ny * nfy + nz * nfz < -0.15) {
+          smooth[vo] = nfx;
+          smooth[vo + 1] = nfy;
+          smooth[vo + 2] = nfz;
+        }
+      }
+    }
+    return { positions: cleanPositions, normals: smooth };
+  }
+
+  if (hasRawNormals && keptNorm.length === cleanPositions.length) {
+    return { positions: cleanPositions, normals: new Float32Array(keptNorm) };
+  }
+
+  return { positions: cleanPositions, normals: computeTriangleNormals(cleanPositions) };
+}
+
 function buildBoxTriangles(
   cx: number,
   cy: number,
@@ -246,8 +351,7 @@ export function parseSTL(buffer: ArrayBuffer, filename: string): ImportedCadMode
     }
   }
 
-  const positions = new Float32Array(posList);
-  const normals = computeTriangleNormals(positions);
+  const { positions, normals } = sanitizeTriangleMesh(new Float32Array(posList), undefined, 36);
   const bbox = computeBounds(positions);
   const cls = classifyComponentFamily(filename, 0);
   const partName = filename.replace(/\.[^.]+$/, '');
@@ -333,8 +437,7 @@ export function parseOBJ(text: string, filename: string): ImportedCadModel {
     }
   }
 
-  const positions = new Float32Array(allPosList);
-  const normals = computeCreaseNormals(positions, 44);
+  const { positions, normals } = sanitizeTriangleMesh(new Float32Array(allPosList), undefined, 44);
   const layers = groupPosMap.size > 0 ? Array.from(groupPosMap.keys()) : ['OBJ_DEFAULT'];
   const detectedProfile = resolvePartEngineeringProfile({ filename, rawText: text, layers });
 
@@ -342,8 +445,8 @@ export function parseOBJ(text: string, filename: string): ImportedCadModel {
   let cIdx = 0;
   for (const [gName, gCoords] of groupPosMap.entries()) {
     if (gCoords.length === 0) continue;
-    const gPos = new Float32Array(gCoords);
-    const gNorm = computeCreaseNormals(gPos, 44);
+    const { positions: gPos, normals: gNorm } = sanitizeTriangleMesh(new Float32Array(gCoords), undefined, 44);
+    if (gPos.length === 0) continue;
     const gBox = computeBounds(gPos);
     const cls = classifyComponentFamily(gName, cIdx);
     components.push({
@@ -816,8 +919,7 @@ export function parseDXF(text: string, filename: string): ImportedCadModel {
 
     if (partTriCoords.length === 0 && lWires.length === 0) return;
 
-    const partPos = new Float32Array(partTriCoords);
-    const partNorm = computeTriangleNormals(partPos);
+    const { positions: partPos, normals: partNorm } = sanitizeTriangleMesh(new Float32Array(partTriCoords));
     const wArr = new Float32Array(lWires);
     const lBox = computeBounds(partPos.length > 0 ? partPos : wArr);
     const cls = classifyComponentFamily(lName, idx);
@@ -851,8 +953,7 @@ export function parseDXF(text: string, filename: string): ImportedCadModel {
     });
   });
 
-  const positions = new Float32Array(combinedTriList);
-  const normals = computeTriangleNormals(positions);
+  const { positions, normals } = sanitizeTriangleMesh(new Float32Array(combinedTriList));
   const wireSegments = new Float32Array(wireList);
   const boundsTarget = positions.length > 0 ? positions : wireSegments;
   const layerList = layers.size > 0 ? Array.from(layers) : ['0'];
@@ -949,8 +1050,7 @@ export function parse3DM(buffer: ArrayBuffer, filename: string): ImportedCadMode
     pos += length;
   }
 
-  const positions = new Float32Array(posList);
-  const normals = computeTriangleNormals(positions);
+  const { positions, normals } = sanitizeTriangleMesh(new Float32Array(posList));
   const wireSegments = new Float32Array(wireList);
   const boundsTarget = positions.length > 0 ? positions : wireSegments;
   const bbox = computeBounds(boundsTarget);
@@ -1099,12 +1199,11 @@ function buildModelFromServerMeshes(params: {
   const layers = new Set<string>();
 
   params.meshes.forEach((m, idx) => {
-    const pos = new Float32Array(m.positions);
+    const rawPos = new Float32Array(m.positions);
+    if (rawPos.length < 9) return;
+    const rawNorm = m.normals.length === rawPos.length ? new Float32Array(m.normals) : undefined;
+    const { positions: pos, normals: norm } = sanitizeTriangleMesh(rawPos, rawNorm);
     if (pos.length < 9) return;
-    const norm =
-      m.normals.length === pos.length
-        ? new Float32Array(m.normals)
-        : computeTriangleNormals(pos);
     const wire = m.wireSegments ? new Float32Array(m.wireSegments) : undefined;
     const cBox = computeBounds(pos);
     const cls = classifyComponentFamily(m.name, idx);
@@ -1352,13 +1451,419 @@ export function parseSTEPorIFC(text: string, filename: string, format: 'STEP' | 
     return ptById.get(id) ?? null;
   };
 
-  // Extract genuine B-Rep faces from STEP (ADVANCED_FACE -> EDGE_LOOP) and IFC (IFCFACE -> IFCFACEOUTERBOUND -> IFCPOLYLOOP)
-  const facePositions: number[] = [];
-  const wireList: number[] = [];
+  const parseDirection3 = (args: string): [number, number, number] | null => {
+    const raw = parsePoint3(args);
+    if (!raw) return null;
+    const len = Math.hypot(raw[0], raw[1], raw[2]);
+    if (len < 1e-8) return null;
+    return [raw[0] / len, raw[1] / len, raw[2] / len];
+  };
 
-  for (const [, ent] of entities.entries()) {
-    if (ent.type !== 'ADVANCED_FACE' && ent.type !== 'FACE_SURFACE' && ent.type !== 'IFCFACE') continue;
+  const resolvePlacement3D = (
+    id: number
+  ): { origin: [number, number, number]; zAxis: [number, number, number]; xAxis: [number, number, number] } | null => {
+    const ent = entities.get(id);
+    if (!ent || ent.type !== 'AXIS2_PLACEMENT_3D') return null;
+    const r = refs(ent.args);
+    const origin = (r[0] ? ptById.get(r[0]) : null) ?? [0, 0, 0];
+    const zEnt = r[1] ? entities.get(r[1]) : undefined;
+    const xEnt = r[2] ? entities.get(r[2]) : undefined;
+    const zAxis = (zEnt?.type === 'DIRECTION' ? parseDirection3(zEnt.args) : null) ?? [0, 1, 0];
+    let xAxis = (xEnt?.type === 'DIRECTION' ? parseDirection3(xEnt.args) : null) ?? [1, 0, 0];
+    // Gram-Schmidt orthonormalize xAxis against zAxis
+    const dotXZ = xAxis[0] * zAxis[0] + xAxis[1] * zAxis[1] + xAxis[2] * zAxis[2];
+    xAxis = [xAxis[0] - dotXZ * zAxis[0], xAxis[1] - dotXZ * zAxis[1], xAxis[2] - dotXZ * zAxis[2]];
+    const xLen = Math.hypot(xAxis[0], xAxis[1], xAxis[2]);
+    if (xLen < 1e-6) {
+      xAxis = Math.abs(zAxis[0]) < 0.9 ? [1, 0, 0] : [0, 0, 1];
+      const d = xAxis[0] * zAxis[0] + xAxis[1] * zAxis[1] + xAxis[2] * zAxis[2];
+      xAxis = [xAxis[0] - d * zAxis[0], xAxis[1] - d * zAxis[1], xAxis[2] - d * zAxis[2]];
+      const xl2 = Math.hypot(xAxis[0], xAxis[1], xAxis[2]) || 1;
+      xAxis = [xAxis[0] / xl2, xAxis[1] / xl2, xAxis[2] / xl2];
+    } else {
+      xAxis = [xAxis[0] / xLen, xAxis[1] / xLen, xAxis[2] / xLen];
+    }
+    return { origin, zAxis, xAxis };
+  };
+
+  const sampleCircleEdge = (
+    circleId: number,
+    pStart: [number, number, number] | null,
+    pEnd: [number, number, number] | null,
+    sense: boolean
+  ): [number, number, number][] | null => {
+    const circEnt = entities.get(circleId);
+    if (!circEnt || circEnt.type !== 'CIRCLE') return null;
+    const cRefs = refs(circEnt.args);
+    const plc = cRefs[0] ? resolvePlacement3D(cRefs[0]) : null;
+    const commaNum = /,\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*$/.exec(circEnt.args.trim());
+    const radius = commaNum ? parseFloat(commaNum[1]) * unitScale : NaN;
+    if (!plc || !Number.isFinite(radius) || radius <= 1e-6) return null;
+
+    const { origin, zAxis, xAxis } = plc;
+    const yAxis: [number, number, number] = [
+      zAxis[1] * xAxis[2] - zAxis[2] * xAxis[1],
+      zAxis[2] * xAxis[0] - zAxis[0] * xAxis[2],
+      zAxis[0] * xAxis[1] - zAxis[1] * xAxis[0],
+    ];
+    const angleOf = (pt: [number, number, number]): number => {
+      const dx = pt[0] - origin[0];
+      const dy = pt[1] - origin[1];
+      const dz = pt[2] - origin[2];
+      return Math.atan2(dx * yAxis[0] + dy * yAxis[1] + dz * yAxis[2], dx * xAxis[0] + dy * xAxis[1] + dz * xAxis[2]);
+    };
+
+    const pts: [number, number, number][] = [];
+    const distEnds = pStart && pEnd ? Math.hypot(pEnd[0] - pStart[0], pEnd[1] - pStart[1], pEnd[2] - pStart[2]) : 0;
+    if (!pStart || !pEnd || distEnds < 1e-4) {
+      const segs = 20;
+      for (let s = 0; s < segs; s++) {
+        const a = (sense ? 1 : -1) * (s / segs) * Math.PI * 2;
+        const ca = Math.cos(a) * radius;
+        const sa = Math.sin(a) * radius;
+        pts.push([
+          origin[0] + xAxis[0] * ca + yAxis[0] * sa,
+          origin[1] + xAxis[1] * ca + yAxis[1] * sa,
+          origin[2] + xAxis[2] * ca + yAxis[2] * sa,
+        ]);
+      }
+      return pts;
+    }
+
+    const a0 = angleOf(sense ? pStart : pEnd);
+    const a1 = angleOf(sense ? pEnd : pStart);
+    let sweep = a1 - a0;
+    if (sense) {
+      while (sweep <= 1e-4) sweep += Math.PI * 2;
+    } else {
+      while (sweep >= -1e-4) sweep -= Math.PI * 2;
+    }
+    const segs = Math.max(4, Math.min(18, Math.round((Math.abs(sweep) / (Math.PI * 2)) * 24)));
+    for (let s = 0; s < segs; s++) {
+      const a = a0 + (sweep * s) / segs;
+      const ca = Math.cos(a) * radius;
+      const sa = Math.sin(a) * radius;
+      pts.push([
+        origin[0] + xAxis[0] * ca + yAxis[0] * sa,
+        origin[1] + xAxis[1] * ca + yAxis[1] * sa,
+        origin[2] + xAxis[2] * ca + yAxis[2] * sa,
+      ]);
+    }
+    return pts;
+  };
+
+  const extractLoopPoints3D = (loopId: number, wires: number[]): [number, number, number][] => {
+    const loopEnt = entities.get(loopId);
+    if (!loopEnt) return [];
+    const polyPts: [number, number, number][] = [];
+
+    if (loopEnt.type === 'IFCPOLYLOOP') {
+      for (const ptId of refs(loopEnt.args)) {
+        const pt = ptById.get(ptId);
+        if (pt) polyPts.push(pt);
+      }
+      for (let k = 0; k < polyPts.length; k++) {
+        const a = polyPts[k];
+        const b = polyPts[(k + 1) % polyPts.length];
+        if (a && b) wires.push(a[0], a[1], a[2], b[0], b[1], b[2]);
+      }
+      return polyPts;
+    }
+
+    if (loopEnt.type === 'EDGE_LOOP') {
+      const oeIds = refs(loopEnt.args);
+      for (const oeId of oeIds) {
+        const oeEnt = entities.get(oeId);
+        if (!oeEnt) continue;
+        const ecIds = oeEnt.type === 'ORIENTED_EDGE' ? refs(oeEnt.args) : [oeId];
+        const sense = oeEnt.type === 'ORIENTED_EDGE' ? !/\.F\./i.test(oeEnt.args) : true;
+        for (const ecId of ecIds) {
+          const ecEnt = entities.get(ecId);
+          if (!ecEnt || ecEnt.type !== 'EDGE_CURVE') continue;
+          const ecRefs = refs(ecEnt.args);
+          const vStart = ecRefs[0] ? resolveVertexPoint(ecRefs[0]) : null;
+          const vEnd = ecRefs[1] ? resolveVertexPoint(ecRefs[1]) : null;
+          const curvePts = ecRefs[2] ? sampleCircleEdge(ecRefs[2], vStart, vEnd, sense) : null;
+          if (curvePts && curvePts.length >= 2) {
+            for (let k = 0; k < curvePts.length; k++) {
+              polyPts.push(curvePts[k]);
+              const nxt = curvePts[(k + 1) % curvePts.length];
+              if (k + 1 < curvePts.length || (vStart && vEnd)) {
+                const segEnd = k + 1 < curvePts.length ? nxt : sense ? vEnd! : vStart!;
+                wires.push(
+                  curvePts[k][0], curvePts[k][1], curvePts[k][2],
+                  segEnd[0], segEnd[1], segEnd[2]
+                );
+              }
+            }
+          } else {
+            const pA = sense ? vStart : vEnd;
+            const pB = sense ? vEnd : vStart;
+            if (pA) polyPts.push(pA);
+            if (pA && pB) {
+              wires.push(pA[0], pA[1], pA[2], pB[0], pB[1], pB[2]);
+            }
+          }
+        }
+      }
+    }
+    return polyPts;
+  };
+
+  const triangulateFace3DWithHoles = (
+    outerPts: [number, number, number][],
+    holeLoops: [number, number, number][][],
+    flipFaceNormal: boolean,
+    outTris: number[]
+  ) => {
+    if (outerPts.length < 3) return;
+    // Compute Newell plane normal & centroid
+    let nx = 0, ny = 0, nz = 0;
+    let cx = 0, cy = 0, cz = 0;
+    for (let i = 0; i < outerPts.length; i++) {
+      const a = outerPts[i];
+      const b = outerPts[(i + 1) % outerPts.length];
+      nx += (a[1] - b[1]) * (a[2] + b[2]);
+      ny += (a[2] - b[2]) * (a[0] + b[0]);
+      nz += (a[0] - b[0]) * (a[1] + b[1]);
+      cx += a[0];
+      cy += a[1];
+      cz += a[2];
+    }
+    const nLen = Math.hypot(nx, ny, nz);
+    if (nLen < 1e-8) return;
+    let fn: [number, number, number] = [nx / nLen, ny / nLen, nz / nLen];
+    if (flipFaceNormal) fn = [-fn[0], -fn[1], -fn[2]];
+    const origin: [number, number, number] = [
+      cx / outerPts.length,
+      cy / outerPts.length,
+      cz / outerPts.length,
+    ];
+
+    // Tangent basis (uAxis, vAxis) on best-fit Newell plane
+    const refVec: [number, number, number] = Math.abs(fn[0]) < 0.85 ? [1, 0, 0] : [0, 1, 0];
+    let ux = fn[1] * refVec[2] - fn[2] * refVec[1];
+    let uy = fn[2] * refVec[0] - fn[0] * refVec[2];
+    let uz = fn[0] * refVec[1] - fn[1] * refVec[0];
+    const uLen = Math.hypot(ux, uy, uz) || 1;
+    ux /= uLen; uy /= uLen; uz /= uLen;
+    const vx = fn[1] * uz - fn[2] * uy;
+    const vy = fn[2] * ux - fn[0] * uz;
+    const vz = fn[0] * uy - fn[1] * ux;
+
+    const project2D = (p: [number, number, number]): [number, number] => {
+      const dx = p[0] - origin[0];
+      const dy = p[1] - origin[1];
+      const dz = p[2] - origin[2];
+      return [dx * ux + dy * uy + dz * uz, dx * vx + dy * vy + dz * vz];
+    };
+
+    const outer2D = outerPts.map(project2D);
+    if (polygonSignedArea2D(outer2D) < 0) {
+      outer2D.reverse();
+    }
+
+    // Bridge-merge coplanar inner hole loops into outer boundary so bores stay open
+    let merged2D: [number, number][] = outer2D;
+    let merged3D: [number, number, number][] = merged2D.map(([u, v]) => [
+      origin[0] + u * ux + v * vx,
+      origin[1] + u * uy + v * vy,
+      origin[2] + u * uz + v * vz,
+    ]);
+
+    for (const hole of holeLoops) {
+      if (hole.length < 3) continue;
+      const hole2D = hole.map(project2D);
+      if (polygonSignedArea2D(hole2D) > 0) {
+        hole2D.reverse(); // clockwise for inner holes
+      }
+      // Eberly hole-bridging: find rightmost hole vertex M, cast +U ray to closest outer edge intersection I,
+      // select visible outer vertex P (handling reflex blockers inside triangle M-I-P), fallback to nearest vertex.
+      let hBest = 0;
+      for (let i = 1; i < hole2D.length; i++) {
+        if (hole2D[i][0] > hole2D[hBest][0]) hBest = i;
+      }
+      const mPt = hole2D[hBest];
+      let bestRayU = Infinity;
+      let hitEdgeEnd = -1;
+      for (let i = 0; i < merged2D.length; i++) {
+        const j = (i + 1) % merged2D.length;
+        const v0 = merged2D[i];
+        const v1 = merged2D[j];
+        if ((v0[1] <= mPt[1] && v1[1] > mPt[1]) || (v1[1] <= mPt[1] && v0[1] > mPt[1])) {
+          const t = (mPt[1] - v0[1]) / (v1[1] - v0[1]);
+          const uHit = v0[0] + t * (v1[0] - v0[0]);
+          if (uHit >= mPt[0] - 1e-6 && uHit < bestRayU) {
+            bestRayU = uHit;
+            hitEdgeEnd = v0[0] >= v1[0] ? i : j;
+          }
+        }
+      }
+      let oBest = 0;
+      if (hitEdgeEnd >= 0) {
+        oBest = hitEdgeEnd;
+        const pVert = merged2D[hitEdgeEnd];
+        const iPt: [number, number] = [bestRayU, mPt[1]];
+        let bestScore = Infinity;
+        for (let i = 0; i < merged2D.length; i++) {
+          if (i === hitEdgeEnd) continue;
+          const v = merged2D[i];
+          if (v[0] >= mPt[0] - 1e-6 && pointInTriangle2D(v, mPt, iPt, pVert)) {
+            const ang = Math.abs(Math.atan2(v[1] - mPt[1], v[0] - mPt[0]));
+            const dist = Math.hypot(v[0] - mPt[0], v[1] - mPt[1]);
+            const score = ang * 1000 + dist;
+            if (score < bestScore) {
+              bestScore = score;
+              oBest = i;
+            }
+          }
+        }
+      } else {
+        let oDist = Infinity;
+        for (let i = 0; i < merged2D.length; i++) {
+          const d = Math.hypot(merged2D[i][0] - mPt[0], merged2D[i][1] - mPt[1]);
+          if (d < oDist) {
+            oDist = d;
+            oBest = i;
+          }
+        }
+      }
+      const next2D: [number, number][] = [
+        ...merged2D.slice(0, oBest + 1),
+        ...hole2D.slice(hBest),
+        ...hole2D.slice(0, hBest + 1),
+        merged2D[oBest],
+        ...merged2D.slice(oBest + 1),
+      ];
+      merged2D = next2D;
+      merged3D = merged2D.map(([u, v]) => [
+        origin[0] + u * ux + v * vx,
+        origin[1] + u * uy + v * vy,
+        origin[2] + u * uz + v * vz,
+      ]);
+    }
+
+    // Deduplicate only consecutive near-identical vertices (tiny tolerance safe for 4mm parts)
+    const clean2D: [number, number][] = [];
+    const clean3D: [number, number, number][] = [];
+    for (let i = 0; i < merged2D.length; i++) {
+      const p = merged2D[i];
+      const prev = clean2D[clean2D.length - 1];
+      if (!prev || Math.hypot(p[0] - prev[0], p[1] - prev[1]) > 1e-4) {
+        clean2D.push(p);
+        clean3D.push(merged3D[i]);
+      }
+    }
+    if (clean2D.length < 3) return;
+
+    const indices = clean2D.map((_, idx) => idx);
+    const tris: [number, number, number][] = [];
+    let guard = 0;
+    while (indices.length > 3 && guard < clean2D.length * 4) {
+      let clipped = false;
+      for (let k = 0; k < indices.length; k++) {
+        const iPrev = indices[(k - 1 + indices.length) % indices.length];
+        const iCurr = indices[k];
+        const iNext = indices[(k + 1) % indices.length];
+        const a = clean2D[iPrev];
+        const b = clean2D[iCurr];
+        const c = clean2D[iNext];
+        const cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        if (cross <= 1e-8) continue;
+        let containsOther = false;
+        for (let m = 0; m < indices.length; m++) {
+          const idxTest = indices[m];
+          if (idxTest === iPrev || idxTest === iCurr || idxTest === iNext) continue;
+          const ptTest = clean2D[idxTest];
+          if (
+            Math.hypot(ptTest[0] - a[0], ptTest[1] - a[1]) < 1e-5 ||
+            Math.hypot(ptTest[0] - b[0], ptTest[1] - b[1]) < 1e-5 ||
+            Math.hypot(ptTest[0] - c[0], ptTest[1] - c[1]) < 1e-5
+          ) {
+            continue;
+          }
+          if (pointInTriangle2D(ptTest, a, b, c)) {
+            containsOther = true;
+            break;
+          }
+        }
+        if (!containsOther) {
+          tris.push([iPrev, iCurr, iNext]);
+          indices.splice(k, 1);
+          clipped = true;
+          break;
+        }
+      }
+      if (!clipped) break;
+      guard++;
+    }
+    if (indices.length === 3) {
+      tris.push([indices[0], indices[1], indices[2]]);
+    } else if (tris.length === 0 && clean3D.length >= 3 && holeLoops.length === 0) {
+      for (let k = 1; k < clean3D.length - 1; k++) {
+        tris.push([0, k, k + 1]);
+      }
+    }
+
+    for (const [i0, i1, i2] of tris) {
+      const p0 = clean3D[i0];
+      const p1 = clean3D[i1];
+      const p2 = clean3D[i2];
+      // Verify triangle winding matches Newell normal `fn`
+      const ux0 = p1[0] - p0[0], uy0 = p1[1] - p0[1], uz0 = p1[2] - p0[2];
+      const vx0 = p2[0] - p0[0], vy0 = p2[1] - p0[1], vz0 = p2[2] - p0[2];
+      const tnx = uy0 * vz0 - uz0 * vy0;
+      const tny = uz0 * vx0 - ux0 * vz0;
+      const tnz = ux0 * vy0 - uy0 * vx0;
+      if (tnx * fn[0] + tny * fn[1] + tnz * fn[2] < 0) {
+        outTris.push(p0[0], p0[1], p0[2], p2[0], p2[1], p2[2], p1[0], p1[1], p1[2]);
+      } else {
+        outTris.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2]);
+      }
+    }
+  };
+
+  // Group faces by MANIFOLD_SOLID_BREP / CLOSED_SHELL when multiple solids exist
+  const faceToGroup = new Map<number, string>();
+  const solidGroups: { name: string; faceIds: number[] }[] = [];
+  const collectShellFaces = (shellId: number): number[] => {
+    const sEnt = entities.get(shellId);
+    if (!sEnt) return [];
+    if (sEnt.type === 'ADVANCED_FACE' || sEnt.type === 'FACE_SURFACE' || sEnt.type === 'IFCFACE') {
+      return [shellId];
+    }
+    const faces: number[] = [];
+    for (const r of refs(sEnt.args)) {
+      const sub = entities.get(r);
+      if (sub && (sub.type === 'ADVANCED_FACE' || sub.type === 'FACE_SURFACE' || sub.type === 'IFCFACE')) {
+        faces.push(r);
+      }
+    }
+    return faces;
+  };
+  for (const [id, ent] of entities.entries()) {
+    if (ent.type === 'MANIFOLD_SOLID_BREP') {
+      const nmMatch = /^\s*'([^']+)'/.exec(ent.args);
+      const sName = nmMatch?.[1]?.trim() || `Solid_${id}`;
+      const fIds: number[] = [];
+      for (const sr of refs(ent.args)) {
+        fIds.push(...collectShellFaces(sr));
+      }
+      if (fIds.length > 0) {
+        solidGroups.push({ name: sName, faceIds: fIds });
+        for (const fid of fIds) faceToGroup.set(fid, sName);
+      }
+    }
+  }
+
+  const processFaceEntity = (faceId: number, outTris: number[], outWires: number[]) => {
+    const ent = entities.get(faceId);
+    if (!ent || (ent.type !== 'ADVANCED_FACE' && ent.type !== 'FACE_SURFACE' && ent.type !== 'IFCFACE')) return;
     const faceRefs = refs(ent.args);
+    const reverseFace = /,\s*\.F\.\s*$/i.test(ent.args.trim());
+    const outerLoops: [number, number, number][][] = [];
+    const holeLoops: [number, number, number][][] = [];
+
     for (const boundId of faceRefs) {
       const boundEnt = entities.get(boundId);
       if (
@@ -1369,57 +1874,40 @@ export function parseSTEPorIFC(text: string, filename: string, format: 'STEP' | 
       ) {
         continue;
       }
+      const isHole = boundEnt.type === 'FACE_BOUND' || boundEnt.type === 'IFCFACEBOUND';
       const loopIds =
         boundEnt.type === 'EDGE_LOOP' || boundEnt.type === 'IFCPOLYLOOP'
           ? [boundId]
           : refs(boundEnt.args);
-
       for (const loopId of loopIds) {
-        const loopEnt = entities.get(loopId);
-        if (!loopEnt) continue;
-        const polyPts: [number, number, number][] = [];
-
-        if (loopEnt.type === 'IFCPOLYLOOP') {
-          for (const ptId of refs(loopEnt.args)) {
-            const pt = ptById.get(ptId);
-            if (pt) polyPts.push(pt);
-          }
-          for (let k = 0; k < polyPts.length; k++) {
-            const a = polyPts[k];
-            const b = polyPts[(k + 1) % polyPts.length];
-            if (a && b) wireList.push(a[0], a[1], a[2], b[0], b[1], b[2]);
-          }
-        } else if (loopEnt.type === 'EDGE_LOOP') {
-          const oeIds = refs(loopEnt.args);
-          for (const oeId of oeIds) {
-            const oeEnt = entities.get(oeId);
-            if (!oeEnt) continue;
-            const ecIds = oeEnt.type === 'ORIENTED_EDGE' ? refs(oeEnt.args) : [oeId];
-            const sense = oeEnt.type === 'ORIENTED_EDGE' ? !/\.F\./i.test(oeEnt.args) : true;
-            for (const ecId of ecIds) {
-              const ecEnt = entities.get(ecId);
-              if (!ecEnt || ecEnt.type !== 'EDGE_CURVE') continue;
-              const ecRefs = refs(ecEnt.args);
-              const vStart = ecRefs[0] ? resolveVertexPoint(ecRefs[0]) : null;
-              const vEnd = ecRefs[1] ? resolveVertexPoint(ecRefs[1]) : null;
-              const chosen = sense ? vStart : vEnd;
-              if (chosen) polyPts.push(chosen);
-              if (vStart && vEnd) {
-                wireList.push(vStart[0], vStart[1], vStart[2], vEnd[0], vEnd[1], vEnd[2]);
-              }
-            }
-          }
-        }
-
-        if (polyPts.length >= 3) {
-          const p0 = polyPts[0];
-          for (let k = 1; k < polyPts.length - 1; k++) {
-            const p1 = polyPts[k];
-            const p2 = polyPts[k + 1];
-            facePositions.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2]);
-          }
+        const pts3D = extractLoopPoints3D(loopId, outWires);
+        if (pts3D.length >= 3) {
+          if (isHole) holeLoops.push(pts3D);
+          else outerLoops.push(pts3D);
         }
       }
+    }
+
+    if (outerLoops.length > 0) {
+      for (let oi = 0; oi < outerLoops.length; oi++) {
+        triangulateFace3DWithHoles(
+          outerLoops[oi],
+          oi === 0 ? holeLoops : [],
+          reverseFace,
+          outTris
+        );
+      }
+    }
+  };
+
+  // Extract genuine B-Rep faces grouped by solid or single loose assembly
+  const looseFaceIds: number[] = [];
+  for (const [id, ent] of entities.entries()) {
+    if (
+      (ent.type === 'ADVANCED_FACE' || ent.type === 'FACE_SURFACE' || ent.type === 'IFCFACE') &&
+      !faceToGroup.has(id)
+    ) {
+      looseFaceIds.push(id);
     }
   }
 
@@ -1445,59 +1933,106 @@ export function parseSTEPorIFC(text: string, filename: string, format: 'STEP' | 
     layers: Array.from(extractedNames),
   });
 
+  const rawNamesList = Array.from(extractedNames);
+  const compList: CadComponentPart[] = [];
+  const allFacePositions: number[] = [];
+  const allWireList: number[] = [];
+
+  const groupsToBuild =
+    solidGroups.length > 0
+      ? [...solidGroups, ...(looseFaceIds.length > 0 ? [{ name: rawNamesList[0] || filename.replace(/\.[^.]+$/, ''), faceIds: looseFaceIds }] : [])]
+      : [{ name: rawNamesList[0] || filename.replace(/\.[^.]+$/, ''), faceIds: looseFaceIds }];
+
+  groupsToBuild.forEach((grp, idx) => {
+    const grpTris: number[] = [];
+    const grpWires: number[] = [];
+    for (const fid of grp.faceIds) {
+      processFaceEntity(fid, grpTris, grpWires);
+    }
+    if (grpTris.length < 9) return;
+    const { positions: pPos, normals: pNorm } = sanitizeTriangleMesh(new Float32Array(grpTris));
+    if (pPos.length < 9) return;
+    const pWires = new Float32Array(grpWires);
+    const pBox = computeBounds(pPos);
+    const cls = classifyComponentFamily(grp.name, idx);
+    for (let k = 0; k < pPos.length; k++) allFacePositions.push(pPos[k]);
+    for (let k = 0; k < pWires.length; k++) allWireList.push(pWires[k]);
+    compList.push({
+      id: `COMP-${compList.length + 1}`,
+      name: grp.name,
+      family: cls.family,
+      subFamily: cls.subFamily,
+      maskColorHex: cls.maskColorHex,
+      inferredMaterial: cls.inferredMaterial,
+      center: [
+        (pBox.min[0] + pBox.max[0]) / 2,
+        (pBox.min[1] + pBox.max[1]) / 2,
+        (pBox.min[2] + pBox.max[2]) / 2,
+      ],
+      size: pBox.size,
+      positions: pPos,
+      normals: pNorm,
+      wireSegments: pWires,
+      triangleCount: Math.floor(pPos.length / 9),
+      sourceLayer: format === 'IFC' ? 'IFC4_STRUCTURAL' : grp.name,
+    });
+  });
+
   // If no explicit ADVANCED_FACE polygons were present (e.g. minimal point-set snippet),
   // build a faithful multi-slice hull strictly from actual CARTESIAN_POINTs.
-  let finalPos = new Float32Array(facePositions);
-  let finalWires = new Float32Array(wireList);
+  let finalPos: Float32Array = new Float32Array(allFacePositions);
+  let finalWires: Float32Array = new Float32Array(allWireList);
   if (finalPos.length < 9 && allPts.length >= 4) {
     const hull = buildMultiSliceHullTriangles(allPts);
-    finalPos = new Float32Array(hull.positions);
+    const sanitizedHull = sanitizeTriangleMesh(hull.positions);
+    finalPos = sanitizedHull.positions;
     if (finalWires.length === 0) finalWires = new Float32Array(hull.wireSegments);
   }
 
-  const finalNorm = computeTriangleNormals(finalPos);
-  const rawNamesList = Array.from(extractedNames);
+  const { positions: cleanPos, normals: finalNorm } = sanitizeTriangleMesh(finalPos);
   const compName = rawNamesList[0] || filename.replace(/\.[^.]+$/, '');
   const cls = classifyComponentFamily(compName, 0);
-  const bbox = computeBounds(finalPos.length > 0 ? finalPos : finalWires);
+  const bbox = computeBounds(cleanPos.length > 0 ? cleanPos : finalWires);
 
   const components: CadComponentPart[] =
-    finalPos.length >= 9
-      ? [
-          {
-            id: 'COMP-1',
-            name: compName,
-            family: cls.family,
-            subFamily: cls.subFamily,
-            maskColorHex: cls.maskColorHex,
-            inferredMaterial: cls.inferredMaterial,
-            center: [
-              (bbox.min[0] + bbox.max[0]) / 2,
-              (bbox.min[1] + bbox.max[1]) / 2,
-              (bbox.min[2] + bbox.max[2]) / 2,
-            ],
-            size: bbox.size,
-            positions: finalPos,
-            normals: finalNorm,
-            wireSegments: finalWires,
-            triangleCount: Math.floor(finalPos.length / 9),
-            sourceLayer: format === 'IFC' ? 'IFC4_STRUCTURAL' : 'STEP_BREP',
-          },
-        ]
-      : [];
+    compList.length > 0
+      ? compList
+      : cleanPos.length >= 9
+        ? [
+            {
+              id: 'COMP-1',
+              name: compName,
+              family: cls.family,
+              subFamily: cls.subFamily,
+              maskColorHex: cls.maskColorHex,
+              inferredMaterial: cls.inferredMaterial,
+              center: [
+                (bbox.min[0] + bbox.max[0]) / 2,
+                (bbox.min[1] + bbox.max[1]) / 2,
+                (bbox.min[2] + bbox.max[2]) / 2,
+              ],
+              size: bbox.size,
+              positions: cleanPos,
+              normals: finalNorm,
+              wireSegments: finalWires,
+              triangleCount: Math.floor(cleanPos.length / 9),
+              sourceLayer: format === 'IFC' ? 'IFC4_STRUCTURAL' : 'STEP_BREP',
+            },
+          ]
+        : [];
 
   return {
     id: `imp-${Date.now()}`,
     filename,
     format,
-    positions: finalPos,
+    positions: cleanPos,
     normals: finalNorm,
     wireSegments: finalWires,
-    triangleCount: Math.floor(finalPos.length / 9),
+    triangleCount: Math.floor(cleanPos.length / 9),
     entityCount: allPts.length,
     layers: rawNamesList.length > 0 ? rawNamesList : [format === 'IFC' ? 'IFC4_STRUCTURAL' : 'STEP_BREP'],
     boundingBox: bbox,
-    notes: `${format} B-Rep analisado fielmente (${allPts.length} pontos · ${Math.floor(finalPos.length / 9)} triângulos)`,
+    notes: `${format} B-Rep analisado fielmente (${allPts.length} pontos · ${Math.floor(cleanPos.length / 9)} triângulos)`,
     components,
     detectedProfile,
   };
@@ -2426,17 +2961,64 @@ function buildHeightmapReliefTriangles(
   const cellD = depthZMm / rows;
   const halfW = widthMm / 2;
   const halfD = depthZMm / 2;
-  const baseHeight = Math.max(2.5, maxHeightMm * 0.16);
+  const baseHeight = Math.max(3.5, maxHeightMm * 0.24);
   const out: number[] = [];
 
   const isFg = (c: number, r: number): boolean => {
     if (c < 0 || r < 0 || c >= cols || r >= rows) return false;
     return foregroundMask[r * cols + c] === 1;
   };
-  const hAt = (c: number, r: number): number => {
-    if (!isFg(c, r)) return 0;
-    return baseHeight + depths[r * cols + c] * Math.max(4, maxHeightMm - baseHeight);
-  };
+
+  // Smooth foreground cell heights to eliminate blocky voxel spikes from specular highlights/decals
+  const rawHeights = new Float32Array(cols * rows);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (isFg(c, r)) {
+        rawHeights[r * cols + c] = baseHeight + depths[r * cols + c] * Math.max(4, maxHeightMm - baseHeight);
+      }
+    }
+  }
+  const smoothHeights = new Float32Array(cols * rows);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (!isFg(c, r)) continue;
+      let sum = 0;
+      let wSum = 0;
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          const nc = c + dc;
+          const nr = r + dr;
+          if (!isFg(nc, nr)) continue;
+          const w = dr === 0 && dc === 0 ? 4 : dr === 0 || dc === 0 ? 2 : 1;
+          sum += rawHeights[nr * cols + nc] * w;
+          wSum += w;
+        }
+      }
+      smoothHeights[r * cols + c] = wSum > 0 ? sum / wSum : rawHeights[r * cols + c];
+    }
+  }
+
+  // Shared corner vertex heights across (cols + 1) x (rows + 1) grid for continuous smooth relief
+  const cornerH = new Float32Array((cols + 1) * (rows + 1));
+  for (let vr = 0; vr <= rows; vr++) {
+    for (let vc = 0; vc <= cols; vc++) {
+      let sum = 0;
+      let cnt = 0;
+      for (const dr of [-1, 0]) {
+        for (const dc of [-1, 0]) {
+          const cr = vr + dr;
+          const cc = vc + dc;
+          if (isFg(cc, cr)) {
+            sum += smoothHeights[cr * cols + cc];
+            cnt++;
+          }
+        }
+      }
+      cornerH[vr * (cols + 1) + vc] = cnt > 0 ? sum / cnt : baseHeight;
+    }
+  }
+
+  const vH = (vc: number, vr: number) => cornerH[vr * (cols + 1) + vc];
 
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
@@ -2445,36 +3027,36 @@ function buildHeightmapReliefTriangles(
       const x1 = x0 + cellW;
       const z0 = -halfD + r * cellD;
       const z1 = z0 + cellD;
-      const yTop = hAt(c, r);
+      const y00 = vH(c, r);
+      const y10 = vH(c + 1, r);
+      const y11 = vH(c + 1, r + 1);
+      const y01 = vH(c, r + 1);
       const yBot = 0;
 
-      // Top face
-      out.push(x0, yTop, z0, x0, yTop, z1, x1, yTop, z1);
-      out.push(x0, yTop, z0, x1, yTop, z1, x1, yTop, z0);
+      // Smooth continuous top surface (CCW looking from +Y -> normal +Y)
+      out.push(x0, y00, z0, x0, y01, z1, x1, y11, z1);
+      out.push(x0, y00, z0, x1, y11, z1, x1, y10, z0);
 
-      // Bottom face
+      // Clean flat bottom face (normal -Y)
       out.push(x0, yBot, z0, x1, yBot, z1, x0, yBot, z1);
       out.push(x0, yBot, z0, x1, yBot, z0, x1, yBot, z1);
 
-      // Vertical skirts where neighbor is background or lower
-      const sides: { nc: number; nr: number; pA: [number, number]; pB: [number, number] }[] = [
-        { nc: c - 1, nr: r, pA: [x0, z0], pB: [x0, z1] },
-        { nc: c + 1, nr: r, pA: [x1, z1], pB: [x1, z0] },
-        { nc: c, nr: r - 1, pA: [x1, z0], pB: [x0, z0] },
-        { nc: c, nr: r + 1, pA: [x0, z1], pB: [x1, z1] },
-      ];
-      for (const s of sides) {
-        const nh = hAt(s.nc, s.nr);
-        if (yTop > nh + 0.25) {
-          out.push(
-            s.pA[0], nh, s.pA[1],
-            s.pB[0], nh, s.pB[1],
-            s.pB[0], yTop, s.pB[1],
-            s.pA[0], nh, s.pA[1],
-            s.pB[0], yTop, s.pB[1],
-            s.pA[0], yTop, s.pA[1]
-          );
-        }
+      // Vertical perimeter walls ONLY along foreground/background boundary
+      if (!isFg(c - 1, r)) {
+        out.push(x0, yBot, z0, x0, yBot, z1, x0, y01, z1);
+        out.push(x0, yBot, z0, x0, y01, z1, x0, y00, z0);
+      }
+      if (!isFg(c + 1, r)) {
+        out.push(x1, yBot, z1, x1, yBot, z0, x1, y10, z0);
+        out.push(x1, yBot, z1, x1, y10, z0, x1, y11, z1);
+      }
+      if (!isFg(c, r - 1)) {
+        out.push(x1, yBot, z0, x0, yBot, z0, x0, y00, z0);
+        out.push(x1, yBot, z0, x0, y00, z0, x1, y10, z0);
+      }
+      if (!isFg(c, r + 1)) {
+        out.push(x0, yBot, z1, x1, yBot, z1, x1, y11, z1);
+        out.push(x0, yBot, z1, x1, y11, z1, x0, y01, z1);
       }
     }
   }
@@ -2535,6 +3117,7 @@ export function buildCadModelFromVisionAndPixels(params: {
 
   const components: CadComponentPart[] = [];
   const combinedPositions: number[] = [];
+  const combinedNormals: number[] = [];
 
   const useRelief =
     Boolean(reliefGrid) &&
@@ -2546,12 +3129,13 @@ export function buildCadModelFromVisionAndPixels(params: {
     const wMm = Math.max(60, Math.min(320, blueprint.overallDimensionsMm.width || 180));
     const dMm = wMm / Math.max(0.25, Math.min(4, reliefGrid.aspectRatio || 1));
     const hMm = Math.max(12, Math.min(60, blueprint.overallDimensionsMm.depth || 26));
-    const reliefPos = buildHeightmapReliefTriangles(reliefGrid, wMm, dMm, hMm);
+    const rawReliefPos = buildHeightmapReliefTriangles(reliefGrid, wMm, dMm, hMm);
+    const { positions: reliefPos, normals: rNorm } = sanitizeTriangleMesh(rawReliefPos, undefined, 48);
     if (reliefPos.length > 0) {
-      const rNorm = computeTriangleNormals(reliefPos);
       const rBox = computeBounds(reliefPos);
       const cls = classifyComponentFamily(blueprint.partName || filename, 0);
       for (let k = 0; k < reliefPos.length; k++) combinedPositions.push(reliefPos[k]);
+      for (let k = 0; k < rNorm.length; k++) combinedNormals.push(rNorm[k]);
       components.push({
         id: 'COMP-1',
         name: `${blueprint.partName} (Contorno 3D Fiel)`,
@@ -2585,24 +3169,25 @@ export function buildCadModelFromVisionAndPixels(params: {
       // Offset y cleanly above relief base if relief was already generated as COMP-1
       const yPos = useRelief ? cy + Math.max(8, (blueprint.overallDimensionsMm.depth || 20) * 0.6) : cy;
 
-      let triPos: Float32Array;
+      let rawTriPos: Float32Array;
       if (comp.shape === 'cylinder-y') {
-        triPos = buildCylinderTriangles(cx, yPos, cz, Math.min(sx, sz) / 2, sy, 'y');
+        rawTriPos = buildCylinderTriangles(cx, yPos, cz, Math.min(sx, sz) / 2, sy, 'y');
       } else if (comp.shape === 'cylinder-x') {
-        triPos = buildCylinderTriangles(cx, yPos, cz, Math.min(sy, sz) / 2, sx, 'x');
+        rawTriPos = buildCylinderTriangles(cx, yPos, cz, Math.min(sy, sz) / 2, sx, 'x');
       } else if (comp.shape === 'cylinder-z') {
-        triPos = buildCylinderTriangles(cx, yPos, cz, Math.min(sx, sy) / 2, sz, 'z');
+        rawTriPos = buildCylinderTriangles(cx, yPos, cz, Math.min(sx, sy) / 2, sz, 'z');
       } else if (comp.shape === 'ring') {
         const outerR = Math.max(sx, sz) / 2;
-        triPos = buildRingTriangles(cx, yPos, cz, outerR, outerR * 0.52, sy, 'y');
+        rawTriPos = buildRingTriangles(cx, yPos, cz, outerR, outerR * 0.52, sy, 'y');
       } else {
-        triPos = buildBoxTriangles(cx, yPos, cz, sx, sy, sz);
+        rawTriPos = buildBoxTriangles(cx, yPos, cz, sx, sy, sz);
       }
 
-      const triNorm = computeTriangleNormals(triPos);
+      const { positions: triPos, normals: triNorm } = sanitizeTriangleMesh(rawTriPos, undefined, 38);
       const cBox = computeBounds(triPos);
       const cls = classifyComponentFamily(comp.name, components.length + idx);
       for (let k = 0; k < triPos.length; k++) combinedPositions.push(triPos[k]);
+      for (let k = 0; k < triNorm.length; k++) combinedNormals.push(triNorm[k]);
 
       components.push({
         id: `COMP-${components.length + 1}`,
@@ -2631,8 +3216,10 @@ export function buildCadModelFromVisionAndPixels(params: {
     });
   }
 
-  const positions = new Float32Array(combinedPositions);
-  const normals = computeTriangleNormals(positions);
+  const { positions, normals } = sanitizeTriangleMesh(
+    new Float32Array(combinedPositions),
+    new Float32Array(combinedNormals)
+  );
   const layers = components.map((c) => c.name);
 
   return {

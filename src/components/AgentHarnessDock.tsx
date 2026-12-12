@@ -41,6 +41,7 @@ import type { AgentProviderId } from '../types/cad';
 export interface HarnessProviderEnvStatus {
   id: string;
   envKeyConfigured: boolean;
+  category?: 'qwen-local' | 'gemini-google-auth' | 'llm-api-key';
 }
 
 export interface AgentHarnessDockProps {
@@ -62,6 +63,18 @@ export interface AgentHarnessDockProps {
   customBaseUrls: Record<string, string>;
   onChangeCustomBaseUrl: (providerId: string, baseUrl: string) => void;
   providerEnvStatuses?: HarnessProviderEnvStatus[];
+  googleUserEmail?: string | null;
+  googleAuthBusy?: boolean;
+  onSignInGoogle?: () => Promise<void>;
+  onLogoutGoogle?: () => Promise<void>;
+  localQwenStatus?: {
+    installed: boolean;
+    ragExamplesCount: number;
+    ready: boolean;
+    modelId?: string;
+    modelSizeBytes?: number;
+  } | null;
+  onSyncQwenRag?: () => Promise<string>;
   // PersonaPlex Full-Duplex (Voice + Video + Text) + 3-Tier GPU Router
   personaPlexPlan?: PersonaPlexComputePlan | null;
   personaPlexVoiceActive?: boolean;
@@ -144,6 +157,12 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
   customBaseUrls,
   onChangeCustomBaseUrl,
   providerEnvStatuses = [],
+  googleUserEmail = null,
+  googleAuthBusy = false,
+  onSignInGoogle,
+  onLogoutGoogle,
+  localQwenStatus = null,
+  onSyncQwenRag,
   personaPlexPlan = null,
   personaPlexVoiceActive = false,
   personaPlexVideoActive = false,
@@ -160,6 +179,8 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [promptDraft, setPromptDraft] = useState('');
   const [busy, setBusy] = useState(false);
+  const [ragSyncBusy, setRagSyncBusy] = useState(false);
+  const [ragSyncNotice, setRagSyncNotice] = useState<string | null>(null);
   const [batchBusy, setBatchBusy] = useState(false);
   const [switchingProject, setSwitchingProject] = useState(false);
   const [newProjectModal, setNewProjectModal] = useState(false);
@@ -238,12 +259,37 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
           >
             {title || layerMeta.label}
           </span>
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/12 border border-emerald-400/35 text-[10px] font-mono-tabular text-emerald-200">
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-mono-tabular cursor-pointer transition-colors ${
+              currentEngineMeta.id === 'gemini'
+                ? 'bg-sky-500/12 border-sky-400/40 text-sky-200 hover:bg-sky-500/20'
+                : currentEngineMeta.id === 'qwen'
+                  ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200 hover:bg-emerald-500/25'
+                  : 'bg-emerald-500/12 border-emerald-400/35 text-emerald-200 hover:bg-emerald-500/20'
+            }`}
+            title="Selecionar motor LLM (Qwen Local, Gemini Auth Google ou LLM API Key)"
+          >
             <Cpu className="w-3 h-3 shrink-0" />
             {currentEngineMeta.id === 'local-llm'
-              ? 'Qwen 0.6B + VUC Nativo'
-              : currentEngineMeta.label}
-          </span>
+              ? 'Qwen 0.6B Nativo + VUC'
+              : currentEngineMeta.id === 'qwen'
+                ? `Qwen Local${localQwenStatus?.installed ? ' (GGUF OK)' : ' (:8080/:11434)'}`
+                : currentEngineMeta.id === 'gemini'
+                  ? `Gemini · ${googleUserEmail ? googleUserEmail.split('@')[0] : 'Auth Google'}`
+                  : `${currentEngineMeta.label.split('(')[0].trim()} (API Key)`}
+          </button>
+          {currentEngineMeta.id === 'gemini' && !googleUserEmail && onSignInGoogle && (
+            <button
+              type="button"
+              disabled={googleAuthBusy}
+              onClick={() => void onSignInGoogle()}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500 text-slate-950 font-semibold text-[10px] hover:bg-sky-400 cursor-pointer disabled:opacity-50"
+            >
+              {googleAuthBusy ? 'Conectando...' : 'Entrar Google'}
+            </button>
+          )}
           {personaPlexPlan && (
             <span className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-500/10 border border-cyan-400/35 text-[10px] font-mono-tabular text-cyan-200">
               PersonaPlex · {personaPlexPlan.tierLabel} ({personaPlexPlan.parallelWorkers}w)
@@ -509,6 +555,22 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
                               {item.result.geometryValidation.grasshopperDagValid ? '· GH' : ''}
                             </span>
                           )}
+                          {item.result.runtimeDetails?.googleAuthVerified && (
+                            <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/40 text-[9px] font-mono-tabular text-sky-200">
+                              Google Auth: {item.result.runtimeDetails.googleEmail || 'ativo'}
+                            </span>
+                          )}
+                          {item.result.runtimeDetails?.qwenLocalBackend &&
+                            item.result.runtimeDetails.qwenLocalBackend !== 'embedded' && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/35 text-[9px] font-mono-tabular text-amber-200">
+                                Qwen Local: {item.result.runtimeDetails.qwenLocalBackend}
+                              </span>
+                            )}
+                          {item.result.runtimeDetails?.upstreamError && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-400/30 text-[9px] font-mono-tabular text-amber-200">
+                              {item.result.runtimeDetails.upstreamError}
+                            </span>
+                          )}
                           {item.result.actionsToApply.map((act, idx) => (
                             <span
                               key={`${item.id}-act-${idx}`}
@@ -754,80 +816,213 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
               </button>
             </div>
 
-            <div className="p-4 overflow-y-auto space-y-3 text-xs">
+            <div className="p-4 overflow-y-auto space-y-4 text-xs">
               <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-400/35 text-[11px] text-emerald-200">
-                <strong>Qwen 0.6B Nativo no App:</strong> o núcleo{' '}
-                <strong>Qwen3 0.6B + SimpleTool Harness + Validador VUC</strong> executa
-                localmente sem exigir chave. Provedores externos (Gemini, Claude, GPT, DeepSeek,
-                Grok) utilizam exclusivamente variáveis configuradas nos{' '}
-                <strong>Segredos do Servidor</strong>.
+                <strong>LLM Harness ParametrIX:</strong> escolha entre{' '}
+                <strong>Qwen Local / Nativo Offline</strong>,{' '}
+                <strong>Gemini via Login Auth Google</strong> ou{' '}
+                <strong>Provedores LLM via API Key</strong> (configuradas com segurança nos{' '}
+                <strong>Segredos do Servidor · Settings &gt; Secrets</strong>).
               </div>
 
-              <div className="space-y-2">
-                {HARNESS_OPTIONAL_API_PROVIDERS.map((prov) => {
-                  const isSelected = selectedEngineId === prov.id;
-                  const envStatus = providerEnvStatuses.find((s) => s.id === prov.id);
-                  const baseUrlVal = customBaseUrls[prov.id] ?? prov.defaultBaseUrl;
-                  return (
-                    <div
-                      key={prov.id}
-                      className={`p-3 rounded-xl border transition-colors space-y-2 ${
-                        isSelected
-                          ? 'border-sky-400/60 bg-sky-500/8'
-                          : 'border-white/10 bg-[#0b0f17]'
-                      }`}
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <label className="flex items-center gap-2 cursor-pointer font-semibold text-slate-100">
-                          <input
-                            type="radio"
-                            name="harness-engine-selector"
-                            checked={isSelected}
-                            onChange={() => onSelectEngine(prov.id as AgentProviderId | 'openai')}
-                            className="accent-sky-400 cursor-pointer"
-                          />
-                          <span>{prov.label}</span>
-                        </label>
-                        <div className="flex items-center gap-1.5 text-[10px] font-mono-tabular">
-                          {prov.envVarName ? (
-                            <span
-                              className={`px-1.5 py-0.5 rounded border ${
-                                envStatus?.envKeyConfigured
-                                  ? 'border-emerald-400/40 bg-emerald-500/10 text-emerald-300'
-                                  : 'border-white/15 bg-white/5 text-slate-400'
-                              }`}
-                            >
-                              {envStatus?.envKeyConfigured
-                                ? `${prov.envVarName} ativa no servidor`
-                                : `Env ${prov.envVarName} (Servidor)`}
-                            </span>
-                          ) : (
-                            <span className="px-1.5 py-0.5 rounded border border-emerald-400/40 bg-emerald-500/15 text-emerald-200">
-                              Nativo no App · Offline/Online
-                            </span>
+              {(
+                [
+                  {
+                    key: 'qwen-local',
+                    heading: '1. Qwen Local & Nativo (Offline / llama.cpp / Ollama)',
+                  },
+                  {
+                    key: 'gemini-google-auth',
+                    heading: '2. Google Gemini via Login Auth Google',
+                  },
+                  {
+                    key: 'llm-api-key',
+                    heading: '3. Opções LLM via API Key (Segredos do Servidor)',
+                  },
+                ] as const
+              ).map((group) => {
+                const groupProviders = HARNESS_OPTIONAL_API_PROVIDERS.filter(
+                  (p) => p.category === group.key
+                );
+                return (
+                  <div key={group.key} className="space-y-2">
+                    <div className="text-[10px] font-mono-tabular font-semibold uppercase tracking-wider text-sky-300">
+                      {group.heading}
+                    </div>
+                    {groupProviders.map((prov) => {
+                      const isSelected = selectedEngineId === prov.id;
+                      const envStatus = providerEnvStatuses.find((s) => s.id === prov.id);
+                      const baseUrlVal = customBaseUrls[prov.id] ?? prov.defaultBaseUrl;
+                      return (
+                        <div
+                          key={prov.id}
+                          className={`p-3 rounded-xl border transition-colors space-y-2 ${
+                            isSelected
+                              ? 'border-sky-400/60 bg-sky-500/8'
+                              : 'border-white/10 bg-[#0b0f17]'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <label className="flex items-center gap-2 cursor-pointer font-semibold text-slate-100">
+                              <input
+                                type="radio"
+                                name="harness-engine-selector"
+                                checked={isSelected}
+                                onChange={() => onSelectEngine(prov.id as AgentProviderId | 'openai')}
+                                className="accent-sky-400 cursor-pointer"
+                              />
+                              <span>{prov.label}</span>
+                            </label>
+                            <div className="flex items-center gap-1.5 text-[10px] font-mono-tabular">
+                              {prov.id === 'local-llm' ? (
+                                <span className="px-1.5 py-0.5 rounded border border-emerald-400/40 bg-emerald-500/15 text-emerald-200">
+                                  Nativo no App · Offline/Online
+                                </span>
+                              ) : prov.id === 'qwen' ? (
+                                <span
+                                  className={`px-1.5 py-0.5 rounded border ${
+                                    localQwenStatus?.installed
+                                      ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                                      : 'border-amber-400/35 bg-amber-500/10 text-amber-200'
+                                  }`}
+                                >
+                                  {localQwenStatus?.installed
+                                    ? `GGUF CLI OK (${Math.round((localQwenStatus.modelSizeBytes || 0) / (1024 * 1024))} MB)`
+                                    : 'Localhost :8080/:11434'}
+                                </span>
+                              ) : (
+                                <span
+                                  className={`px-1.5 py-0.5 rounded border ${
+                                    envStatus?.envKeyConfigured
+                                      ? 'border-emerald-400/40 bg-emerald-500/10 text-emerald-300'
+                                      : 'border-white/15 bg-white/5 text-slate-400'
+                                  }`}
+                                >
+                                  {envStatus?.envKeyConfigured
+                                    ? `${prov.envVarName} ativa`
+                                    : `${prov.envVarName} (Settings > Secrets)`}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <p className="text-[11px] text-slate-400">
+                            {prov.description} · Modelo: <span className="text-slate-300 font-mono-tabular">{prov.defaultModel}</span>
+                          </p>
+
+                          {prov.id === 'gemini' && (
+                            <div className="p-2.5 rounded-lg bg-[#080c13] border border-sky-400/25 flex flex-wrap items-center justify-between gap-2">
+                              <div className="text-[11px] text-slate-200">
+                                {googleUserEmail ? (
+                                  <span>
+                                    Conta Google vinculada:{' '}
+                                    <strong className="text-sky-300">{googleUserEmail}</strong>
+                                  </span>
+                                ) : (
+                                  <span className="text-amber-200">
+                                    Conecte sua conta Google para vincular a sessão ao Gemini.
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                {googleUserEmail ? (
+                                  onLogoutGoogle && (
+                                    <button
+                                      type="button"
+                                      disabled={googleAuthBusy}
+                                      onClick={() => void onLogoutGoogle()}
+                                      className="px-2.5 py-1 rounded border border-white/15 bg-[#121824] text-[10px] text-slate-300 hover:text-white cursor-pointer disabled:opacity-50"
+                                    >
+                                      Desconectar Google
+                                    </button>
+                                  )
+                                ) : (
+                                  onSignInGoogle && (
+                                    <button
+                                      type="button"
+                                      disabled={googleAuthBusy}
+                                      onClick={() => {
+                                        onSelectEngine('gemini');
+                                        void onSignInGoogle();
+                                      }}
+                                      className="px-3 py-1 rounded bg-sky-500 text-slate-950 font-semibold text-[11px] hover:bg-sky-400 cursor-pointer disabled:opacity-50"
+                                    >
+                                      {googleAuthBusy ? 'Conectando...' : 'Entrar com Google'}
+                                    </button>
+                                  )
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {prov.kind === 'local-endpoint' && (
+                            <div className="pt-1 space-y-2">
+                              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                <label className="block text-[10px] text-slate-400">
+                                  Endpoint Localhost llama.cpp / Ollama
+                                </label>
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onChangeCustomBaseUrl(prov.id, 'http://127.0.0.1:8080/v1')
+                                    }
+                                    className="px-2 py-0.5 rounded border border-white/15 bg-[#070a0f] text-[10px] font-mono-tabular text-sky-300 hover:border-sky-400 cursor-pointer"
+                                  >
+                                    llama.cpp :8080
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onChangeCustomBaseUrl(prov.id, 'http://127.0.0.1:11434/v1')
+                                    }
+                                    className="px-2 py-0.5 rounded border border-white/15 bg-[#070a0f] text-[10px] font-mono-tabular text-emerald-300 hover:border-emerald-400 cursor-pointer"
+                                  >
+                                    Ollama :11434
+                                  </button>
+                                </div>
+                              </div>
+                              <input
+                                type="text"
+                                value={baseUrlVal}
+                                onChange={(e) => onChangeCustomBaseUrl(prov.id, e.target.value)}
+                                className="w-full px-2.5 py-1.5 text-[11px] bg-[#070a0f] border border-white/12 rounded text-slate-300 font-mono-tabular outline-none focus:border-sky-400"
+                              />
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono-tabular text-slate-400">
+                                <span>
+                                  {localQwenStatus
+                                    ? `RAG SFT: ${localQwenStatus.ragExamplesCount} exemplos · Instale GGUF local: npm run llm:install-qwen`
+                                    : 'Instale pesos locais: npm run llm:install-qwen'}
+                                </span>
+                                {onSyncQwenRag && (
+                                  <button
+                                    type="button"
+                                    disabled={ragSyncBusy}
+                                    onClick={() => {
+                                      setRagSyncBusy(true);
+                                      void onSyncQwenRag()
+                                        .then((msg) => setRagSyncNotice(msg))
+                                        .finally(() => setRagSyncBusy(false));
+                                    }}
+                                    className="px-2 py-0.5 rounded border border-sky-400/40 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25 cursor-pointer disabled:opacity-50"
+                                  >
+                                    {ragSyncBusy ? 'Sincronizando...' : 'Sync RAG Qwen'}
+                                  </button>
+                                )}
+                              </div>
+                              {ragSyncNotice && (
+                                <div className="text-[10px] text-emerald-300 font-mono-tabular">
+                                  {ragSyncNotice}
+                                </div>
+                              )}
+                            </div>
                           )}
                         </div>
-                      </div>
-
-                      <p className="text-[11px] text-slate-400">{prov.description}</p>
-
-                      {prov.kind === 'local-endpoint' && (
-                        <div className="pt-1">
-                          <label className="block text-[10px] text-slate-400 mb-0.5">
-                            URL Localhost llama.cpp / Ollama (:8080 ou :11434)
-                          </label>
-                          <input
-                            type="text"
-                            value={baseUrlVal}
-                            onChange={(e) => onChangeCustomBaseUrl(prov.id, e.target.value)}
-                            className="w-full px-2.5 py-1.5 text-[11px] bg-[#070a0f] border border-white/12 rounded text-slate-300 font-mono-tabular outline-none focus:border-sky-400"
-                          />
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+                      );
+                    })}
+                  </div>
+                );
+              })}
             </div>
 
             <div className="px-4 py-3 border-t border-white/10 flex justify-end gap-2 bg-[#0c1017]">

@@ -61,6 +61,68 @@ function computeTriNorm(
   return [nx / len, ny / len, nz / len];
 }
 
+function sanitizeServerMeshTriangles(
+  rawPositions: number[],
+  rawNormals: number[]
+): { positions: number[]; normals: number[] } {
+  const triCount = Math.floor(rawPositions.length / 9);
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const hasNorms = rawNormals.length >= triCount * 9;
+
+  for (let t = 0; t < triCount; t++) {
+    const i = t * 9;
+    const ax = rawPositions[i], ay = rawPositions[i + 1], az = rawPositions[i + 2];
+    const bx = rawPositions[i + 3], by = rawPositions[i + 4], bz = rawPositions[i + 5];
+    const cx = rawPositions[i + 6], cy = rawPositions[i + 7], cz = rawPositions[i + 8];
+    if (
+      !Number.isFinite(ax) || !Number.isFinite(ay) || !Number.isFinite(az) ||
+      !Number.isFinite(bx) || !Number.isFinite(by) || !Number.isFinite(bz) ||
+      !Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(cz)
+    ) {
+      continue;
+    }
+    const ux = bx - ax, uy = by - ay, uz = bz - az;
+    const vx = cx - ax, vy = cy - ay, vz = cz - az;
+    const fnx = uy * vz - uz * vy;
+    const fny = uz * vx - ux * vz;
+    const fnz = ux * vy - uy * vx;
+    const fLen = Math.hypot(fnx, fny, fnz);
+    if (!Number.isFinite(fLen) || fLen < 1e-9) {
+      continue;
+    }
+    const nfx = fnx / fLen;
+    const nfy = fny / fLen;
+    const nfz = fnz / fLen;
+
+    positions.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+    for (let v = 0; v < 3; v++) {
+      const vo = i + v * 3;
+      if (hasNorms) {
+        let nx = rawNormals[vo];
+        let ny = rawNormals[vo + 1];
+        let nz = rawNormals[vo + 2];
+        const nLen = Math.hypot(nx, ny, nz);
+        if (!Number.isFinite(nx) || !Number.isFinite(ny) || !Number.isFinite(nz) || nLen < 1e-6) {
+          normals.push(nfx, nfy, nfz);
+        } else {
+          nx /= nLen;
+          ny /= nLen;
+          nz /= nLen;
+          if (nx * nfx + ny * nfy + nz * nfz < -0.15) {
+            normals.push(-nx, -ny, -nz);
+          } else {
+            normals.push(nx, ny, nz);
+          }
+        }
+      } else {
+        normals.push(nfx, nfy, nfz);
+      }
+    }
+  }
+  return { positions, normals };
+}
+
 export async function parseStepWithOcct(
   buffer: Buffer,
   filename: string
@@ -201,7 +263,13 @@ export async function parseStepWithOcct(
     }
   });
 
-  const meshes = Array.from(grouped.values()).filter((m) => m.positions.length >= 9);
+  const meshes = Array.from(grouped.values())
+    .map((m) => {
+      const clean = sanitizeServerMeshTriangles(m.positions, m.normals);
+      return { ...m, positions: clean.positions, normals: clean.normals };
+    })
+    .filter((m) => m.positions.length >= 9);
+  totalTriangles = meshes.reduce((acc, m) => acc + Math.floor(m.positions.length / 9), 0);
   const textSnippet = buffer.subarray(0, Math.min(buffer.length, 65536)).toString('latin1');
   const headerMatch = /HEADER;([\s\S]*?)ENDSEC;/i.exec(textSnippet);
   const productMatches = Array.from(
@@ -415,12 +483,79 @@ function parseAcisSatGeometry(satText: string): {
         const b = loopPts[(k + 1) % loopPts.length];
         wireSegments.push(a[0], a[1], a[2], b[0], b[1], b[2]);
       }
-      for (let k = 1; k < loopPts.length - 1; k++) {
-        positions.push(
-          loopPts[0][0], loopPts[0][1], loopPts[0][2],
-          loopPts[k][0], loopPts[k][1], loopPts[k][2],
-          loopPts[k + 1][0], loopPts[k + 1][1], loopPts[k + 1][2]
-        );
+      // Newell-plane 2D ear-clipping to prevent concave sawtooth bridging triangles
+      let nx = 0, ny = 0, nz = 0;
+      let cx = 0, cy = 0, cz = 0;
+      for (let k = 0; k < loopPts.length; k++) {
+        const a = loopPts[k];
+        const b = loopPts[(k + 1) % loopPts.length];
+        nx += (a[1] - b[1]) * (a[2] + b[2]);
+        ny += (a[2] - b[2]) * (a[0] + b[0]);
+        nz += (a[0] - b[0]) * (a[1] + b[1]);
+        cx += a[0]; cy += a[1]; cz += a[2];
+      }
+      const nLen = Math.hypot(nx, ny, nz);
+      if (nLen >= 1e-8) {
+        const fn: [number, number, number] = [nx / nLen, ny / nLen, nz / nLen];
+        const org: [number, number, number] = [cx / loopPts.length, cy / loopPts.length, cz / loopPts.length];
+        const ref: [number, number, number] = Math.abs(fn[0]) < 0.85 ? [1, 0, 0] : [0, 1, 0];
+        let ux = fn[1] * ref[2] - fn[2] * ref[1];
+        let uy = fn[2] * ref[0] - fn[0] * ref[2];
+        let uz = fn[0] * ref[1] - fn[1] * ref[0];
+        const uLen = Math.hypot(ux, uy, uz) || 1;
+        ux /= uLen; uy /= uLen; uz /= uLen;
+        const vx = fn[1] * uz - fn[2] * uy;
+        const vy = fn[2] * ux - fn[0] * uz;
+        const vz = fn[0] * uy - fn[1] * ux;
+        const pts2D: [number, number][] = loopPts.map((p) => [
+          (p[0] - org[0]) * ux + (p[1] - org[1]) * uy + (p[2] - org[2]) * uz,
+          (p[0] - org[0]) * vx + (p[1] - org[1]) * vy + (p[2] - org[2]) * vz,
+        ]);
+        let area2 = 0;
+        for (let k = 0; k < pts2D.length; k++) {
+          const a = pts2D[k];
+          const b = pts2D[(k + 1) % pts2D.length];
+          area2 += a[0] * b[1] - b[0] * a[1];
+        }
+        const ordered = area2 < 0 ? [...loopPts].reverse() : loopPts;
+        const ord2D = area2 < 0 ? [...pts2D].reverse() : pts2D;
+        const idxList = ord2D.map((_, i) => i);
+        let guard2 = 0;
+        const pointInTri = (p: [number, number], a: [number, number], b: [number, number], c: [number, number]) => {
+          const cr = (p1: [number, number], p2: [number, number], p3: [number, number]) =>
+            (p1[0] - p3[0]) * (p2[1] - p3[1]) - (p2[0] - p3[0]) * (p1[1] - p3[1]);
+          const d1 = cr(p, a, b), d2 = cr(p, b, c), d3 = cr(p, c, a);
+          return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
+        };
+        while (idxList.length > 3 && guard2 < ord2D.length * 4) {
+          let clipped = false;
+          for (let k = 0; k < idxList.length; k++) {
+            const ip = idxList[(k - 1 + idxList.length) % idxList.length];
+            const ic = idxList[k];
+            const inx = idxList[(k + 1) % idxList.length];
+            const a = ord2D[ip], b = ord2D[ic], c = ord2D[inx];
+            const cr = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+            if (cr <= 1e-8) continue;
+            let inside = false;
+            for (const it of idxList) {
+              if (it !== ip && it !== ic && it !== inx && pointInTri(ord2D[it], a, b, c)) {
+                inside = true;
+                break;
+              }
+            }
+            if (!inside) {
+              positions.push(...ordered[ip], ...ordered[ic], ...ordered[inx]);
+              idxList.splice(k, 1);
+              clipped = true;
+              break;
+            }
+          }
+          if (!clipped) break;
+          guard2++;
+        }
+        if (idxList.length === 3) {
+          positions.push(...ordered[idxList[0]], ...ordered[idxList[1]], ...ordered[idxList[2]]);
+        }
       }
     }
   }
