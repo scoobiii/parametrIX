@@ -63,6 +63,13 @@ if (command === '--version' || command === '-v' || command === 'version') {
     '-e',
     "import { inspectLocalQwenDiagnostics } from './src/server/localQwenRunner.ts'; console.log(JSON.stringify(inspectLocalQwenDiagnostics(), null, 2));",
   ]);
+} else if (command === 'mcp-stdio') {
+  const child = spawn('python3', [path.join(rootDir, 'scripts/hermes/parametrix_mcp_stdio.py')], {
+    cwd: rootDir,
+    stdio: 'inherit',
+    env: process.env,
+  });
+  child.on('exit', (code) => { process.exitCode = code ?? 0; });
 } else if (command === 'vuc') {
   runSubprocess(['scripts/generate_vuc_proof.ts']);
 } else if (command === 'help' || command === '--help' || command === '-h') {
@@ -71,7 +78,8 @@ if (command === '--version' || command === '-v' || command === 'version') {
       `${readPackageVersion()} — ParametrIX CAD Studio CLI`,
       'Uso:',
       '  parametrix serve        Inicia o servidor Express + Vite + WebSocket na porta 3000',
-      '  parametrix doctor       Executa diagnostico real do runtime Qwen 0.5B e Node >= 22',
+      '  parametrix doctor       Executa diagnostico real do runtime Qwen 0.5B e Node >= 24.15',
+      '  parametrix mcp-stdio    Inicia a bridge MCP STDIO para o servidor HTTP local',
       '  parametrix vuc          Emite certificado VUC SHA-256 + Ed25519 em proof/vuc-latest.json',
       '  parametrix --version    Exibe nome e versao do pacote npm',
     ].join('\n')
