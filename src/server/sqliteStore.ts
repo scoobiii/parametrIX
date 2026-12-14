@@ -10,6 +10,11 @@ import {
 } from '../kernel/ecosystemErpLogistics';
 import { computeDeterministicVucHash } from '../kernel/vucHash';
 import type { PrevaylerBatchQueueState } from '../kernel/prevaylerRingBufferQueue';
+import {
+  SEEDED_GEMINI_GRABCAD_HALLUCINATION,
+  type HallucinationIncidentRecord,
+  type HallucinationViolationType,
+} from '../kernel/harnessAuthorityGuard';
 import type {
   AuthProviderKind,
   AuthUserProfile,
@@ -395,6 +400,21 @@ export class ParametrixSqliteStore {
         collision_count INTEGER NOT NULL,
         overall_verdict TEXT NOT NULL,
         payload_json TEXT NOT NULL,
+        vuc_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS hallucination_incidents (
+        id TEXT PRIMARY KEY,
+        incident_code TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        model TEXT NOT NULL,
+        user_email TEXT NOT NULL,
+        prompt TEXT NOT NULL,
+        hallucinated_output TEXT NOT NULL,
+        violation_type TEXT NOT NULL,
+        action_taken TEXT NOT NULL,
+        harness_correction_summary TEXT NOT NULL,
         vuc_hash TEXT NOT NULL,
         created_at TEXT NOT NULL
       );
@@ -804,6 +824,13 @@ export class ParametrixSqliteStore {
           j.updatedAt
         );
       }
+    }
+
+    const incCount = (
+      this.db.prepare('SELECT COUNT(*) as c FROM hallucination_incidents').get() as { c: number }
+    ).c;
+    if (incCount === 0) {
+      this.recordHallucinationIncident(SEEDED_GEMINI_GRABCAD_HALLUCINATION);
     }
   }
 
@@ -2347,5 +2374,63 @@ export class ParametrixSqliteStore {
       .prepare('SELECT payload_json FROM assembly_analysis_runs ORDER BY created_at DESC LIMIT ?')
       .all(limit) as Record<string, unknown>[];
     return rows.map((r) => JSON.parse(String(r.payload_json)) as AssemblyAnalysisReport);
+  }
+
+  public recordHallucinationIncident(
+    incident: HallucinationIncidentRecord
+  ): HallucinationIncidentRecord {
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO hallucination_incidents (
+          id, incident_code, provider, model, user_email, prompt,
+          hallucinated_output, violation_type, action_taken,
+          harness_correction_summary, vuc_hash, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        incident.id,
+        incident.incidentCode,
+        incident.provider,
+        incident.model,
+        incident.userEmail,
+        incident.prompt,
+        incident.hallucinatedOutput,
+        incident.violationType,
+        incident.actionTaken,
+        incident.harnessCorrectionSummary,
+        incident.vucHash,
+        incident.createdAt
+      );
+    this.recordVucProof(
+      'HARNESS_HALLUCINATION_AUDIT',
+      `${incident.incidentCode} (${incident.provider}/${incident.model})`,
+      {
+        id: incident.id,
+        violationType: incident.violationType,
+        userEmail: incident.userEmail,
+        vucHash: incident.vucHash,
+      }
+    );
+    return incident;
+  }
+
+  public listHallucinationIncidents(limit = 30): HallucinationIncidentRecord[] {
+    const rows = this.db
+      .prepare('SELECT * FROM hallucination_incidents ORDER BY created_at DESC LIMIT ?')
+      .all(limit) as Record<string, unknown>[];
+    return rows.map((r) => ({
+      id: String(r.id),
+      incidentCode: String(r.incident_code),
+      provider: String(r.provider),
+      model: String(r.model),
+      userEmail: String(r.user_email),
+      prompt: String(r.prompt),
+      hallucinatedOutput: String(r.hallucinated_output),
+      violationType: r.violation_type as HallucinationViolationType,
+      actionTaken: 'BLOCKED_AND_OVERRIDDEN_BY_HARNESS',
+      harnessCorrectionSummary: String(r.harness_correction_summary),
+      vucHash: String(r.vuc_hash),
+      createdAt: String(r.created_at),
+    }));
   }
 }

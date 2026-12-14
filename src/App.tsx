@@ -3283,6 +3283,9 @@ export default function App() {
     if (firebaseIdToken) {
       headers['x-firebase-id-token'] = firebaseIdToken;
     }
+    if (googleAccessToken) {
+      headers['x-google-access-token'] = googleAccessToken;
+    }
 
     let result: HarnessRunResult | null = null;
     try {
@@ -3538,7 +3541,9 @@ export default function App() {
     const activeAgent = sqliteProfile.offlineMode ? 'local-llm' : selectedAgentId;
     if (
       activeAgent === 'local-llm' ||
-      /(desenh|constru|cria).*(peca|cad|engrenagem)|scoobiii\/parametrix|trocar projeto/i.test(prompt)
+      /(desenh|constru|cria).*(peca|cad|engrenagem)|scoobiii\/parametrix|trocar projeto|grabcad|grab\s*cad|raspar|raspagem|scrape|suspens|rockshox|boxxer|top\s*3|import.*refer|cad|cam|cae|fea|erp/i.test(
+        prompt
+      )
     ) {
       const targetLayer: HarnessLayer =
         activeTab === 'cam'

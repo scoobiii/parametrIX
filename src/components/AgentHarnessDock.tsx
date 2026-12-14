@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   Bot,
   ChevronDown,
   ChevronUp,
@@ -21,6 +22,7 @@ import {
   Settings2,
   ShieldCheck,
   Sparkles,
+  Terminal,
   Video,
   VideoOff,
   X,
@@ -545,7 +547,26 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
                         <p className="text-[11px] text-slate-200 whitespace-pre-wrap leading-relaxed">
                           {item.result.reply}
                         </p>
+                        {item.result.hallucinationAudit?.detected && (
+                          <div className="p-2 rounded bg-rose-500/15 border border-rose-400/45 text-[10px] text-rose-100 flex items-start gap-1.5">
+                            <AlertTriangle className="w-3.5 h-3.5 text-rose-300 shrink-0 mt-0.5" />
+                            <div>
+                              <span className="font-mono-tabular font-semibold text-rose-200">
+                                Alucinação bloqueada ({item.result.hallucinationAudit.incidentCode}):{' '}
+                              </span>
+                              {item.result.hallucinationAudit.reason}
+                            </div>
+                          </div>
+                        )}
                         <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                          <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 border border-indigo-400/40 text-[9px] font-mono-tabular text-indigo-200">
+                            Autoridade: {item.result.authority || 'HARNESS'}
+                          </span>
+                          {item.result.accountDelivery?.deliveredRecordKey && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/40 text-[9px] font-mono-tabular text-emerald-200">
+                              Conta entregue: {item.result.accountDelivery.email} ({item.result.accountDelivery.deliveredRecordKey})
+                            </span>
+                          )}
                           {item.result.geometryValidation && (
                             <span className="px-1.5 py-0.5 rounded bg-cyan-500/12 border border-cyan-400/35 text-[9px] font-mono-tabular text-cyan-200 inline-flex items-center gap-1">
                               <ShieldCheck className="w-2.5 h-2.5" />
@@ -580,6 +601,56 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
                             </span>
                           ))}
                         </div>
+                        {(item.result.toolCallLog?.length || item.result.scrapeTrace?.requested) && (
+                          <details
+                            className="pt-1 border-t border-white/10"
+                            open={Boolean(
+                              item.result.scrapeTrace?.requested ||
+                                item.result.hallucinationAudit?.detected
+                            )}
+                          >
+                            <summary className="text-[10px] font-mono-tabular text-cyan-300 cursor-pointer flex items-center gap-1.5 select-none">
+                              <Terminal className="w-3 h-3 shrink-0" />
+                              Log CAD/MCP &amp; Raspagem Externa (
+                              {item.result.toolCallLog?.length ?? item.result.trajectory.length}{' '}
+                              chamadas)
+                            </summary>
+                            <div className="mt-1.5 space-y-1">
+                              {item.result.scrapeTrace?.requested && (
+                                <div className="p-1.5 rounded bg-[#070b12] border border-cyan-400/30 space-y-1">
+                                  <div className="text-[9px] font-mono-tabular text-cyan-200">
+                                    Raspagem ({item.result.scrapeTrace.provenance}) ·{' '}
+                                    {item.result.scrapeTrace.candidates.length} candidato(s)
+                                  </div>
+                                  {item.result.scrapeTrace.candidates.slice(0, 3).map((cand) => (
+                                    <a
+                                      key={`${item.id}-dock-cand-${cand.rank}`}
+                                      href={cand.url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="flex items-center justify-between gap-1.5 text-[10px] text-sky-200 hover:text-white"
+                                    >
+                                      <span className="truncate">
+                                        {cand.selected ? '★ ESCOLHIDO ' : `#${cand.rank} `}
+                                        {cand.title}
+                                      </span>
+                                      <ExternalLink className="w-3 h-3 shrink-0" />
+                                    </a>
+                                  ))}
+                                </div>
+                              )}
+                              {item.result.toolCallLog?.map((tc) => (
+                                <div
+                                  key={`${item.id}-dock-tc-${tc.seq}`}
+                                  className="text-[9px] font-mono-tabular text-slate-300 truncate"
+                                >
+                                  #{tc.seq} [{tc.authority}] {tc.toolName} ({tc.durationMs}ms ·{' '}
+                                  {tc.status}) — {tc.resultSummary}
+                                </div>
+                              ))}
+                            </div>
+                          </details>
+                        )}
                       </div>
                     </div>
                   ))
@@ -677,6 +748,22 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
                       </div>
                     </div>
                   </div>
+
+                  {latestEntry.result.scrapeTrace?.requested && (
+                    <div className="p-2 rounded-lg bg-[#090d14] border border-cyan-400/30 space-y-1">
+                      <div className="text-[10px] font-mono-tabular text-cyan-300 font-semibold">
+                        Rastreio Raspagem Externa ({latestEntry.result.scrapeTrace.provenance})
+                      </div>
+                      {latestEntry.result.scrapeTrace.httpStatuses.map((att, idx) => (
+                        <div
+                          key={`traj-http-${idx}`}
+                          className="text-[10px] font-mono-tabular text-slate-400 break-all"
+                        >
+                          HTTP {att.status ?? 'ERR'} · {att.url} — {att.note}
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
                   <div className="space-y-1.5">
                     {latestEntry.result.trajectory.map((step) => (

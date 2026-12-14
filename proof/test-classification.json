@@ -1,6 +1,6 @@
 {
   "schema": "parametrix.test-classification.v1",
-  "files": 48,
+  "files": 49,
   "rows": [
     {
       "file": "tests/agentProvenanceHeader.test.ts",
@@ -99,6 +99,14 @@
       "file": "tests/graphEngine.test.ts",
       "classification": [
         "unitário-determinístico"
+      ],
+      "productionMockRisk": false
+    },
+    {
+      "file": "tests/harnessAuthorityAndScraper.test.ts",
+      "classification": [
+        "fixture-determinística",
+        "integração-real"
       ],
       "productionMockRisk": false
     },

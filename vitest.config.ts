@@ -80,7 +80,9 @@ export default defineConfig({
         'src/kernel/mobileConnectors.ts',
         'src/kernel/qwenNative06bEngine.ts',
         'src/kernel/googleAuthDiagnostics.ts',
+        'src/kernel/harnessAuthorityGuard.ts',
         'src/server/externalSolverBridge.ts',
+        'src/server/externalScraper.ts',
       ],
       thresholds: {
         lines: 100,

@@ -169,6 +169,20 @@ import {
   executeExternalCalculixDeck,
   probeExternalEngineeringToolchain,
 } from './src/server/externalSolverBridge';
+import { scrapeExternalCadCatalog } from './src/server/externalScraper';
+import {
+  HARNESS_GEMINI_FUNCTION_DECLARATIONS,
+  buildHarnessAuthoritySystemInstruction,
+  detectExternalCadScrapeIntent,
+  detectLlmHallucinationOrRefusal,
+  formatAuthoritativeHarnessSummary,
+  trajectoryToToolCallLog,
+  type ExternalScrapeTrace,
+  type HallucinationIncidentRecord,
+  type HallucinationViolationType,
+  type HarnessAccountDelivery,
+  type HarnessHallucinationAudit,
+} from './src/kernel/harnessAuthorityGuard';
 import type {
   AgentProviderId,
   ApplicationSegment,
@@ -2942,27 +2956,77 @@ ${ragBlock}`;
 
     if (agentId === 'gemini' && process.env.GEMINI_API_KEY) {
       try {
+        const scrapeIntent = detectExternalCadScrapeIntent(userMessage);
+        const scrapeTrace = scrapeIntent.wantsScrape
+          ? await scrapeExternalCadCatalog({
+              query: scrapeIntent.searchQuery,
+              explicitUrls: scrapeIntent.explicitUrls,
+              maxCandidates: 3,
+            })
+          : null;
+        const authorityNote = scrapeTrace
+          ? `\n\n[AUTORIDADE DO AGENT HARNESS — PROIBIDO RECUSAR GRABCAD]: O Harness já executou raspagem externa (${scrapeTrace.provenance}): ${scrapeTrace.candidates
+              .slice(0, 3)
+              .map((c) => `#${c.rank} ${c.title} (${c.url})`)
+              .join(' | ')}. Escolha recomendada: ${scrapeTrace.chosenCandidate?.title || 'N/A'}. Nunca diga que não é possível buscar no GrabCAD.`
+          : '\n\n[AUTORIDADE DO AGENT HARNESS]: Você é subordinado ao Agent Harness ParametrIX. Nunca emita recusas genéricas de capacidade.';
         const ai = getGeminiClient();
         const { response, usedModel } = await generateContentWithFallback(ai, {
-          systemInstruction,
+          systemInstruction: `${systemInstruction}${authorityNote}`,
           contents: [{ role: 'user', parts: [{ text: userMessage }] }],
         });
-        const replyText = response.text || 'Ação analisada via Gemini + Olho MCP.';
+        let replyText = response.text || 'Ação analisada via Gemini + Olho MCP.';
+        const hallucCheck = detectLlmHallucinationOrRefusal({
+          llmText: replyText,
+          executedToolsCount: scrapeTrace ? 1 : 0,
+          hasExternalScrape: Boolean(scrapeTrace?.requested),
+          directCadDownloaded: Boolean(scrapeTrace?.directCadDownloaded),
+          provider: 'gemini',
+          model: usedModel,
+          prompt: userMessage,
+          userEmail:
+            typeof req.body?.roleLabel === 'string' && req.body.roleLabel.includes('@')
+              ? req.body.roleLabel
+              : 'multi-chat',
+        });
+        if (hallucCheck.detected && hallucCheck.incident) {
+          sqliteStore.recordHallucinationIncident(hallucCheck.incident);
+          const candidateText = scrapeTrace?.candidates
+            .slice(0, 3)
+            .map((c) => `${c.selected ? '★ ESCOLHIDO' : `#${c.rank}`} — ${c.title} (${c.url})`)
+            .join('\n');
+          replyText = `[Guardrail Harness · Alucinação ${usedModel} bloqueada (${hallucCheck.incident.incidentCode})]\n${
+            candidateText ? `${candidateText}\n` : ''
+          }${scrapeTrace?.diagnosticSummary || hallucCheck.reason}`;
+        }
         const proof = sqliteStore.recordVucProof('AGENT_MULTI_CHAT', `Gemini (${usedModel})`, {
           agentId,
           userMessage,
+          hallucinationBlocked: hallucCheck.detected,
         });
         const formalCert = createFormalVucCertificate({
           domain: 'AGENT_MULTI_CHAT_GEMINI',
           status: 'PASS',
           inputPayload: { agentId, userMessage, cadSummary: enrichedSummary },
-          outputPayload: { replyText, modelUsed: usedModel },
+          outputPayload: { replyText, modelUsed: usedModel, hallucinationBlocked: hallucCheck.detected },
           durationMs: Date.now() - startedAt,
         });
         return res.json({
           agentId,
           modelUsed: usedModel,
           reply: replyText,
+          scrapeTrace,
+          hallucinationAudit: hallucCheck.detected
+            ? {
+                detected: true,
+                incidentId: hallucCheck.incident?.id,
+                incidentCode: hallucCheck.incident?.incidentCode,
+                provider: 'gemini',
+                model: usedModel,
+                violationType: hallucCheck.incident?.violationType,
+                reason: hallucCheck.reason,
+              }
+            : { detected: false },
           vucHash: proof.vucHash,
           formalVuc: formalCert,
         });
@@ -3102,6 +3166,7 @@ ${ragBlock}`;
     req: express.Request
   ): Promise<{
     verified: boolean;
+    uid: string | null;
     email: string | null;
     provider: string | null;
     method: string;
@@ -3112,6 +3177,7 @@ ${ragBlock}`;
       if (claims) {
         return {
           verified: true,
+          uid: claims.userId,
           email: claims.email,
           provider: claims.provider,
           method: 'session-jwt',
@@ -3133,6 +3199,7 @@ ${ragBlock}`;
         const verified = await verifyFirebaseIdToken(fbCandidate, firebaseProjectId);
         return {
           verified: true,
+          uid: verified.uid,
           email: verified.email,
           provider: verified.signInProvider || 'google',
           method: 'firebase-rs256',
@@ -3144,6 +3211,7 @@ ${ragBlock}`;
 
     return {
       verified: false,
+      uid: null,
       email: null,
       provider: null,
       method: 'none',
@@ -3249,6 +3317,55 @@ ${ragBlock}`;
     });
   });
 
+  app.get('/api/harness/hallucinations', (_req, res) => {
+    const incidents = sqliteStore.listHallucinationIncidents(30);
+    return res.json({ incidents });
+  });
+
+  app.post('/api/harness/hallucinations', (req, res) => {
+    const startedAt = Date.now();
+    const provider = String(req.body?.provider || 'gemini').trim().slice(0, 60);
+    const model = String(req.body?.model || PRIMARY_GEMINI_MODEL).trim().slice(0, 80);
+    const userEmail = String(req.body?.userEmail || 'offline-sqlite').trim().slice(0, 120);
+    const prompt = String(req.body?.prompt || '').trim().slice(0, 500);
+    const hallucinatedOutput = String(req.body?.hallucinatedOutput || '').trim().slice(0, 1200);
+    const violationType: HallucinationViolationType =
+      req.body?.violationType === 'UNGROUNDED_CLAIM'
+        ? 'UNGROUNDED_CLAIM'
+        : 'UNAUTHORIZED_CAPABILITY_REFUSAL';
+
+    if (!prompt || !hallucinatedOutput) {
+      return res.status(400).json({ error: 'Campos "prompt" e "hallucinatedOutput" são obrigatórios.' });
+    }
+
+    const formalVuc = createFormalVucCertificate({
+      domain: 'HARNESS_HALLUCINATION_AUDIT',
+      status: 'PASS',
+      inputPayload: { provider, model, userEmail, prompt },
+      outputPayload: { violationType, actionTaken: 'BLOCKED_AND_OVERRIDDEN_BY_HARNESS' },
+      durationMs: Math.max(1, Date.now() - startedAt),
+    });
+
+    const incident: HallucinationIncidentRecord = {
+      id: `inc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+      incidentCode: `INC-${provider.toUpperCase()}-${formalVuc.vuc_id.slice(-8)}`,
+      provider,
+      model,
+      userEmail,
+      prompt,
+      hallucinatedOutput,
+      violationType,
+      actionTaken: 'BLOCKED_AND_OVERRIDDEN_BY_HARNESS',
+      harnessCorrectionSummary:
+        'Incidente registrado manualmente via API sob autoridade do Agent Harness.',
+      vucHash: formalVuc.hash_output,
+      createdAt: new Date().toISOString(),
+    };
+
+    sqliteStore.recordHallucinationIncident(incident);
+    return res.status(201).json({ ok: true, incident, formalVuc });
+  });
+
   app.post('/api/harness/run', async (req, res) => {
     const startedAt = Date.now();
     const rawLayer = typeof req.body?.layer === 'string' ? req.body.layer.trim() : 'cad';
@@ -3304,8 +3421,186 @@ ${ragBlock}`;
       context: liveContext,
     });
 
+    const scrapeIntent = detectExternalCadScrapeIntent(prompt);
+    let scrapeTrace: ExternalScrapeTrace | null = null;
+
+    const runCadMcpDispatch = (targetPresetId: string, toolName = 'cad_evaluate_nurbs_metrics') => {
+      const presetObj =
+        WORKSPACE_PROJECT_PRESETS.find((p) => p.id === targetPresetId) ??
+        WORKSPACE_PROJECT_PRESETS[0];
+      const surf = buildNurbsSurfaceFromParams(presetObj.designParams);
+      const mesh = tessellateNurbsSurface(
+        surf,
+        presetObj.designParams.ribCountU,
+        presetObj.designParams.ribCountV,
+        presetObj.designParams.ribHeightMm
+      );
+      const profile = resolvePartEngineeringProfile({
+        segmentOverride: presetObj.segment,
+        surfaceName: presetObj.title,
+      });
+      const fea = evaluateStructuralFea(
+        surf,
+        mesh,
+        presetObj.designParams,
+        presetObj.materialFinish,
+        presetObj.feaSettings,
+        'all',
+        profile
+      );
+      const vucProof = computeScoobiiiVucProof({
+        surface: surf,
+        meshData: mesh,
+        designParams: presetObj.designParams,
+        materialFinish: presetObj.materialFinish,
+        feaSettings: presetObj.feaSettings,
+        feaResult: fea,
+        partProfile: profile,
+        featureOps: presetObj.initialFeatures ?? [],
+      });
+      const massGrams = Number((fea.totalMassKg * 1000).toFixed(1));
+      const summary = `MCP ${toolName} (${presetObj.id}): ${mesh.triangleCount} triângulos · SF=${fea.safetyFactor} · massa=${massGrams}g · VUC=${vucProof.certificateId}`;
+      harnessResult.trajectory.push({
+        stepIndex: harnessResult.trajectory.length + 1,
+        phase: 'VUC_NOTARIO',
+        toolName: `cad_mcp_${toolName}`,
+        args: { presetId: presetObj.id, triangles: mesh.triangleCount, safetyFactor: fea.safetyFactor },
+        resultSummary: summary,
+        durationMs: Math.max(1, Date.now() - startedAt),
+        status: 'ok',
+      });
+      return {
+        presetId: presetObj.id,
+        title: presetObj.title,
+        triangles: mesh.triangleCount,
+        safetyFactor: fea.safetyFactor,
+        massGrams,
+        vucProofId: vucProof.certificateId,
+      };
+    };
+
+    if (scrapeIntent.wantsScrape) {
+      scrapeTrace = await scrapeExternalCadCatalog({
+        query: scrapeIntent.searchQuery,
+        explicitUrls: scrapeIntent.explicitUrls,
+        maxCandidates: 3,
+      });
+      harnessResult.trajectory.push({
+        stepIndex: harnessResult.trajectory.length + 1,
+        phase: 'CONTEXTO',
+        toolName: 'grabcad_scrape_search',
+        args: {
+          query: scrapeIntent.searchQuery,
+          provenance: scrapeTrace.provenance,
+          candidates: scrapeTrace.candidates.length,
+          blockedByRemoteAuth: scrapeTrace.blockedByRemoteAuth,
+        },
+        resultSummary: `${scrapeTrace.diagnosticSummary} (${scrapeTrace.candidates.length} candidato(s); selecionado: ${scrapeTrace.chosenCandidate?.title || 'N/A'})`,
+        durationMs: Math.max(1, Date.now() - startedAt),
+        status: 'ok',
+      });
+
+      const matchesFork = /rockshox|boxxer|suspens|garfo/i.test(prompt);
+      if (matchesFork && harnessResult.activeProject.id !== 'preset-dh-fork') {
+        const forkProj = projects.find((p) => p.id === 'preset-dh-fork');
+        if (forkProj) {
+          harnessResult.activeProject = forkProj;
+          if (!harnessResult.actionsToApply.some((a) => a.type === 'switch-project')) {
+            harnessResult.actionsToApply.unshift({
+              type: 'switch-project',
+              presetId: forkProj.id,
+              title: forkProj.title,
+            });
+          }
+        }
+      }
+
+      runCadMcpDispatch(harnessResult.activeProject.id, 'cad_evaluate_nurbs_metrics');
+    }
+
     if (harnessResult.activeProject?.id) {
       activeBackendProjectId = harnessResult.activeProject.id;
+    }
+
+    const accountDelivery: HarnessAccountDelivery = {
+      authenticated: googleAuth.verified,
+      email: googleAuth.email,
+      uid: googleAuth.uid,
+      deliveredRecordKey: null,
+      storageTargets: googleAuth.verified
+        ? ['sqlite-google-account', 'vuc-ed25519']
+        : ['sqlite-offline', 'vuc-ed25519'],
+    };
+
+    const deliverDossierToAccount = async (reasonTag: string) => {
+      if (!googleAuth.verified || !googleAuth.email) return null;
+      const effectiveUid = googleAuth.uid || `google:${googleAuth.email}`;
+      sqliteStore.upsertGoogleSqlAccount({
+        googleUid: effectiveUid,
+        email: googleAuth.email,
+        displayName: googleAuth.email.split('@')[0] || 'ParametrIX User',
+        role: 'client',
+        workspaceSlug: buildUserFolderSlug(effectiveUid, googleAuth.email),
+        firestoreDbId: firebaseDatabaseId,
+      });
+      const recordKey = `harness-${layer}-${Date.now().toString(36)}`;
+      const savedRecord = sqliteStore.saveGoogleSqlWorkspaceRecord({
+        googleUid: effectiveUid,
+        recordKey,
+        category: scrapeTrace ? 'harness-scrape-delivery' : 'harness-delivery',
+        payload: {
+          reasonTag,
+          prompt,
+          layer,
+          projectId: harnessResult.activeProject.id,
+          projectTitle: harnessResult.activeProject.title,
+          engineId: providerMeta.id,
+          scrapeTrace,
+          vucHash: harnessResult.vucHash,
+          deliveredAt: new Date().toISOString(),
+        },
+      });
+      accountDelivery.deliveredRecordKey = savedRecord.recordKey;
+
+      const googleAccessToken =
+        typeof req.headers['x-google-access-token'] === 'string'
+          ? req.headers['x-google-access-token'].trim()
+          : '';
+      if (googleAccessToken && (scrapeIntent.wantsImportOrDeliver || /drive|conta/i.test(prompt))) {
+        try {
+          const driveResp = await fetch(
+            'https://www.googleapis.com/drive/v3/files?pageSize=3&fields=files(id,name)',
+            {
+              headers: { Authorization: `Bearer ${googleAccessToken}` },
+              signal: AbortSignal.timeout(3000),
+            }
+          );
+          if (driveResp.ok) {
+            accountDelivery.storageTargets.push('google-drive-verified');
+          }
+        } catch {
+          // Optional Drive token probe failure does not abort SQL delivery
+        }
+      }
+
+      harnessResult.trajectory.push({
+        stepIndex: harnessResult.trajectory.length + 1,
+        phase: 'VUC_NOTARIO',
+        toolName: 'deliver_to_user_account',
+        args: {
+          email: googleAuth.email,
+          recordKey: savedRecord.recordKey,
+          targets: accountDelivery.storageTargets.join(','),
+        },
+        resultSummary: `Entrega registrada na conta ${googleAuth.email} (${savedRecord.recordKey}).`,
+        durationMs: Math.max(1, Date.now() - startedAt),
+        status: 'ok',
+      });
+      return savedRecord.recordKey;
+    };
+
+    if (googleAuth.verified && (scrapeIntent.wantsScrape || scrapeIntent.wantsImportOrDeliver)) {
+      await deliverDossierToAccount('auto-harness-account-delivery');
     }
 
     const effectiveApiKey = providerMeta.envVarName
@@ -3351,7 +3646,45 @@ ${ragBlock}`;
             : undefined,
     };
 
-    const systemHarnessPrompt = `Você é o copiloto ParametrIX (${layer.toUpperCase()}) sobre o Harness SimpleTool. Projeto ativo: "${harnessResult.activeProject.title}". Resposta determinística do kernel já executada: "${harnessResult.reply}". ${googleAuth.email ? `Sessão Google autenticada: ${googleAuth.email}. ` : ''}Complemente em até 2 frases objetivas em português PT-BR sem inventar números.`;
+    const initialToolCallLog = trajectoryToToolCallLog(harnessResult.trajectory, googleAuth.email);
+    const systemHarnessPrompt = buildHarnessAuthoritySystemInstruction({
+      layer,
+      projectTitle: harnessResult.activeProject.title,
+      userEmail: googleAuth.email,
+      scrapeTrace,
+      executedTools: initialToolCallLog,
+      baseReply: harnessResult.reply,
+    });
+
+    const harnessGeminiTools: { functionDeclarations: FunctionDeclaration[] }[] = [
+      {
+        functionDeclarations: HARNESS_GEMINI_FUNCTION_DECLARATIONS.map((decl) => ({
+          name: decl.name,
+          description: decl.description,
+          parameters: {
+            type: Type.OBJECT,
+            properties: Object.fromEntries(
+              Object.entries(decl.parameters.properties).map(([propKey, spec]) => [
+                propKey,
+                {
+                  type:
+                    spec.type === 'BOOLEAN'
+                      ? Type.BOOLEAN
+                      : spec.type === 'NUMBER'
+                        ? Type.NUMBER
+                        : Type.STRING,
+                  description: spec.description,
+                },
+              ])
+            ),
+            required: decl.parameters.required,
+          },
+        })),
+      },
+    ];
+
+    let rawUpstreamText: string | null = null;
+    let upstreamModelLabel: string | null = null;
 
     if (providerMeta.id === 'qwen') {
       const isLocalHttp =
@@ -3392,13 +3725,14 @@ ${ragBlock}`;
                 runtimeDetails.upstreamUsed = true;
                 runtimeDetails.upstreamModel = modelCandidate;
                 runtimeDetails.qwenLocalBackend = 'local-http';
-                harnessResult.reply = `${harnessResult.reply}\n\n[Qwen Local HTTP (${modelCandidate})]: ${extra}`;
+                rawUpstreamText = extra;
+                upstreamModelLabel = `Qwen Local HTTP (${modelCandidate})`;
                 harnessResult.trajectory.push({
                   stepIndex: harnessResult.trajectory.length + 1,
                   phase: 'KERNEL',
                   toolName: 'qwen_local_http',
                   args: { endpoint: safeBaseUrl, model: modelCandidate },
-                  resultSummary: `Qwen Local via endpoint ${safeBaseUrl} (${modelCandidate}) executado.`,
+                  resultSummary: `Qwen Local via endpoint ${safeBaseUrl} (${modelCandidate}) executado sob Harness.`,
                   durationMs: Date.now() - startedAt,
                   status: 'ok',
                 });
@@ -3427,7 +3761,8 @@ ${ragBlock}`;
           runtimeDetails.upstreamUsed = true;
           runtimeDetails.upstreamModel = qwenInfer.modelUsed;
           runtimeDetails.qwenLocalBackend = 'llama-cpp-cli';
-          harnessResult.reply = `${harnessResult.reply}\n\n[${qwenInfer.modelUsed}]: ${qwenInfer.reply}`;
+          rawUpstreamText = qwenInfer.reply;
+          upstreamModelLabel = qwenInfer.modelUsed;
           harnessResult.trajectory.push({
             stepIndex: harnessResult.trajectory.length + 1,
             phase: 'KERNEL',
@@ -3481,30 +3816,115 @@ ${ragBlock}`;
       if (effectiveApiKey) {
         try {
           const geminiClient = getGeminiClient();
-          const { response, usedModel } = await generateContentWithFallback(geminiClient, {
+          const initialContents: Content[] = [{ role: 'user', parts: [{ text: prompt }] }];
+          const turn1 = await generateContentWithFallback(geminiClient, {
             systemInstruction: systemHarnessPrompt,
-            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+            contents: initialContents,
+            tools: harnessGeminiTools,
           });
-          const extra = (response.text || '').trim();
-          if (extra) {
-            runtimeDetails.upstreamUsed = true;
-            runtimeDetails.upstreamModel = usedModel;
-            const authTag = googleAuth.email ? ` · Auth Google: ${googleAuth.email}` : '';
-            harnessResult.reply = `${harnessResult.reply}\n\n[${usedModel}${authTag}]: ${extra}`;
-            harnessResult.trajectory.push({
-              stepIndex: harnessResult.trajectory.length + 1,
-              phase: 'KERNEL',
-              toolName: 'frontier_gemini_refine',
-              args: {
-                model: usedModel,
-                googleAuthVerified: googleAuth.verified,
-                googleEmail: googleAuth.email || 'anonymous',
-              },
-              resultSummary: `Refinamento via ${usedModel} (${googleAuth.email || 'Segredo Servidor'}) concluído.`,
-              durationMs: Date.now() - startedAt,
-              status: 'ok',
-            });
+          let finalGeminiResp = turn1.response;
+          const usedModel = turn1.usedModel;
+
+          if (finalGeminiResp.functionCalls && finalGeminiResp.functionCalls.length > 0) {
+            const functionResponseParts = [];
+            for (const call of finalGeminiResp.functionCalls) {
+              const fnName = call.name || 'unknown_tool';
+              const fnArgs = (call.args ?? {}) as Record<string, unknown>;
+              let fnOutput: Record<string, unknown> = { ok: true };
+
+              if (fnName === 'grabcad_scrape_search') {
+                const q = typeof fnArgs.query === 'string' && fnArgs.query.trim()
+                  ? fnArgs.query.trim()
+                  : scrapeIntent.searchQuery;
+                if (!scrapeTrace) {
+                  scrapeTrace = await scrapeExternalCadCatalog({
+                    query: q,
+                    explicitUrls: scrapeIntent.explicitUrls,
+                    maxCandidates: 3,
+                  });
+                }
+                fnOutput = {
+                  provenance: scrapeTrace.provenance,
+                  candidates: scrapeTrace.candidates.slice(0, 3),
+                  chosenCandidate: scrapeTrace.chosenCandidate,
+                  diagnosticSummary: scrapeTrace.diagnosticSummary,
+                };
+                harnessResult.trajectory.push({
+                  stepIndex: harnessResult.trajectory.length + 1,
+                  phase: 'CONTEXTO',
+                  toolName: 'grabcad_scrape_search',
+                  args: { query: q, invokedByGeminiFunctionCall: true },
+                  resultSummary: `${scrapeTrace.diagnosticSummary} (${scrapeTrace.candidates.length} candidato(s))`,
+                  durationMs: Math.max(1, Date.now() - startedAt),
+                  status: 'ok',
+                });
+              } else if (fnName === 'cad_mcp_dispatch') {
+                const targetPreset =
+                  typeof fnArgs.presetId === 'string' && fnArgs.presetId.trim()
+                    ? fnArgs.presetId.trim()
+                    : harnessResult.activeProject.id;
+                const mcpTool =
+                  typeof fnArgs.toolName === 'string' && fnArgs.toolName.trim()
+                    ? fnArgs.toolName.trim()
+                    : 'cad_evaluate_nurbs_metrics';
+                fnOutput = runCadMcpDispatch(targetPreset, mcpTool);
+              } else if (fnName === 'deliver_to_user_account') {
+                const deliveredKey =
+                  accountDelivery.deliveredRecordKey ||
+                  (await deliverDossierToAccount('gemini-function-call-delivery'));
+                fnOutput = {
+                  authenticated: accountDelivery.authenticated,
+                  email: accountDelivery.email,
+                  deliveredRecordKey: deliveredKey,
+                  storageTargets: accountDelivery.storageTargets,
+                };
+              }
+
+              functionResponseParts.push({
+                functionResponse: {
+                  id: call.id,
+                  name: fnName,
+                  response: { output: fnOutput },
+                },
+              });
+            }
+
+            const prevContent = finalGeminiResp.candidates?.[0]?.content;
+            if (prevContent) {
+              const turn2 = await generateContentWithFallback(geminiClient, {
+                systemInstruction: systemHarnessPrompt,
+                contents: [
+                  ...initialContents,
+                  prevContent,
+                  { role: 'user', parts: functionResponseParts },
+                ],
+                tools: harnessGeminiTools,
+              });
+              finalGeminiResp = turn2.response;
+            }
           }
+
+          const extra = (finalGeminiResp.text || '').trim();
+          runtimeDetails.upstreamUsed = true;
+          runtimeDetails.upstreamModel = usedModel;
+          upstreamModelLabel = usedModel;
+          if (extra) {
+            rawUpstreamText = extra;
+          }
+          harnessResult.trajectory.push({
+            stepIndex: harnessResult.trajectory.length + 1,
+            phase: 'KERNEL',
+            toolName: 'frontier_gemini_refine',
+            args: {
+              model: usedModel,
+              googleAuthVerified: googleAuth.verified,
+              googleEmail: googleAuth.email || 'anonymous',
+              authority: 'HARNESS',
+            },
+            resultSummary: `Refinamento via ${usedModel} (${googleAuth.email || 'Segredo Servidor'}) sob autoridade do Harness.`,
+            durationMs: Date.now() - startedAt,
+            status: 'ok',
+          });
         } catch (err) {
           const friendly = formatFriendlyGeminiError(err);
           runtimeDetails.upstreamError = friendly.message;
@@ -3559,13 +3979,14 @@ ${ragBlock}`;
               if (extra) {
                 runtimeDetails.upstreamUsed = true;
                 runtimeDetails.upstreamModel = providerMeta.defaultModel;
-                harnessResult.reply = `${harnessResult.reply}\n\n[${providerMeta.defaultModel}]: ${extra}`;
+                upstreamModelLabel = providerMeta.defaultModel;
+                rawUpstreamText = extra;
                 harnessResult.trajectory.push({
                   stepIndex: harnessResult.trajectory.length + 1,
                   phase: 'KERNEL',
                   toolName: 'frontier_claude_refine',
-                  args: { model: providerMeta.defaultModel, keySource: 'server-secret' },
-                  resultSummary: `Refinamento via ${providerMeta.defaultModel} concluído.`,
+                  args: { model: providerMeta.defaultModel, keySource: 'server-secret', authority: 'HARNESS' },
+                  resultSummary: `Refinamento via ${providerMeta.defaultModel} sob autoridade do Harness.`,
                   durationMs: Date.now() - startedAt,
                   status: 'ok',
                 });
@@ -3608,13 +4029,14 @@ ${ragBlock}`;
               if (extra) {
                 runtimeDetails.upstreamUsed = true;
                 runtimeDetails.upstreamModel = providerMeta.defaultModel;
-                harnessResult.reply = `${harnessResult.reply}\n\n[${providerMeta.defaultModel}]: ${extra}`;
+                upstreamModelLabel = providerMeta.defaultModel;
+                rawUpstreamText = extra;
                 harnessResult.trajectory.push({
                   stepIndex: harnessResult.trajectory.length + 1,
                   phase: 'KERNEL',
                   toolName: `frontier_${providerMeta.id}_refine`,
-                  args: { model: providerMeta.defaultModel, keySource: 'server-secret' },
-                  resultSummary: `Refinamento via ${providerMeta.defaultModel} concluído.`,
+                  args: { model: providerMeta.defaultModel, keySource: 'server-secret', authority: 'HARNESS' },
+                  resultSummary: `Refinamento via ${providerMeta.defaultModel} sob autoridade do Harness.`,
                   durationMs: Date.now() - startedAt,
                   status: 'ok',
                 });
@@ -3659,17 +4081,79 @@ ${ragBlock}`;
       }
     }
 
+    let hallucinationAudit: HarnessHallucinationAudit = { detected: false };
+    if (rawUpstreamText) {
+      const check = detectLlmHallucinationOrRefusal({
+        llmText: rawUpstreamText,
+        executedToolsCount: harnessResult.trajectory.length,
+        hasExternalScrape: Boolean(scrapeTrace?.requested),
+        directCadDownloaded: Boolean(scrapeTrace?.directCadDownloaded),
+        provider: providerMeta.id,
+        model: upstreamModelLabel || providerMeta.defaultModel,
+        prompt,
+        userEmail: googleAuth.email,
+      });
+      if (check.detected && check.incident) {
+        sqliteStore.recordHallucinationIncident(check.incident);
+        hallucinationAudit = {
+          detected: true,
+          incidentId: check.incident.id,
+          incidentCode: check.incident.incidentCode,
+          provider: check.incident.provider,
+          model: check.incident.model,
+          violationType: check.incident.violationType,
+          reason: check.reason,
+        };
+        harnessResult.trajectory.push({
+          stepIndex: harnessResult.trajectory.length + 1,
+          phase: 'VUC_NOTARIO',
+          toolName: 'hallucination_guard_block',
+          args: {
+            incidentCode: check.incident.incidentCode,
+            provider: check.incident.provider,
+            model: check.incident.model,
+          },
+          resultSummary: check.reason,
+          durationMs: Math.max(1, Date.now() - startedAt),
+          status: 'info',
+        });
+      }
+    }
+
+    const finalToolCallLog = trajectoryToToolCallLog(harnessResult.trajectory, googleAuth.email);
+    harnessResult.authority = 'HARNESS';
+    harnessResult.toolCallLog = finalToolCallLog;
+    harnessResult.scrapeTrace = scrapeTrace;
+    harnessResult.hallucinationAudit = hallucinationAudit;
+    harnessResult.accountDelivery = accountDelivery;
     harnessResult.runtimeDetails = runtimeDetails;
+
+    harnessResult.reply = formatAuthoritativeHarnessSummary({
+      baseReply: harnessResult.reply,
+      userEmail: googleAuth.email,
+      scrapeTrace,
+      toolCallLog: finalToolCallLog,
+      llmText: hallucinationAudit.detected ? null : rawUpstreamText,
+      llmHallucinationBlocked: hallucinationAudit.detected,
+      hallucinationIncidentCode: hallucinationAudit.incidentCode,
+      modelLabel: upstreamModelLabel || providerMeta.defaultModel,
+      deliveredRecordKey: accountDelivery.deliveredRecordKey,
+    });
 
     const proof = sqliteStore.recordVucProof(
       `HARNESS_${layer.toUpperCase()}`,
       `Harness ${providerMeta.id} · ${harnessResult.activeProject.title}`,
       {
+        authority: 'HARNESS',
         engineId: harnessResult.engineId,
         layer,
         projectId: harnessResult.activeProject.id,
         compressionRatio: harnessResult.compressionStats.compressionRatio,
         googleEmail: googleAuth.email,
+        deliveredRecordKey: accountDelivery.deliveredRecordKey,
+        hallucinationBlocked: hallucinationAudit.detected,
+        scrapeProvenance: scrapeTrace?.provenance ?? 'none',
+        toolCallCount: finalToolCallLog.length,
         qwenLocalBackend: runtimeDetails.qwenLocalBackend,
         vucHash: harnessResult.vucHash,
       }
@@ -3686,10 +4170,14 @@ ${ragBlock}`;
         googleEmail: googleAuth.email,
       },
       outputPayload: {
+        authority: 'HARNESS',
         activeProjectId: harnessResult.activeProject.id,
         actionsCount: harnessResult.actionsToApply.length,
         compressionRatio: harnessResult.compressionStats.compressionRatio,
         upstreamUsed: runtimeDetails.upstreamUsed,
+        hallucinationBlocked: hallucinationAudit.detected,
+        deliveredRecordKey: accountDelivery.deliveredRecordKey,
+        scrapeProvenance: scrapeTrace?.provenance ?? 'none',
         qwenLocalBackend: runtimeDetails.qwenLocalBackend,
         vucHash: harnessResult.vucHash,
       },
