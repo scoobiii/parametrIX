@@ -2,7 +2,7 @@
   "schema": "parametrix.quality-suite.v1",
   "strict": true,
   "baseUrl": "http://127.0.0.1:3000",
-  "generatedAt": "2026-12-12T13:08:09.356Z",
+  "generatedAt": "2026-12-15T00:10:50.280Z",
   "inventory": {
     "total": 334,
     "byTopLevel": {
@@ -133,7 +133,7 @@
       "details": {
         "images": 8,
         "missingAlt": 0,
-        "interactive": 806,
+        "interactive": 807,
         "accessibleLabels": 270,
         "note": "Static gate; execute axe/real screen-reader checks in browser CI."
       }

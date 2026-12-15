@@ -174,14 +174,16 @@ function isTransientOfflineError(error: unknown): boolean {
 }
 
 export async function ensureUserProfile(user: User): Promise<void> {
-  if (!user.uid || !user.email || !user.emailVerified) return;
+  const email = (user.email || user.providerData?.find((p) => p.email)?.email || '')
+    .trim()
+    .slice(0, 254);
+  if (!user.uid || !email || !user.emailVerified) return;
   const path = `users/${user.uid}`;
   const userRef = doc(db, 'users', user.uid);
-  const displayName = (user.displayName?.trim() || user.email.split('@')[0] || 'Usuário CAD').slice(
+  const displayName = (user.displayName?.trim() || email.split('@')[0] || 'Usuário CAD').slice(
     0,
     120
   );
-  const email = user.email.slice(0, 254);
   const photoUrl = (user.photoURL || '').slice(0, 512);
 
   const retryDelays = [0, 900, 2000];
@@ -203,12 +205,45 @@ export async function ensureUserProfile(user: User): Promise<void> {
           updatedAt: serverTimestamp(),
         });
       } else {
-        await updateDoc(userRef, {
-          displayName,
-          email,
-          photoUrl,
-          updatedAt: serverTimestamp(),
-        });
+        const existingData = snap.data() as Record<string, unknown>;
+        const existingKeys = Object.keys(existingData);
+        const allowedKeys = new Set([
+          'uid',
+          'displayName',
+          'email',
+          'photoUrl',
+          'createdAt',
+          'updatedAt',
+        ]);
+        const isConforming =
+          existingData.uid === user.uid &&
+          typeof existingData.displayName === 'string' &&
+          typeof existingData.email === 'string' &&
+          typeof existingData.photoUrl === 'string' &&
+          existingData.createdAt instanceof Timestamp &&
+          existingKeys.length === allowedKeys.size &&
+          existingKeys.every((k) => allowedKeys.has(k));
+
+        if (isConforming) {
+          await updateDoc(userRef, {
+            displayName,
+            email,
+            photoUrl,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(userRef, {
+            uid: user.uid,
+            displayName,
+            email,
+            photoUrl,
+            createdAt:
+              existingData.createdAt instanceof Timestamp
+                ? existingData.createdAt
+                : serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
       }
       return;
     } catch (error) {

@@ -4,6 +4,7 @@ import {
   Database,
   ExternalLink,
   Loader2,
+  LogOut,
   ShieldCheck,
   Sparkles,
   WifiOff,
@@ -60,8 +61,11 @@ export const OfflineAuthModal: React.FC<OfflineAuthModalProps> = ({
     backendProfile,
     authDiagnostic,
     signInWithGoogle,
+    switchGoogleAccount,
     reuseOrSignInGoogle,
     refreshBackendSession,
+    logout,
+    clearAuthError,
   } = useAuth();
 
   const [role, setRole] = useState<EcosystemRole>('client');
@@ -119,7 +123,9 @@ export const OfflineAuthModal: React.FC<OfflineAuthModalProps> = ({
     setBusy(true);
     setError(null);
     try {
-      const fbUser = await signInWithGoogle(role);
+      const fbUser = activeGoogleEmail
+        ? await switchGoogleAccount(role)
+        : await signInWithGoogle(role);
       if (fbUser?.email) {
         await syncRoleProfileToSqlite({
           email: fbUser.email,
@@ -143,6 +149,17 @@ export const OfflineAuthModal: React.FC<OfflineAuthModalProps> = ({
           ? err.message
           : 'Não foi possível autenticar via pop-up Google.'
       );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSignOutActiveAccount = async () => {
+    setBusy(true);
+    setError(null);
+    clearAuthError();
+    try {
+      await logout();
     } finally {
       setBusy(false);
     }
@@ -219,13 +236,22 @@ export const OfflineAuthModal: React.FC<OfflineAuthModalProps> = ({
             <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl space-y-2.5">
               <div className="flex items-start gap-2 text-xs text-emerald-900">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="font-semibold">Sessão Google ativa detectada</div>
                   <div className="text-[11px] text-emerald-800 truncate">
                     {activeGoogleName ? `${activeGoogleName} · ` : ''}
                     {activeGoogleEmail}
                   </div>
                 </div>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleSignOutActiveAccount()}
+                  className="px-2.5 py-1 text-[11px] font-semibold bg-white hover:bg-emerald-100 text-emerald-900 border border-emerald-300 rounded-md inline-flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-60 transition-colors"
+                >
+                  <LogOut className="w-3 h-3" />
+                  <span>Sair</span>
+                </button>
               </div>
               <button
                 type="button"
@@ -234,7 +260,7 @@ export const OfflineAuthModal: React.FC<OfflineAuthModalProps> = ({
                 className="w-full min-h-[40px] px-3.5 py-2 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 transition-colors"
               >
                 {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
-                <span>Reaproveitar sessão Google ativa</span>
+                <span>Continuar como {activeGoogleName || activeGoogleEmail}</span>
               </button>
             </div>
           )}
@@ -268,12 +294,18 @@ export const OfflineAuthModal: React.FC<OfflineAuthModalProps> = ({
             className="w-full min-h-[46px] px-4 py-2.5 text-sm font-semibold bg-white hover:bg-slate-50 text-slate-900 border border-slate-300 hover:border-[#0091ff] rounded-xl transition-all flex items-center justify-center gap-3 disabled:opacity-60 cursor-pointer shadow-sm"
           >
             {busy ? <Loader2 className="w-4 h-4 animate-spin text-[#0091ff]" /> : <GoogleLogoSvg />}
-            <span>{activeGoogleEmail ? 'Trocar ou reautenticar Conta Google' : 'Entrar com Google'}</span>
+            <span>
+              {activeGoogleEmail
+                ? 'Entrar com outra Conta Google (trocar conta)'
+                : 'Entrar com Google'}
+            </span>
           </button>
 
           {error && (
-            <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-900 space-y-2.5">
-              <p className="font-semibold leading-snug">{error}</p>
+            <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-900 space-y-2.5 overflow-hidden">
+              <p className="font-semibold leading-snug break-words [overflow-wrap:anywhere]">
+                {error}
+              </p>
               {authDiagnostic && (
                 <div className="p-2.5 bg-white/85 border border-rose-200 rounded-lg text-[11px] text-slate-800 space-y-1.5 leading-relaxed">
                   <div>
