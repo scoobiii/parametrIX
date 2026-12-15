@@ -615,6 +615,17 @@ describe('PLM RBAC, Variantes, Gêmeo Virtual, Decks CalculiX/CAMotics & Toolcha
       fs.writeFileSync(whichStub, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
       const emptyProbe = probeExternalEngineeringToolchain();
       expect(emptyProbe.binaries.calculixCcx.installed).toBe(false);
+
+      const missingExec = executeExternalCalculixDeck(decks.calculixInp);
+
+      expect(missingExec).toEqual({
+        executed: false,
+        status: 'EXTERNAL_BINARY_MISSING',
+        binaryPath: null,
+        stdout: '',
+        stderr: 'Binário ccx (CalculiX) não instalado neste ambiente; deck .inp gerado pronto para Docker/worker.',
+      });
+
       fs.rmSync(whichStub, { force: true });
 
       // Place a tiny POSIX stub 'ccx' exiting 0 then exiting 2 in tmpBin to test real sandbox spawn branches
