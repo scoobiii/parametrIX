@@ -18,6 +18,7 @@ import {
   Box,
   Briefcase,
   ChevronDown,
+  Compass,
   Cpu,
   ExternalLink,
   Flame,
@@ -53,6 +54,7 @@ import { AgentVoiceCommandBar } from './components/AgentVoiceCommandBar';
 import { CadFilesPanel } from './components/CadFilesPanel';
 const AdditiveCamConfigPanel = lazy(() => import('./components/AdditiveCamConfigPanel').then(m => ({ default: m.AdditiveCamConfigPanel })));
 const AdminControlPlanePanel = lazy(() => import('./components/AdminControlPlanePanel').then(m => ({ default: m.AdminControlPlanePanel })));
+const Cd1GpaHvacPanel = lazy(() => import('./components/Cd1GpaHvacPanel').then(m => ({ default: m.Cd1GpaHvacPanel })));
 const CamRoboticsPanel = lazy(() => import('./components/CamRoboticsPanel').then(m => ({ default: m.CamRoboticsPanel })));
 import type { CamServiceSubmissionInput } from './components/CamRoboticsPanel';
 const EcosystemHubPanel = lazy(() => import('./components/EcosystemHubPanel').then(m => ({ default: m.EcosystemHubPanel })));
@@ -4123,6 +4125,7 @@ export default function App() {
     { id: 'plugins', label: 'Plugins SDK' },
     { id: 'files', label: 'Arquivos CAD' },
     { id: 'media-studio', label: 'Media Studio 1.0' },
+    { id: 'cd1-gpa', label: 'CD1 · GPA HVAC' },
     { id: 'admin', label: 'ADM · Administração' },
   ];
 
@@ -4130,6 +4133,7 @@ export default function App() {
     ? ['onboarding', 'viewport', 'sustainability', 'cam', 'ecosystem']
     : ['onboarding', 'viewport', 'sustainability', 'cam'];
   const secondaryDesktopNavIds: WorkspaceTab[] = [
+    'cd1-gpa',
     'plm',
     'media-studio',
     'library',
@@ -4670,6 +4674,13 @@ export default function App() {
             googleAccessToken={googleAccessToken}
             sessionToken={sessionToken}
             onConnectGoogleDrive={connectGoogleDrive}
+            onOpenCd1Survey={() => handleTabSwitch('cd1-gpa')}
+            savedProjects={savedProjects}
+            activeProjectId={activeProjectId}
+            onLoadSavedProject={(proj) => {
+              handleLoadCloudProject(proj);
+              handleTabSwitch('viewport');
+            }}
             onExportPresetToArea={(preset, target) => {
               handleApplyFullPreset(preset, target === 'cad');
               if (target === 'erp') {
@@ -5573,6 +5584,21 @@ export default function App() {
             harnessDockProps={makeHarnessDockProps('studio')}
           />
         )}
+        {activeTab === 'cd1-gpa' && (
+          <Cd1GpaHvacPanel
+            onLoadModelIntoViewport={(model) => {
+              setImportedModel(model);
+              setDisplay((d) => ({
+                ...d,
+                showImportedOverlay: true,
+                isolationTarget: 'all',
+              }));
+              setActiveTab('viewport');
+              setLastVoiceStatus(`CD1 GPA Osasco carregado no CAD 3D: ${model.filename}`);
+            }}
+            onRecordDeliverable={recordDeliverable}
+          />
+        )}
         {activeTab === 'admin' && <AdminControlPlanePanel />}
       </main>
 
@@ -5795,6 +5821,7 @@ export default function App() {
                 </div>
                 {(
                   [
+                    { id: 'cd1-gpa', label: 'CD1 · GPA Osasco (CAD/HVAC)', icon: Compass },
                     { id: 'media-studio', label: 'Media Studio 1.0', icon: Palette },
                     { id: 'library', label: 'Biblioteca CAD', icon: BookOpen },
                     { id: 'frostbite', label: 'Frostbite 1MW', icon: Flame },

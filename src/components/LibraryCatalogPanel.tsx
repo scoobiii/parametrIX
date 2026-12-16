@@ -48,6 +48,38 @@ import type {
   GoogleDriveFolderFile,
   ImportedCadModel,
 } from '../types/cad';
+import type { SavedCadProject } from '../services/userWorkspaceStore';
+
+interface UnifiedLibraryRemoteSnapshot {
+  libraryName: string;
+  totalEntries: number;
+  presetsCount: number;
+  savedProjectsCount: number;
+  hasCd1Library: boolean;
+  cd1Summary?: {
+    surveyStatus: string;
+    visionStatus: string;
+    sectorsCount: number;
+    photosCount: number;
+    visionObjectsCount: number;
+    qfieldBatchesCount: number;
+    vucHash: string;
+    updatedAt: string;
+  } | null;
+  entries?: {
+    id: string;
+    origin: string;
+    presetId: string;
+    title: string;
+    categoryLabel: string;
+    standardBadge: string;
+    storage: string;
+    verificationStatus: string;
+    vucHash: string | null;
+    updatedAt: string | null;
+  }[];
+  certificate?: { vuc_id?: string };
+}
 
 interface CatalogSearchHit {
   title: string;
@@ -69,6 +101,10 @@ interface LibraryCatalogPanelProps {
   onSavePresetToProjects: (preset: FullWorkspacePreset) => Promise<void>;
   onLoadImportedCad: (model: ImportedCadModel, target?: EngineeringArea | 'erp') => void;
   onSimulateGanPreset?: (preset: FullWorkspacePreset) => void;
+  onOpenCd1Survey?: () => void;
+  savedProjects?: SavedCadProject[];
+  activeProjectId?: string | null;
+  onLoadSavedProject?: (project: SavedCadProject) => void;
 }
 
 type SortMode = 'curated' | 'all' | 'gan';
@@ -392,6 +428,30 @@ const ProductStudioPreview: React.FC<{
             <path d="M104 48 Q160 22 216 48" fill="none" stroke="#38bdf8" strokeWidth="4" />
           </g>
         );
+      case 'preset-cd1-gpa-osasco':
+        return (
+          <g strokeLinecap="round" strokeLinejoin="round">
+            {/* SP-330 Via Anhanguera reference corridor */}
+            <line x1="28" y1="184" x2="292" y2="184" stroke="#64748b" strokeWidth="2.4" strokeDasharray="6 4" />
+            {/* Bloco A (L00 + L01) */}
+            <rect x="44" y="54" width="118" height="110" rx="4" fill={`url(#${gradDark})`} stroke="#38bdf8" strokeWidth="1.6" />
+            <rect x="52" y="64" width="102" height="44" rx="3" fill={`url(#${gradAlloy})`} stroke="#0ea5e9" strokeWidth="1.2" opacity="0.85" />
+            <text x="103" y="90" textAnchor="middle" fill="#e2e8f0" fontSize="10" fontFamily="monospace">BLOCO A</text>
+            <text x="103" y="138" textAnchor="middle" fill="#94a3b8" fontSize="8" fontFamily="monospace">L00 · L01</text>
+            {/* Bloco B */}
+            <rect x="172" y="54" width="66" height="52" rx="4" fill={`url(#${gradDark})`} stroke="#22c55e" strokeWidth="1.5" />
+            <text x="205" y="84" textAnchor="middle" fill="#bbf7d0" fontSize="9" fontFamily="monospace">BLOCO B</text>
+            {/* Bloco C */}
+            <rect x="172" y="114" width="66" height="50" rx="4" fill={`url(#${gradDark})`} stroke="#f59e0b" strokeWidth="1.5" />
+            <text x="205" y="143" textAnchor="middle" fill="#fde68a" fontSize="9" fontFamily="monospace">BLOCO C</text>
+            {/* Apoio */}
+            <rect x="246" y="72" width="40" height="74" rx="4" fill={`url(#${gradAlloy})`} stroke="#94a3b8" strokeWidth="1.3" />
+            <text x="266" y="112" textAnchor="middle" fill="#e2e8f0" fontSize="8" fontFamily="monospace">APOIO</text>
+            {/* CD1-LOCAL-001 origin crosshair */}
+            <circle cx="44" cy="164" r="4.5" fill="none" stroke={strokeAccent} strokeWidth="1.6" />
+            <circle cx="44" cy="164" r="1.5" fill={strokeAccent} />
+          </g>
+        );
       default:
         return (
           <g strokeLinecap="round" strokeLinejoin="round">
@@ -466,6 +526,10 @@ export const LibraryCatalogPanel: React.FC<LibraryCatalogPanelProps> = ({
   onSavePresetToProjects,
   onLoadImportedCad,
   onSimulateGanPreset,
+  onOpenCd1Survey,
+  savedProjects = [],
+  activeProjectId = null,
+  onLoadSavedProject,
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<LibraryCategoryId | 'all'>('all');
   const [softwareFilter, setSoftwareFilter] = useState<SoftwareFilterId>('all');
@@ -491,19 +555,69 @@ export const LibraryCatalogPanel: React.FC<LibraryCatalogPanelProps> = ({
     pythonModules?: Record<string, { available: boolean; version?: string; packageName?: string }>;
     honestLimits?: string[];
   } | null>(null);
+  const [unifiedLibrary, setUnifiedLibrary] = useState<UnifiedLibraryRemoteSnapshot | null>(null);
+  const [mcpLibraryBusy, setMcpLibraryBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const filterBarRef = useRef<HTMLDivElement | null>(null);
 
+  const loadUnifiedLibrary = useCallback(async () => {
+    try {
+      const r = await fetch('/api/library/unified');
+      if (r.ok) {
+        const data = (await r.json()) as UnifiedLibraryRemoteSnapshot;
+        setUnifiedLibrary(data);
+      }
+    } catch {
+      // Offline mode keeps local presets + savedProjects functional
+    }
+  }, []);
+
+  const handleTestMcpLibraryList = useCallback(async () => {
+    setMcpLibraryBusy(true);
+    setErrorMsg(null);
+    try {
+      const resp = await fetch('/api/mcp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: Date.now(),
+          method: 'tools/call',
+          params: { name: 'parametrix_library_list', arguments: { origin: 'all' } },
+        }),
+      });
+      const json = (await resp.json()) as {
+        result?: { structuredContent?: UnifiedLibraryRemoteSnapshot };
+        error?: { message?: string };
+      };
+      if (json.error) {
+        throw new Error(json.error.message || 'Falha na chamada MCP parametrix_library_list.');
+      }
+      const sc = json.result?.structuredContent;
+      if (sc) {
+        setUnifiedLibrary(sc);
+        setStatusMsg(
+          `MCP parametrix_library_list OK · ${sc.totalEntries} itens (${sc.presetsCount} presets incl. CD1 + ${sc.savedProjectsCount} projetos SQLite) · VUC ${sc.certificate?.vuc_id ?? 'PASS'}`
+        );
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Falha ao consultar Biblioteca via MCP.');
+    } finally {
+      setMcpLibraryBusy(false);
+    }
+  }, []);
+
   useEffect(() => {
+    void loadUnifiedLibrary();
     void fetch('/api/diagnostics/turbomachinery-libs')
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d) setTurboLibsDiag(d);
       })
       .catch(() => {});
-  }, []);
+  }, [loadUnifiedLibrary]);
 
   useEffect(() => {
     const handlePointerDown = (e: MouseEvent) => {
@@ -1017,6 +1131,41 @@ export const LibraryCatalogPanel: React.FC<LibraryCatalogPanelProps> = ({
               )}
             </div>
           </div>
+
+          {selectedItem.presetId === 'preset-cd1-gpa-osasco' && (
+            <section className="p-5 bg-[#111620] border border-sky-500/25 rounded-xl space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-100">
+                    CD1 — GPA Osasco · Biblioteca ParametrIX (CAD/HVAC + Vision + QField + MCP)
+                  </h2>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    SP-330 km 17,8 · 127.435,70 m² documentais históricos ({unifiedLibrary?.cd1Summary?.surveyStatus ?? 'UNVERIFIED'}) · SIRGAS 2000/UTM 23S ·
+                    Setores: {unifiedLibrary?.cd1Summary?.sectorsCount ?? 5} · Fotos Vision: {unifiedLibrary?.cd1Summary?.photosCount ?? 0} · Objetos: {unifiedLibrary?.cd1Summary?.visionObjectsCount ?? 0} · Lotes QField: {unifiedLibrary?.cd1Summary?.qfieldBatchesCount ?? 0}.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={mcpLibraryBusy}
+                    onClick={() => void handleTestMcpLibraryList()}
+                    className="min-h-[40px] px-3.5 py-2 rounded-lg bg-[#182030] border border-white/15 hover:border-sky-400/50 text-slate-200 text-xs font-medium whitespace-nowrap cursor-pointer disabled:opacity-50"
+                  >
+                    {mcpLibraryBusy ? 'Consultando MCP...' : 'Consultar via MCP'}
+                  </button>
+                  {onOpenCd1Survey && (
+                    <button
+                      type="button"
+                      onClick={onOpenCd1Survey}
+                      className="min-h-[40px] px-4 py-2 rounded-lg bg-[#0091ff] hover:bg-[#0284c7] text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
+                    >
+                      Abrir Painel CD1 · GPA HVAC &amp; Vision
+                    </button>
+                  )}
+                </div>
+              </div>
+            </section>
+          )}
 
           {selectedItem.presetId === 'preset-brayton-gas-turbine' && (
             <section className="p-5 bg-[#111620] border border-sky-500/25 rounded-xl space-y-4">
@@ -1549,6 +1698,145 @@ export const LibraryCatalogPanel: React.FC<LibraryCatalogPanelProps> = ({
             })}
           </div>
         )}
+
+        {/* Unified Saved Projects & CD1 Field Library Section (Every Project + CD1 = Biblioteca ParametrIX) */}
+        <section className="pt-4 border-t border-white/10 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs">
+              <span className="font-semibold text-slate-100 inline-flex items-center gap-2">
+                <Briefcase className="w-4 h-4 text-sky-400" />
+                Projetos Salvos &amp; CD1 na Biblioteca ParametrIX ({savedProjects.length + (unifiedLibrary?.savedProjectsCount ?? 0)} salvos · CD1 integrado)
+              </span>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Todo projeto salvo (Firestore/SQLite) e o CD1 — GPA Osasco (CAD/HVAC + Vision + QField) compõem a Biblioteca ParametrIX e respondem via MCP (`parametrix_library_list`).
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={mcpLibraryBusy}
+                onClick={() => void handleTestMcpLibraryList()}
+                className="min-h-[36px] px-3 py-1.5 text-[11px] font-medium bg-[#111620] border border-sky-400/40 hover:border-sky-400 text-sky-200 rounded-lg inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${mcpLibraryBusy ? 'animate-spin' : ''}`} />
+                Sincronizar MCP Library
+              </button>
+              {onOpenCd1Survey && (
+                <button
+                  type="button"
+                  onClick={onOpenCd1Survey}
+                  className="min-h-[36px] px-3 py-1.5 text-[11px] font-semibold bg-sky-500 text-slate-950 hover:bg-sky-400 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  Abrir CD1 · GPA HVAC + QField
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {/* Live CD1 Field Library Entry */}
+            <div className="p-3.5 bg-[#111620] border border-sky-500/35 rounded-xl space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-100 truncate">CD1 — GPA Osasco (Biblioteca de Campo)</span>
+                <span className="text-[10px] font-mono-tabular px-2 py-0.5 rounded bg-sky-500/15 border border-sky-400/40 text-sky-200 shrink-0">
+                  {unifiedLibrary?.cd1Summary?.surveyStatus ?? 'UNVERIFIED'}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-400">
+                Setores: {unifiedLibrary?.cd1Summary?.sectorsCount ?? 5} · Fotos Vision: {unifiedLibrary?.cd1Summary?.photosCount ?? 0} · Objetos: {unifiedLibrary?.cd1Summary?.visionObjectsCount ?? 0} · Lotes QField: {unifiedLibrary?.cd1Summary?.qfieldBatchesCount ?? 0}
+              </p>
+              <div className="flex items-center justify-between gap-2 pt-1 text-[11px]">
+                <span className="font-mono-tabular text-slate-500 truncate">
+                  EPSG:31983 · CD1-LOCAL-001
+                </span>
+                {onOpenCd1Survey && (
+                  <button
+                    type="button"
+                    onClick={onOpenCd1Survey}
+                    className="text-sky-400 hover:underline font-medium shrink-0 cursor-pointer"
+                  >
+                    Abrir CD1
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Cloud / Local Saved Projects */}
+            {savedProjects.map((proj) => {
+              const isCurrent = activeProjectId === proj.id;
+              return (
+                <div
+                  key={proj.id}
+                  className={`p-3.5 bg-[#111620] border rounded-xl space-y-2 text-xs ${
+                    isCurrent ? 'border-emerald-400/60' : 'border-white/10'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-100 truncate">{proj.name}</span>
+                    <span className="text-[10px] font-mono-tabular px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-400/30 text-emerald-200 shrink-0">
+                      Projeto Salvo
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 truncate">
+                    {formatMaterialLabel(proj.materialFinish)} · {proj.preset} · {proj.designParams.thicknessMm} mm · {proj.camSettings.machineType}
+                  </p>
+                  <div className="flex items-center justify-between gap-2 pt-1 text-[11px]">
+                    <span className="font-mono-tabular text-slate-500 truncate">
+                      {proj.updatedAtMs ? new Date(proj.updatedAtMs).toLocaleDateString('pt-BR') : 'Biblioteca'}
+                    </span>
+                    {onLoadSavedProject && (
+                      <button
+                        type="button"
+                        onClick={() => onLoadSavedProject(proj)}
+                        className="text-sky-400 hover:underline font-medium shrink-0 cursor-pointer"
+                      >
+                        Abrir no CAD 3D
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* SQLite Saved Projects from /api/library/unified */}
+            {(unifiedLibrary?.entries ?? [])
+              .filter((e) => e.origin === 'saved-project')
+              .map((entry) => {
+                const basePreset = resolveLibraryPreset(entry.presetId);
+                return (
+                  <div
+                    key={entry.id}
+                    className="p-3.5 bg-[#111620] border border-white/10 rounded-xl space-y-2 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-100 truncate">{entry.title}</span>
+                      <span className="text-[10px] font-mono-tabular px-2 py-0.5 rounded bg-slate-800 border border-white/10 text-slate-300 shrink-0">
+                        SQLite
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 truncate">
+                      {entry.categoryLabel} · {entry.presetId}
+                    </p>
+                    <div className="flex items-center justify-between gap-2 pt-1 text-[11px]">
+                      <span className="font-mono-tabular text-slate-500 truncate">
+                        {entry.vucHash ? `VUC ${entry.vucHash.slice(0, 12)}` : entry.verificationStatus}
+                      </span>
+                      {basePreset && (
+                        <button
+                          type="button"
+                          onClick={() => onExportPresetToArea(basePreset, 'cad')}
+                          className="text-sky-400 hover:underline font-medium shrink-0 cursor-pointer"
+                        >
+                          Carregar Base
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+          </div>
+        </section>
 
         {/* Certified Open-Source CAx-IF & OpenCASCADE STEP Models (Layer 1 clean collapsible) */}
         <section className="pt-4 border-t border-white/10 space-y-3">

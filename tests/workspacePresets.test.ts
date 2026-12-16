@@ -20,11 +20,12 @@ function expandIndexedMesh(positions: Float32Array, indices: Uint32Array): Float
 }
 
 describe('workspacePresets kernel', () => {
-  it('validates all 12 workspace presets and their optional imported models', () => {
+  it('validates all 13 workspace presets and their optional imported models', () => {
     expect(ACCEPTED_CAD_EXTENSIONS).toContain('.ipt');
-    expect(WORKSPACE_PROJECT_PRESETS).toHaveLength(12);
+    expect(WORKSPACE_PROJECT_PRESETS).toHaveLength(13);
     expect(WORKSPACE_PROJECT_PRESETS.some((p) => p.id === 'preset-iae-ugee1000br')).toBe(true);
     expect(WORKSPACE_PROJECT_PRESETS.some((p) => p.id === 'preset-brayton-gas-turbine')).toBe(true);
+    expect(WORKSPACE_PROJECT_PRESETS.some((p) => p.id === 'preset-cd1-gpa-osasco')).toBe(true);
     for (const p of WORKSPACE_PROJECT_PRESETS) {
       if (p.buildImportedModel) {
         const model = p.buildImportedModel();

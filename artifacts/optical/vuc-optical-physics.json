@@ -1,0 +1,36 @@
+{
+  "status": "PASS",
+  "checks": [
+    {
+      "id": "input-parameters",
+      "passed": true,
+      "measured": 0,
+      "limit": "0 invalid parameters"
+    },
+    {
+      "id": "power-nonnegative",
+      "passed": true,
+      "measured": 0,
+      "limit": ">= 0"
+    },
+    {
+      "id": "power-balance",
+      "passed": true,
+      "measured": 0.794328234724,
+      "limit": "0 <= Pout <= 1"
+    },
+    {
+      "id": "loss-balance",
+      "passed": true,
+      "measured": 1,
+      "limit": "1 ± 1e-9"
+    }
+  ],
+  "barPower": 0.794328234724,
+  "crossPower": 0,
+  "transmittedPower": 0.794328234724,
+  "lostPower": 0.205671765276,
+  "absorbedOrLostPower": 0.205671765276,
+  "evidenceSha256": "6bfe718631ee359790ecf4391787b4b7c2d0627398d318b927742889e7a3045f",
+  "disclaimer": "Analytical MZI screening model only; not an electromagnetic/thermal CAE solve, foundry sign-off, or measured device result."
+}
