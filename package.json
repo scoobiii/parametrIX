@@ -46,7 +46,9 @@
     "git:protect-main": "bash scripts/apply_main_branch_protection.sh",
     "test:optical-coverage": "vitest run --config vitest.optical.config.ts",
     "optical:render": "tsx scripts/generate_optical_graphics.ts",
-    "app:mobile": "tsx scripts/generate_mobile_twa.mjs"
+    "app:mobile": "tsx scripts/generate_mobile_twa.mjs",
+    "geo:install": "bash scripts/geo/install_debian.sh",
+    "geo:doctor": "bash scripts/geo/doctor.sh"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
