@@ -300,3 +300,11 @@ npm run start            # Servidor em produção (tsx server.ts)
 
 - [Arquitetura integrada do produto, PIC isolado, gates ópticos, acessórios, carregamento, CAD/CAE/CAM e ciclo de vida](docs/optical-computer/ECOSYSTEM-ARCHITECTURE.md)
 - Escopo inclui computador completo e ecossistema externo; estados de implementação e validação são explícitos. Documento arquitetural não declara hardware fabricado, PDK, DRC ou desempenho TOP500.
+
+## Gestão da unidade — MEX Workforce
+
+- [Portal de gestão](./docs/management/index.html)
+- [Charter, autonomia e limites](./docs/management/TEAM-CHARTER.md)
+- [Metas e scorecard](./docs/management/UNIT-GOALS.md)
+
+As personas são agentes digitais fictícios. Metas são propostas; indicadores sem evidência permanecem UNVERIFIED. Aprovações de alto impacto permanecem humanas.
