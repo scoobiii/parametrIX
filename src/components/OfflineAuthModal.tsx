@@ -61,6 +61,9 @@ export const OfflineAuthModal: React.FC<OfflineAuthModalProps> = ({
     backendProfile,
     authDiagnostic,
     signInWithGoogle,
+    signInWithEmail,
+    registerWithEmail,
+    resetEmailPassword,
     switchGoogleAccount,
     reuseOrSignInGoogle,
     refreshBackendSession,
@@ -71,6 +74,10 @@ export const OfflineAuthModal: React.FC<OfflineAuthModalProps> = ({
   const [role, setRole] = useState<EcosystemRole>('client');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [emailMode, setEmailMode] = useState<'login' | 'register'>('login');
 
   if (!open) return null;
 
@@ -149,6 +156,41 @@ export const OfflineAuthModal: React.FC<OfflineAuthModalProps> = ({
           ? err.message
           : 'Não foi possível autenticar via pop-up Google.'
       );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleEmailAuth = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const fbUser = emailMode === 'register'
+        ? await registerWithEmail(email, password, displayName, role)
+        : await signInWithEmail(email, password, role);
+      if (fbUser?.email) {
+        await syncRoleProfileToSqlite({
+          email: fbUser.email,
+          displayName: fbUser.displayName || displayName || fbUser.email.split('@')[0],
+          isOffline: false,
+        });
+      }
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível autenticar por email e senha.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePasswordReset = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await resetEmailPassword(email);
+      setError('Se o email existir no Firebase, o link de recuperação foi enviado.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível enviar o link de recuperação.');
     } finally {
       setBusy(false);
     }
@@ -300,6 +342,62 @@ export const OfflineAuthModal: React.FC<OfflineAuthModalProps> = ({
                 : 'Entrar com Google'}
             </span>
           </button>
+
+          <div className="border-t border-slate-200 pt-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs font-semibold text-slate-800">Ou use email e senha</span>
+              <button
+                type="button"
+                className="text-[11px] font-semibold text-[#0077cc] hover:underline"
+                onClick={() => setEmailMode(emailMode === 'login' ? 'register' : 'login')}
+              >
+                {emailMode === 'login' ? 'Criar conta' : 'Já tenho conta'}
+              </button>
+            </div>
+            {emailMode === 'register' && (
+              <input
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                placeholder="Nome completo"
+                autoComplete="name"
+                className="w-full h-11 px-3 text-xs bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#0091ff]"
+              />
+            )}
+            <input
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              type="email"
+              placeholder="seu@email.com"
+              autoComplete="email"
+              className="w-full h-11 px-3 text-xs bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#0091ff]"
+            />
+            <input
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              type="password"
+              placeholder="Senha (mínimo 6 caracteres)"
+              autoComplete={emailMode === 'register' ? 'new-password' : 'current-password'}
+              className="w-full h-11 px-3 text-xs bg-slate-50 border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#0091ff]"
+            />
+            <button
+              type="button"
+              disabled={busy || !email.trim() || password.length < 6 || (emailMode === 'register' && !displayName.trim())}
+              onClick={() => void handleEmailAuth()}
+              className="w-full min-h-[44px] px-4 py-2.5 text-sm font-semibold bg-slate-900 hover:bg-slate-800 text-white rounded-xl transition-all disabled:opacity-50 cursor-pointer"
+            >
+              {busy ? 'Autenticando...' : emailMode === 'register' ? 'Criar conta com email' : 'Entrar com email e senha'}
+            </button>
+            {emailMode === 'login' && (
+              <button
+                type="button"
+                disabled={busy || !email.trim()}
+                onClick={() => void handlePasswordReset()}
+                className="w-full text-[11px] text-slate-600 hover:text-[#0077cc] disabled:opacity-50"
+              >
+                Esqueci minha senha
+              </button>
+            )}
+          </div>
 
           {error && (
             <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-900 space-y-2.5 overflow-hidden">

@@ -1,4 +1,5 @@
 import { buildVucExecutionProof } from './vucHash';
+import { ASTRA_FABLE_DESIGN_BRIEF } from './astraFableDoctrine';
 import type { VucExecutionProof } from '../types/cad';
 
 export type LiveMcpAgentId =
@@ -9,7 +10,7 @@ export type LiveMcpAgentId =
   | 'agent-cd1-vision-qfield'
   | 'agent-astra-fable-orchestrator';
 
-export type LiveAgentStepStatus = 'PASS' | 'UNVERIFIED' | 'FAIL' | 'ERROR';
+export type LiveAgentStepStatus = 'PASS' | 'UNVERIFIED' | 'BLOCKED' | 'FAIL' | 'ERROR';
 
 export interface LiveMcpAgentSpec {
   id: LiveMcpAgentId;
@@ -19,6 +20,7 @@ export interface LiveMcpAgentSpec {
   mcpTools: readonly string[];
   honestScopeGuard: string;
   description: string;
+  designLoop: readonly string[];
 }
 
 export interface LiveAgentPlannedStep {
@@ -86,6 +88,7 @@ export const LIVE_MCP_AGENTS_CATALOG: readonly LiveMcpAgentSpec[] = [
       'Lista exclusivamente presets reais, projetos salvos no SQLite e o estado vivo do CD1 sem fabricar itens.',
     description:
       'Inspeciona ao vivo todos os 13 presets, projetos salvos e o CD1 na Biblioteca ParametrIX com validação Ed25519.',
+    designLoop: ASTRA_FABLE_DESIGN_BRIEF.qualityLoop,
   },
   {
     id: 'agent-cad-nurbs-metrology',
@@ -97,6 +100,7 @@ export const LIVE_MCP_AGENTS_CATALOG: readonly LiveMcpAgentSpec[] = [
       'Reporta apenas dimensões, volume, área, triângulos e hashes calculados no kernel NURBS determinístico.',
     description:
       'Mede envoltória 3D, área superficial, volume em cm³, malha triangulada e prova SCOOBIII/VUC ao vivo.',
+    designLoop: ASTRA_FABLE_DESIGN_BRIEF.qualityLoop,
   },
   {
     id: 'agent-cae-multiphysics',
@@ -108,6 +112,7 @@ export const LIVE_MCP_AGENTS_CATALOG: readonly LiveMcpAgentSpec[] = [
       'Rotula explicitamente estimativas analíticas preliminares; nunca declara aprovação FEM sem solver CalculiX real.',
     description:
       'Executa avaliação estrutural preliminar e acoplamento termo-fluido-modal com fronteiras honestas.',
+    designLoop: ASTRA_FABLE_DESIGN_BRIEF.qualityLoop,
   },
   {
     id: 'agent-cam-plm-auditor',
@@ -119,6 +124,7 @@ export const LIVE_MCP_AGENTS_CATALOG: readonly LiveMcpAgentSpec[] = [
       'Bloqueia execução em máquina real sem evidência CMM/dry-run e preserva normas sem ensaio físico como UNVERIFIED/FAIL.',
     description:
       'Audita prontidão CAM de chão de fábrica e conformidade documental ISO/ASME/ABNT em tempo real.',
+    designLoop: ASTRA_FABLE_DESIGN_BRIEF.qualityLoop,
   },
   {
     id: 'agent-cd1-vision-qfield',
@@ -130,6 +136,7 @@ export const LIVE_MCP_AGENTS_CATALOG: readonly LiveMcpAgentSpec[] = [
       'Mantém separação estrita VUC entre detecção visual e medição métrica; informa binários ausentes no host sem simular.',
     description:
       'Consulta estado CD1 Vision/SIRGAS 2000, audita toolchain real do host e exporta FeatureCollection QField GeoJSON.',
+    designLoop: ASTRA_FABLE_DESIGN_BRIEF.qualityLoop,
   },
   {
     id: 'agent-astra-fable-orchestrator',
@@ -152,6 +159,7 @@ export const LIVE_MCP_AGENTS_CATALOG: readonly LiveMcpAgentSpec[] = [
       'Executa todos os agentes especialistas em paralelo via MCP JSON-RPC 2.0 e verifica assinaturas Ed25519 em /api/vuc/formal-verify.',
     description:
       'Orquestração completa estilo Astra/Fable sobre biblioteca, NURBS, CAE, CAM, PLM, CD1 Vision e QField com prova VUC.',
+    designLoop: ASTRA_FABLE_DESIGN_BRIEF.qualityLoop,
   },
 ] as const;
 
@@ -279,8 +287,8 @@ function classifyStepOutcome(
 
   if (toolName === 'cad_run_structural_fea' || toolName === 'cae_run_multiphysics') {
     return {
-      status: 'UNVERIFIED',
-      summary: `${toolName}: estimativa analítica preliminar executada (sem solver CalculiX FEM).`,
+      status: 'BLOCKED',
+      summary: `${toolName}: bloqueado; solver externo CalculiX/CFD real não está conectado.`,
     };
   }
 
@@ -288,8 +296,10 @@ function classifyStepOutcome(
     const verdict = String(data.releaseVerdict ?? 'UNVERIFIED');
     const canExec = Boolean(data.canExecuteOnMachine);
     return {
-      status: canExec ? 'PASS' : 'UNVERIFIED',
-      summary: `CAM release: ${verdict} (execução máquina=${canExec ? 'SIM' : 'BLOQUEADA'}).`,
+      status: canExec ? 'PASS' : 'BLOCKED',
+      summary: canExec
+        ? `CAM release: ${verdict} (execução máquina=SIM).`
+        : `CAM release: ${verdict}; execução bloqueada até evidência real de dry-run/CMM e chão de fábrica.`,
     };
   }
 
@@ -432,6 +442,8 @@ export async function runLiveMcpAgent(input: {
     overallStatus = 'ERROR';
   } else if (steps.some((s) => s.status === 'FAIL')) {
     overallStatus = 'FAIL';
+  } else if (steps.some((s) => s.status === 'BLOCKED')) {
+    overallStatus = 'BLOCKED';
   } else if (steps.some((s) => s.status === 'UNVERIFIED')) {
     overallStatus = 'UNVERIFIED';
   }
