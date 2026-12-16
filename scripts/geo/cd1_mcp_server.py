@@ -50,7 +50,7 @@ def init_project(args):
       evidence_id TEXT PRIMARY KEY, asset_id TEXT, file_name TEXT NOT NULL,
       relative_path TEXT NOT NULL, sha256 TEXT NOT NULL, captured_at TEXT,
       source TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', imported_at TEXT NOT NULL,
-      FOREIGN KEY(asset_id) REFERENCES assets(asset_id))""")
+      )""")
     con.commit(); con.close()
     return {"path": str(GPKG), "created": True, "crs": args.get("crs", CRS_DEFAULT), "layers": list(LAYERS)}
 
@@ -81,6 +81,7 @@ def add_feature(args):
     feat = ogr.Feature(lyr.GetLayerDefn())
     feat.SetGeometry(geom)
     feat.SetField("asset_id", props.get("asset_id") or str(uuid.uuid4()))
+    feat.SetField("validation", props.get("validation", "UNVERIFIED"))
     for field in LAYERS[name][1]:
         if field != "asset_id" and props.get(field) is not None: feat.SetField(field, props[field])
     if props.get("uncertainty_m") is not None and float(props["uncertainty_m"]) < 0:
