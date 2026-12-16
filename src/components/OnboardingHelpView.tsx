@@ -310,6 +310,13 @@ export const OnboardingHelpView: React.FC<OnboardingHelpViewProps> = ({
       onClick: () => onNavigate('cam'),
     },
     {
+      key: 'track-cd1-gpa',
+      eyebrow: 'CD1 · GPA Osasco',
+      title: 'Levantamento Geográfico, CAD & HVAC (SIRGAS 2000)',
+      desc: 'Implantação CD1-GEO, 5 frentes HVAC, protocolo de campo 7 códigos e ingestão 0/7 com critério VUC.',
+      onClick: () => onNavigate('cd1-gpa'),
+    },
+    {
       key: 'track-media',
       eyebrow: 'Media Studio 1.0',
       title: 'Identidade ParametrIX & Estamparia Esportiva',
@@ -435,6 +442,23 @@ export const OnboardingHelpView: React.FC<OnboardingHelpViewProps> = ({
             {uploadError}
           </div>
         )}
+
+        {/* Active Project Quick Entry: CD1 GPA Osasco CAD/HVAC */}
+        <button
+          type="button"
+          onClick={() => onNavigate('cd1-gpa')}
+          className="w-full min-h-[60px] rounded-2xl bg-[#151d2b] active:bg-[#1c273a] border border-sky-400/30 px-4 py-3 flex items-center justify-between gap-3 text-left cursor-pointer"
+        >
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-white truncate">
+              CD1 — GPA Osasco · Levantamento CAD / HVAC
+            </div>
+            <div className="text-[11px] text-slate-400 truncate">
+              Via Anhanguera km 17,8 · SIRGAS 2000 · Ingestão 0/7 · VUC
+            </div>
+          </div>
+          <ChevronRight className="w-4 h-4 text-sky-400 shrink-0" />
+        </button>
 
         {/* Secondary 3-Tile Action Row */}
         <div className="grid grid-cols-3 gap-2">

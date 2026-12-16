@@ -83,6 +83,8 @@ export default defineConfig({
         'src/kernel/harnessAuthorityGuard.ts',
         'src/server/externalSolverBridge.ts',
         'src/server/externalScraper.ts',
+        'src/kernel/cd1GpaHvacSurvey.ts',
+        'src/kernel/cd1VisionPipeline.ts',
       ],
       thresholds: {
         lines: 100,

@@ -72,6 +72,35 @@ import {
 } from './src/server/oauthAuthHandler';
 import { ParametrixSqliteStore } from './src/server/sqliteStore';
 import {
+  buildCd1VucEvidenceReport,
+  evaluateCd1SurveyVuc,
+  type Cd1GpaSurveyState,
+} from './src/kernel/cd1GpaHvacSurvey';
+import {
+  CD1_VISION_DEFAULT_TOOLCHAIN,
+  buildCd1VisionVucReport,
+  buildIbmX3550VisionJobManifest,
+  evaluateCd1VisionPipelineVuc,
+  evaluateVisionObjectVuc,
+  exportCd1QFieldGeoJson,
+  exportCd1VisionVectorPlanDxf,
+  ingestQFieldGeoJsonCollection,
+  inspectZipPackageEntries,
+  validateVisionIngestSourceUrl,
+  type Cd1VisionDetectedObject,
+  type Cd1VisionMeasurementMethod,
+  type Cd1VisionObjectClass,
+  type Cd1VisionScaleSituation,
+  type Cd1VisionState,
+  type Cd1VisionToolSpec,
+} from './src/kernel/cd1VisionPipeline';
+import {
+  buildUnifiedParametrixLibrary,
+  filterUnifiedParametrixLibrary,
+  type LibraryCategoryId,
+  type UnifiedLibraryOrigin,
+} from './src/kernel/libraryCatalog';
+import {
   setRegisteredRagDocs,
   getRegisteredRagDocs,
   syncQwenProjectRagDataset,
@@ -914,6 +943,33 @@ async function startServer() {
 
   const hermesRelay = new WebSocketBrowserMcpRelay();
 
+  const probeHostVisionToolchain = (): Cd1VisionToolSpec[] => {
+    return CD1_VISION_DEFAULT_TOOLCHAIN.map((tool) => {
+      let foundBinary: string | null = null;
+      for (const bin of tool.probeBinaries) {
+        try {
+          const resolved = execFileSync('which', [bin], {
+            encoding: 'utf8',
+            timeout: 1500,
+            stdio: ['ignore', 'pipe', 'ignore'],
+          }).trim();
+          if (resolved) {
+            foundBinary = resolved;
+            break;
+          }
+        } catch {
+          // Binary not installed on current host
+        }
+      }
+      return {
+        ...tool,
+        probeBinaries: [...tool.probeBinaries],
+        status: foundBinary ? 'installed' : 'missing',
+        detectedVersion: foundBinary,
+      };
+    });
+  };
+
   const SERVER_MCP_TOOLS = [
     {
       name: 'cad_inspect_ipt_step_briefing',
@@ -970,6 +1026,146 @@ async function startServer() {
       description:
         'Retorna o manifesto completo de onboarding do Parametrix CAD Studio, fluxos de tradução .IPT/.STEP para LLMs, endpoints HTTP e ferramentas MCP.',
       inputSchema: { type: 'object', properties: {} },
+    },
+    {
+      name: 'cd1_qfield_ingest_geojson',
+      category: 'CD1 Vision & QField GIS',
+      scope: 'server-stateless',
+      description:
+        'Ingere um FeatureCollection GeoJSON exportado do QField (Android/QFieldCloud), projeta WGS84 -> SIRGAS 2000 UTM 23S (EPSG:31983) -> CD1-LOCAL-001, aplica bloqueio VUC de datum vertical e escala métrica, persiste no SQLite e emite certificado VUC Ed25519.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          geojson: {
+            type: 'object',
+            description: 'Objeto GeoJSON FeatureCollection contendo feições Point [lon, lat(, z)] e propriedades QField.',
+          },
+          persist: {
+            type: 'boolean',
+            description: 'Se true (padrão), grava o lote no SQLite local.',
+          },
+        },
+        required: ['geojson'],
+      },
+    },
+    {
+      name: 'cd1_vision_get_state',
+      category: 'CD1 Vision & QField GIS',
+      scope: 'server-stateless',
+      description:
+        'Retorna o estado atual do ParametrIX Vision (CD1 GPA Osasco), sonda real das 9 ferramentas CV/GIS/CAD (OpenCV, YOLO, SAM 2, OCR, COLMAP, OpenDroneMap, PDAL, GDAL/PROJ, FreeCAD/OCCT), auditoria das 7 etapas e certificado VUC Ed25519.',
+      inputSchema: { type: 'object', properties: {} },
+    },
+    {
+      name: 'cd1_vision_inspect_zip',
+      category: 'CD1 Vision & QField GIS',
+      scope: 'server-stateless',
+      description:
+        'Inspeciona pacote ZIP original de fotos/GIS/CAD por bloco do CD1 (valida EOCD, bloqueia path traversal, calcula SHA-256) e bloqueia scraping de links do Google Fotos (403 PERMISSION_DENIED desde 31/03/2025).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          filename: { type: 'string', description: 'Nome do arquivo ZIP (ex.: CD1_BlocoA_Inferior.zip).' },
+          zipBase64: { type: 'string', description: 'Conteúdo binário do pacote ZIP em Base64 (máx 25 MB).' },
+          sourceUrl: { type: 'string', description: 'URL opcional para verificação da política anti-scraping.' },
+        },
+      },
+    },
+    {
+      name: 'cd1_vision_register_object',
+      category: 'CD1 Vision & QField GIS',
+      scope: 'server-stateless',
+      description:
+        'Registra objeto detectado/classificado/medido (pilar, rack, evaporadora, luminaria, tubulacao, porta, corredor, access-point, etiqueta-ocr) vinculado ao SHA-256 da foto original, aplicando separação estrita VUC entre Detectar/Classificar e Medir/Reconstruir.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          objectClass: {
+            type: 'string',
+            enum: ['pilar', 'rack', 'evaporadora', 'luminaria', 'tubulacao', 'porta', 'corredor', 'access-point', 'etiqueta-ocr', 'outro'],
+          },
+          label: { type: 'string' },
+          ocrText: { type: 'string' },
+          sectorId: {
+            type: 'string',
+            enum: ['BUILDING_A_LEVEL_00', 'BUILDING_A_LEVEL_01', 'BUILDING_B', 'BUILDING_C', 'SUPPORT_AREAS'],
+          },
+          scaleSituation: {
+            type: 'string',
+            enum: ['known-scale-target', 'multi-view-photogrammetry', 'exif-gnss-metadata', 'no-metric-reference'],
+          },
+          measurementMethod: {
+            type: 'string',
+            enum: ['apriltag-target', 'reference-scale-bar', 'colmap-photogrammetry', 'laser-disto-field', 'gnss-exif-only', 'unscaled-pixel-only'],
+          },
+          sourcePhotoId: { type: 'string' },
+          sourcePhotoFilename: { type: 'string' },
+          sourcePhotoSha256: { type: 'string' },
+          widthM: { type: 'number' },
+          heightM: { type: 'number' },
+          depthM: { type: 'number' },
+          localXM: { type: 'number' },
+          localYM: { type: 'number' },
+          uncertaintyMm: { type: 'number' },
+          maxToleranceMm: { type: 'number' },
+          claimedMetricApproved: { type: 'boolean' },
+        },
+        required: ['objectClass', 'label', 'sourcePhotoFilename', 'sourcePhotoSha256'],
+      },
+    },
+    {
+      name: 'cd1_vision_export_artifacts',
+      category: 'CD1 Vision & QField GIS',
+      scope: 'server-stateless',
+      description:
+        'Exporta via MCP os artefatos do CD1 Vision: planta interna vetorial 2D DXF ("dxf"), manifesto de processamento para o IBM x3550 M2 ("ibm-manifest"), dataset GeoJSON pronto para o QField Android ("qfield-geojson") ou relatório VUC ("vuc-report").',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          format: {
+            type: 'string',
+            enum: ['dxf', 'ibm-manifest', 'qfield-geojson', 'vuc-report'],
+          },
+        },
+        required: ['format'],
+      },
+    },
+    {
+      name: 'parametrix_library_list',
+      category: 'Biblioteca ParametrIX Unificada',
+      scope: 'server-stateless',
+      description:
+        'Lista a Biblioteca ParametrIX unificada: todos os 13 presets oficiais (incluindo CD1 — GPA Osasco com telemetria viva de Levantamento HVAC, Vision e QField) mais todos os projetos salvos no banco SQLite, filtrável por origem, categoria ou busca.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          origin: {
+            type: 'string',
+            enum: ['all', 'preset', 'saved-project', 'cd1-field-library'],
+          },
+          categoryId: { type: 'string' },
+          query: { type: 'string' },
+        },
+      },
+    },
+    {
+      name: 'parametrix_library_register_project',
+      category: 'Biblioteca ParametrIX Unificada',
+      scope: 'server-stateless',
+      description:
+        'Registra/promove qualquer projeto diretamente na Biblioteca ParametrIX (persistência SQLite + hash VUC + certificado Ed25519), tornando-o imediatamente acessível no catálogo unificado e via MCP.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: 'Nome do projeto na Biblioteca ParametrIX.' },
+          presetId: { type: 'string', description: 'Preset base (ex: preset-cd1-gpa-osasco, preset-dh-fork, custom).' },
+          segment: { type: 'string', description: 'Segmento de engenharia (architecture, industrial, aerospace, robotics, automotive, datacenter, additive).' },
+          ownerId: { type: 'string' },
+          params: { type: 'object' },
+          cam: { type: 'object' },
+        },
+        required: ['name'],
+      },
     },
   ];
 
@@ -1660,6 +1856,366 @@ LLMs não conseguem ler binários proprietários do Autodesk Inventor (\`.ipt\` 
           return rpcOk({
             content: [{ type: 'text', text: JSON.stringify({ mode: 'server-stateless', dossier }, null, 2) }],
             structuredContent: dossier,
+          });
+        }
+
+        if (toolName === 'cd1_vision_get_state') {
+          const startedAt = Date.now();
+          const stored = sqliteStore.getCd1VisionState();
+          const state: Cd1VisionState = { ...stored, toolchain: probeHostVisionToolchain() };
+          const report = buildCd1VisionVucReport(state);
+          const certificate = createFormalVucCertificate({
+            domain: 'MCP_CD1_VISION_STATE',
+            status: report.audit.overallStatus === 'FAIL' ? 'FAIL' : 'PASS',
+            inputPayload: { toolName, projectId: state.projectId },
+            outputPayload: {
+              overallStatus: report.audit.overallStatus,
+              totalPhotos: report.audit.totalPhotos,
+              totalObjects: report.audit.totalObjects,
+              installedToolsCount: report.audit.installedToolsCount,
+              vucHash: report.audit.proof.vucHash,
+            },
+            durationMs: Math.max(1, Date.now() - startedAt),
+          });
+          const payload = { mode: 'server-stateless', state, audit: report.audit, certificate };
+          return rpcOk({
+            content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
+            structuredContent: payload,
+          });
+        }
+
+        if (toolName === 'cd1_qfield_ingest_geojson') {
+          const startedAt = Date.now();
+          const rawGeoJson = args.geojson;
+          if (!rawGeoJson || typeof rawGeoJson !== 'object') {
+            return rpcErr(-32602, 'Parâmetro "geojson" (FeatureCollection QField) é obrigatório.');
+          }
+          const persist = args.persist !== false;
+          const survey = sqliteStore.getCd1GpaSurvey();
+          const currentVision = sqliteStore.getCd1VisionState();
+          const ingested = ingestQFieldGeoJsonCollection(rawGeoJson, currentVision, survey.localOrigin);
+          if (!ingested.validGeoJson) {
+            return rpcErr(-32602, ingested.errors.join(' '));
+          }
+          const finalState = persist
+            ? sqliteStore.saveCd1VisionState({
+                ...ingested.nextState,
+                toolchain: probeHostVisionToolchain(),
+              }).state
+            : { ...ingested.nextState, toolchain: probeHostVisionToolchain() };
+          const audit = evaluateCd1VisionPipelineVuc(finalState);
+          const certificate = createFormalVucCertificate({
+            domain: 'MCP_CD1_QFIELD_INGEST',
+            status: audit.overallStatus === 'FAIL' ? 'FAIL' : 'PASS',
+            inputPayload: {
+              toolName,
+              importedCount: ingested.importedCount,
+              skippedCount: ingested.skippedCount,
+              persist,
+            },
+            outputPayload: {
+              overallStatus: audit.overallStatus,
+              batchId: ingested.batch?.id ?? null,
+              vucHash: audit.proof.vucHash,
+            },
+            durationMs: Math.max(1, Date.now() - startedAt),
+          });
+          const payload = {
+            mode: 'server-stateless',
+            importedCount: ingested.importedCount,
+            skippedCount: ingested.skippedCount,
+            batch: ingested.batch,
+            objectsCreated: ingested.objectsCreated,
+            errors: ingested.errors,
+            audit,
+            certificate,
+          };
+          return rpcOk({
+            content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
+            structuredContent: payload,
+          });
+        }
+
+        if (toolName === 'cd1_vision_inspect_zip') {
+          const startedAt = Date.now();
+          const sourceUrl = typeof args.sourceUrl === 'string' ? args.sourceUrl : '';
+          if (sourceUrl.trim()) {
+            const check = validateVisionIngestSourceUrl(sourceUrl);
+            if (!check.allowed) {
+              return rpcErr(-32602, `${check.code}: ${check.reason} ${check.recommendedAction}`);
+            }
+          }
+          const base64Zip = typeof args.zipBase64 === 'string' ? args.zipBase64 : '';
+          if (!base64Zip) {
+            return rpcErr(-32602, 'Parâmetro "zipBase64" obrigatório para inspeção de pacote ZIP.');
+          }
+          const filename = typeof args.filename === 'string' ? args.filename.slice(0, 180) : 'lote_cd1.zip';
+          const rawBuffer = Buffer.from(base64Zip, 'base64');
+          if (rawBuffer.length > 25 * 1024 * 1024) {
+            return rpcErr(-32602, 'Pacote excede o limite de 25 MB para inspeção via MCP; divida por bloco/setor.');
+          }
+          const sha256Hex = crypto.createHash('sha256').update(rawBuffer).digest('hex');
+          const inspection = inspectZipPackageEntries(new Uint8Array(rawBuffer));
+          const certificate = createFormalVucCertificate({
+            domain: 'MCP_CD1_VISION_ZIP_INSPECT',
+            status: inspection.validZip && inspection.unsafePathsBlocked.length === 0 ? 'PASS' : 'FAIL',
+            inputPayload: { toolName, filename, sizeBytes: rawBuffer.length, sha256Hex },
+            outputPayload: {
+              validZip: inspection.validZip,
+              totalEntries: inspection.totalEntries,
+              photoCount: inspection.photoCount,
+              unsafePathsBlocked: inspection.unsafePathsBlocked.length,
+            },
+            durationMs: Math.max(1, Date.now() - startedAt),
+          });
+          const payload = { mode: 'server-stateless', filename, sizeBytes: rawBuffer.length, sha256Hex, inspection, certificate };
+          return rpcOk({
+            content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
+            structuredContent: payload,
+          });
+        }
+
+        if (toolName === 'cd1_vision_register_object') {
+          const startedAt = Date.now();
+          const label = typeof args.label === 'string' ? args.label.trim() : '';
+          const sourcePhotoFilename = typeof args.sourcePhotoFilename === 'string' ? args.sourcePhotoFilename.trim() : '';
+          const sourcePhotoSha256 = typeof args.sourcePhotoSha256 === 'string' ? args.sourcePhotoSha256.trim() : '';
+          if (!label || !sourcePhotoFilename || !sourcePhotoSha256) {
+            return rpcErr(-32602, 'Parâmetros "label", "sourcePhotoFilename" e "sourcePhotoSha256" são obrigatórios.');
+          }
+          const draft: Cd1VisionDetectedObject = {
+            id: `MCP-VOBJ-${Date.now().toString(36).toUpperCase()}`,
+            objectClass: (typeof args.objectClass === 'string' ? args.objectClass : 'outro') as Cd1VisionObjectClass,
+            label,
+            ocrText: typeof args.ocrText === 'string' ? args.ocrText.trim() : '',
+            maskPolygonPx: [
+              [0, 0],
+              [120, 0],
+              [120, 120],
+              [0, 120],
+            ],
+            bboxPx: { x: 0, y: 0, width: 120, height: 120 },
+            estimatedDimensions: {
+              widthM: typeof args.widthM === 'number' && Number.isFinite(args.widthM) ? args.widthM : null,
+              heightM: typeof args.heightM === 'number' && Number.isFinite(args.heightM) ? args.heightM : null,
+              depthM: typeof args.depthM === 'number' && Number.isFinite(args.depthM) ? args.depthM : null,
+              unit: 'm',
+            },
+            gisPosition: {
+              sectorId: (typeof args.sectorId === 'string' ? args.sectorId : 'BUILDING_A_LEVEL_00') as Cd1VisionDetectedObject['gisPosition']['sectorId'],
+              sirgasEastingM: null,
+              sirgasNorthingM: null,
+              localXM: typeof args.localXM === 'number' && Number.isFinite(args.localXM) ? args.localXM : null,
+              localYM: typeof args.localYM === 'number' && Number.isFinite(args.localYM) ? args.localYM : null,
+              elevationM: null,
+              crs: 'EPSG:31983',
+            },
+            scaleSituation: (typeof args.scaleSituation === 'string' ? args.scaleSituation : 'no-metric-reference') as Cd1VisionScaleSituation,
+            measurementMethod: (typeof args.measurementMethod === 'string' ? args.measurementMethod : 'unscaled-pixel-only') as Cd1VisionMeasurementMethod,
+            uncertaintyMm: typeof args.uncertaintyMm === 'number' && Number.isFinite(args.uncertaintyMm) ? args.uncertaintyMm : null,
+            maxToleranceMm: typeof args.maxToleranceMm === 'number' && args.maxToleranceMm > 0 ? args.maxToleranceMm : 25,
+            sourcePhotoId: typeof args.sourcePhotoId === 'string' && args.sourcePhotoId.trim() ? args.sourcePhotoId.trim() : 'MCP-PHOTO',
+            sourcePhotoFilename,
+            sourcePhotoSha256,
+            claimedMetricApproved: Boolean(args.claimedMetricApproved),
+            validationStatus: 'UNVERIFIED',
+            validationNotes: '',
+          };
+          const evaluation = evaluateVisionObjectVuc(draft);
+          const finalObj: Cd1VisionDetectedObject = {
+            ...draft,
+            validationStatus: evaluation.metricValidationStatus,
+            validationNotes: evaluation.reasons.join(' '),
+          };
+          const current = sqliteStore.getCd1VisionState();
+          const saved = sqliteStore.saveCd1VisionState({
+            ...current,
+            objects: [finalObj, ...current.objects],
+            toolchain: probeHostVisionToolchain(),
+          });
+          const audit = evaluateCd1VisionPipelineVuc(saved.state);
+          const certificate = createFormalVucCertificate({
+            domain: 'MCP_CD1_VISION_REGISTER_OBJECT',
+            status: evaluation.metricValidationStatus === 'FAIL' ? 'FAIL' : 'PASS',
+            inputPayload: { toolName, objectId: finalObj.id, scaleSituation: finalObj.scaleSituation },
+            outputPayload: {
+              metricValidationStatus: evaluation.metricValidationStatus,
+              canExportApprovedCad: evaluation.canExportApprovedCad,
+              vucHash: audit.proof.vucHash,
+            },
+            durationMs: Math.max(1, Date.now() - startedAt),
+          });
+          const payload = { mode: 'server-stateless', object: finalObj, evaluation, audit, certificate };
+          return rpcOk({
+            content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
+            structuredContent: payload,
+          });
+        }
+
+        if (toolName === 'cd1_vision_export_artifacts') {
+          const startedAt = Date.now();
+          const format = typeof args.format === 'string' ? args.format : 'qfield-geojson';
+          if (!['dxf', 'ibm-manifest', 'qfield-geojson', 'vuc-report'].includes(format)) {
+            return rpcErr(-32602, 'Parâmetro "format" deve ser "dxf", "ibm-manifest", "qfield-geojson" ou "vuc-report".');
+          }
+          const stored = sqliteStore.getCd1VisionState();
+          const state: Cd1VisionState = { ...stored, toolchain: probeHostVisionToolchain() };
+          let artifact: unknown;
+          if (format === 'dxf') {
+            artifact = { filename: 'cd1_vision_planta_vetorial.dxf', content: exportCd1VisionVectorPlanDxf(state) };
+          } else if (format === 'ibm-manifest') {
+            artifact = buildIbmX3550VisionJobManifest(state);
+          } else if (format === 'qfield-geojson') {
+            artifact = exportCd1QFieldGeoJson(state);
+          } else {
+            artifact = buildCd1VisionVucReport(state);
+          }
+          const certificate = createFormalVucCertificate({
+            domain: 'MCP_CD1_VISION_EXPORT',
+            status: 'PASS',
+            inputPayload: { toolName, format },
+            outputPayload: { format, objectsCount: state.objects.length, photosCount: state.photos.length },
+            durationMs: Math.max(1, Date.now() - startedAt),
+          });
+          const payload = { mode: 'server-stateless', format, artifact, certificate };
+          return rpcOk({
+            content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
+            structuredContent: payload,
+          });
+        }
+
+        if (toolName === 'parametrix_library_list') {
+          const startedAt = Date.now();
+          const survey = sqliteStore.getCd1GpaSurvey();
+          const surveyAudit = evaluateCd1SurveyVuc(survey);
+          const visionState: Cd1VisionState = {
+            ...sqliteStore.getCd1VisionState(),
+            toolchain: probeHostVisionToolchain(),
+          };
+          const visionAudit = evaluateCd1VisionPipelineVuc(visionState);
+          const savedProjects = sqliteStore.listProjects().map((p) => ({
+            id: p.id,
+            name: p.name,
+            presetId: p.presetId,
+            segment: p.segment,
+            vucHash: p.vucHash,
+            updatedAt: p.updatedAt,
+            storage: 'sqlite' as const,
+            ownerId: p.ownerId,
+          }));
+          const snapshot = buildUnifiedParametrixLibrary({
+            savedProjects,
+            cd1Summary: {
+              surveyStatus: surveyAudit.overallStatus,
+              visionStatus: visionAudit.overallStatus,
+              sectorsCount: survey.geoTree.length,
+              photosCount: visionState.photos.length,
+              visionObjectsCount: visionState.objects.length,
+              qfieldBatchesCount: visionState.batches.filter((b) => b.sourceKind === 'qfield-package').length,
+              vucHash: visionAudit.proof.vucHash,
+              updatedAt: visionState.updatedAt,
+            },
+          });
+          const origin = (
+            typeof args.origin === 'string' &&
+            ['all', 'preset', 'saved-project', 'cd1-field-library'].includes(args.origin)
+              ? args.origin
+              : 'all'
+          ) as UnifiedLibraryOrigin | 'all';
+          const categoryId = (
+            typeof args.categoryId === 'string' && args.categoryId.trim() ? args.categoryId.trim() : 'all'
+          ) as LibraryCategoryId | 'all';
+          const query = typeof args.query === 'string' ? args.query : '';
+          const filteredEntries = filterUnifiedParametrixLibrary(snapshot.entries, {
+            origin,
+            categoryId,
+            query,
+          });
+          const certificate = createFormalVucCertificate({
+            domain: 'MCP_PARAMETRIX_LIBRARY_LIST',
+            status: 'PASS',
+            inputPayload: { toolName, origin, categoryId, query },
+            outputPayload: {
+              totalEntries: snapshot.totalEntries,
+              filteredCount: filteredEntries.length,
+              savedProjectsCount: snapshot.savedProjectsCount,
+              hasCd1Library: snapshot.hasCd1Library,
+              vucHash: snapshot.vucProof.vucHash,
+            },
+            durationMs: Math.max(1, Date.now() - startedAt),
+          });
+          const payload = {
+            mode: 'server-stateless',
+            libraryName: snapshot.libraryName,
+            totalEntries: snapshot.totalEntries,
+            filteredCount: filteredEntries.length,
+            presetsCount: snapshot.presetsCount,
+            savedProjectsCount: snapshot.savedProjectsCount,
+            hasCd1Library: snapshot.hasCd1Library,
+            cd1Summary: snapshot.cd1Summary,
+            entries: filteredEntries,
+            vucProof: snapshot.vucProof,
+            certificate,
+          };
+          return rpcOk({
+            content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
+            structuredContent: payload,
+          });
+        }
+
+        if (toolName === 'parametrix_library_register_project') {
+          const startedAt = Date.now();
+          const name = typeof args.name === 'string' ? args.name.trim().slice(0, 140) : '';
+          if (!name) {
+            return rpcErr(-32602, 'Parâmetro "name" obrigatório para registrar projeto na Biblioteca ParametrIX.');
+          }
+          const presetId = typeof args.presetId === 'string' && args.presetId.trim()
+            ? args.presetId.trim().slice(0, 80)
+            : 'custom';
+          const segment = typeof args.segment === 'string' && args.segment.trim()
+            ? args.segment.trim().slice(0, 48)
+            : presetId === 'preset-cd1-gpa-osasco'
+              ? 'architecture'
+              : 'industrial';
+          const ownerId = typeof args.ownerId === 'string' && args.ownerId.trim()
+            ? args.ownerId.trim().slice(0, 80)
+            : 'mcp-library-client';
+          const paramsJson = JSON.stringify(
+            args.params && typeof args.params === 'object' ? args.params : {}
+          );
+          const camJson = JSON.stringify(
+            args.cam && typeof args.cam === 'object' ? args.cam : {}
+          );
+          const saved = sqliteStore.saveProject({
+            ownerId,
+            name,
+            presetId,
+            segment,
+            paramsJson,
+            camJson,
+          });
+          const allProjects = sqliteStore.listProjects();
+          const certificate = createFormalVucCertificate({
+            domain: 'MCP_PARAMETRIX_LIBRARY_REGISTER',
+            status: 'PASS',
+            inputPayload: { toolName, name, presetId, segment },
+            outputPayload: {
+              projectId: saved.id,
+              vucHash: saved.vucHash,
+              totalSavedProjects: allProjects.length,
+            },
+            durationMs: Math.max(1, Date.now() - startedAt),
+          });
+          const payload = {
+            mode: 'server-stateless',
+            libraryName: 'Biblioteca ParametrIX',
+            project: saved,
+            totalSavedProjects: allProjects.length,
+            certificate,
+          };
+          return rpcOk({
+            content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
+            structuredContent: payload,
           });
         }
 
@@ -6771,6 +7327,292 @@ print(json.dumps(res))
     return res.json({ source: 'runtime-ephemeral', certificate: cert });
   });
 
+  app.get('/api/cd1-gpa/survey', (_req, res) => {
+    const startedAt = Date.now();
+    const survey = sqliteStore.getCd1GpaSurvey();
+    const report = buildCd1VucEvidenceReport(survey);
+    const certificate = createFormalVucCertificate({
+      domain: 'CD1_GPA_HVAC_SURVEY',
+      status: report.audit.overallStatus === 'FAIL' ? 'FAIL' : 'PASS',
+      inputPayload: { projectId: survey.projectId, updatedAt: survey.updatedAt },
+      outputPayload: {
+        overallStatus: report.audit.overallStatus,
+        ingestionCompletedSlots: report.audit.ingestionCompletedSlots,
+        verifiedGeoNodes: report.audit.verifiedGeoNodes,
+        verifiedHvacItems: report.audit.verifiedHvacItems,
+        vucHash: report.audit.proof.vucHash,
+      },
+      durationMs: Math.max(1, Date.now() - startedAt),
+    });
+    return res.json({ survey, audit: report.audit, certificate });
+  });
+
+  app.put('/api/cd1-gpa/survey', (req, res) => {
+    const startedAt = Date.now();
+    const candidate = req.body?.survey as Partial<Cd1GpaSurveyState> | undefined;
+    if (
+      !candidate ||
+      candidate.projectId !== 'CD1-GPA-OSASCO' ||
+      !Array.isArray(candidate.geoTree) ||
+      !Array.isArray(candidate.controlPoints) ||
+      !Array.isArray(candidate.hvacItems) ||
+      !Array.isArray(candidate.ingestedFiles)
+    ) {
+      return res.status(400).json({
+        error: 'Payload de levantamento CD1-GPA inválido (geoTree, controlPoints, hvacItems e ingestedFiles obrigatórios).',
+      });
+    }
+    const saved = sqliteStore.saveCd1GpaSurvey(candidate as Cd1GpaSurveyState);
+    const audit = evaluateCd1SurveyVuc(saved.state);
+    const certificate = createFormalVucCertificate({
+      domain: 'CD1_GPA_HVAC_SURVEY',
+      status: audit.overallStatus === 'FAIL' ? 'FAIL' : 'PASS',
+      inputPayload: {
+        projectId: saved.state.projectId,
+        ingestedCount: saved.state.ingestedFiles.length,
+        hvacCount: saved.state.hvacItems.length,
+        controlPointCount: saved.state.controlPoints.length,
+      },
+      outputPayload: {
+        overallStatus: audit.overallStatus,
+        vucHash: audit.proof.vucHash,
+      },
+      durationMs: Math.max(1, Date.now() - startedAt),
+    });
+    return res.json({ survey: saved.state, audit, certificate });
+  });
+
+  app.post('/api/cd1-gpa/verify-vuc', (req, res) => {
+    const startedAt = Date.now();
+    const bodySurvey = req.body?.survey as Partial<Cd1GpaSurveyState> | undefined;
+    const survey =
+      bodySurvey && bodySurvey.projectId === 'CD1-GPA-OSASCO' && Array.isArray(bodySurvey.geoTree)
+        ? (bodySurvey as Cd1GpaSurveyState)
+        : sqliteStore.getCd1GpaSurvey();
+    const report = buildCd1VucEvidenceReport(survey);
+    const certificate = createFormalVucCertificate({
+      domain: 'CD1_GPA_HVAC_VUC_AUDIT',
+      status: report.audit.overallStatus === 'FAIL' ? 'FAIL' : 'PASS',
+      inputPayload: {
+        projectId: survey.projectId,
+        ingestionSlots: report.audit.ingestionCompletedSlots,
+        geoNodes: report.audit.totalGeoNodes,
+        hvacItems: report.audit.totalHvacItems,
+      },
+      outputPayload: {
+        overallStatus: report.audit.overallStatus,
+        blockers: report.audit.blockers,
+        vucHash: report.audit.proof.vucHash,
+      },
+      durationMs: Math.max(1, Date.now() - startedAt),
+    });
+    const verification = verifyFormalVucCertificate(certificate);
+    sqliteStore.recordVucProof(
+      'CD1_GPA_HVAC_VUC_AUDIT',
+      `Auditoria CD1 GPA ${report.audit.overallStatus} (${certificate.vuc_id})`,
+      { certificate, overallStatus: report.audit.overallStatus }
+    );
+    return res.json({
+      audit: report.audit,
+      certificate,
+      verification,
+      markdownReport: report.markdownReport,
+    });
+  });
+
+  app.post('/api/cd1-vision/qfield-geojson', (req, res) => {
+    const startedAt = Date.now();
+    const rawGeoJson = req.body?.geojson;
+    if (!rawGeoJson || typeof rawGeoJson !== 'object') {
+      return res.status(400).json({ error: 'Campo geojson (FeatureCollection QField) obrigatório.' });
+    }
+    const survey = sqliteStore.getCd1GpaSurvey();
+    const current = sqliteStore.getCd1VisionState();
+    const ingested = ingestQFieldGeoJsonCollection(rawGeoJson, current, survey.localOrigin);
+    if (!ingested.validGeoJson) {
+      return res.status(400).json({ error: ingested.errors.join(' ') });
+    }
+    const saved = sqliteStore.saveCd1VisionState({
+      ...ingested.nextState,
+      toolchain: probeHostVisionToolchain(),
+    });
+    const audit = evaluateCd1VisionPipelineVuc(saved.state);
+    const certificate = createFormalVucCertificate({
+      domain: 'PARAMETRIX_CD1_QFIELD_INGEST',
+      status: audit.overallStatus === 'FAIL' ? 'FAIL' : 'PASS',
+      inputPayload: { importedCount: ingested.importedCount, skippedCount: ingested.skippedCount },
+      outputPayload: { overallStatus: audit.overallStatus, vucHash: audit.proof.vucHash },
+      durationMs: Math.max(1, Date.now() - startedAt),
+    });
+    return res.json({
+      state: saved.state,
+      importedCount: ingested.importedCount,
+      skippedCount: ingested.skippedCount,
+      errors: ingested.errors,
+      audit,
+      certificate,
+    });
+  });
+
+  app.get('/api/cd1-vision/state', (_req, res) => {
+    const startedAt = Date.now();
+    const stored = sqliteStore.getCd1VisionState();
+    const probedToolchain = probeHostVisionToolchain();
+    const state: Cd1VisionState = {
+      ...stored,
+      toolchain: probedToolchain,
+    };
+    const report = buildCd1VisionVucReport(state);
+    const certificate = createFormalVucCertificate({
+      domain: 'PARAMETRIX_CD1_VISION',
+      status: report.audit.overallStatus === 'FAIL' ? 'FAIL' : 'PASS',
+      inputPayload: { projectId: state.projectId, updatedAt: state.updatedAt },
+      outputPayload: {
+        overallStatus: report.audit.overallStatus,
+        totalPhotos: report.audit.totalPhotos,
+        metricApprovedObjects: report.audit.metricApprovedObjects,
+        installedToolsCount: report.audit.installedToolsCount,
+        vucHash: report.audit.proof.vucHash,
+      },
+      durationMs: Math.max(1, Date.now() - startedAt),
+    });
+    return res.json({ state, audit: report.audit, certificate });
+  });
+
+  app.put('/api/cd1-vision/state', (req, res) => {
+    const startedAt = Date.now();
+    const candidate = req.body?.state as Partial<Cd1VisionState> | undefined;
+    if (
+      !candidate ||
+      candidate.projectId !== 'CD1-GPA-OSASCO' ||
+      !Array.isArray(candidate.batches) ||
+      !Array.isArray(candidate.photos) ||
+      !Array.isArray(candidate.objects)
+    ) {
+      return res.status(400).json({
+        error: 'Payload ParametrIX CD1 Vision inválido (batches, photos e objects obrigatórios).',
+      });
+    }
+    if (candidate.batches.length > 200 || candidate.photos.length > 5000 || candidate.objects.length > 5000) {
+      return res.status(413).json({
+        error: 'Limite de registros excedido no lote CD1 Vision.',
+      });
+    }
+    const probedToolchain = probeHostVisionToolchain();
+    const saved = sqliteStore.saveCd1VisionState({
+      projectId: 'CD1-GPA-OSASCO',
+      moduleId: 'PARAMETRIX-CD1-VISION',
+      updatedAt: typeof candidate.updatedAt === 'string' && candidate.updatedAt ? candidate.updatedAt : new Date().toISOString(),
+      batches: candidate.batches,
+      photos: candidate.photos,
+      objects: candidate.objects,
+      toolchain: probedToolchain,
+    });
+    const audit = evaluateCd1VisionPipelineVuc(saved.state);
+    const certificate = createFormalVucCertificate({
+      domain: 'PARAMETRIX_CD1_VISION',
+      status: audit.overallStatus === 'FAIL' ? 'FAIL' : 'PASS',
+      inputPayload: {
+        projectId: saved.state.projectId,
+        batches: saved.state.batches.length,
+        photos: saved.state.photos.length,
+        objects: saved.state.objects.length,
+      },
+      outputPayload: {
+        overallStatus: audit.overallStatus,
+        vucHash: audit.proof.vucHash,
+      },
+      durationMs: Math.max(1, Date.now() - startedAt),
+    });
+    return res.json({ state: saved.state, audit, certificate });
+  });
+
+  app.post('/api/cd1-vision/inspect-zip', (req, res) => {
+    const startedAt = Date.now();
+    const sourceUrl = typeof req.body?.sourceUrl === 'string' ? req.body.sourceUrl : '';
+    if (sourceUrl.trim()) {
+      const check = validateVisionIngestSourceUrl(sourceUrl);
+      if (!check.allowed) {
+        return res.status(422).json({
+          error: check.reason,
+          code: check.code,
+          recommendedAction: check.recommendedAction,
+        });
+      }
+    }
+    const base64Zip = typeof req.body?.zipBase64 === 'string' ? req.body.zipBase64 : '';
+    const filename = typeof req.body?.filename === 'string' ? req.body.filename.slice(0, 180) : 'lote_cd1.zip';
+    if (!base64Zip) {
+      return res.status(400).json({ error: 'Campo zipBase64 obrigatório para inspeção de pacote ZIP.' });
+    }
+    const rawBuffer = Buffer.from(base64Zip, 'base64');
+    if (rawBuffer.length > 25 * 1024 * 1024) {
+      return res.status(413).json({ error: 'Pacote excede o limite de 25 MB para inspeção inline; divida por bloco/setor.' });
+    }
+    const sha256Hex = crypto.createHash('sha256').update(rawBuffer).digest('hex');
+    const inspection = inspectZipPackageEntries(new Uint8Array(rawBuffer));
+    const certificate = createFormalVucCertificate({
+      domain: 'PARAMETRIX_CD1_VISION_ZIP_INSPECT',
+      status: inspection.validZip && inspection.unsafePathsBlocked.length === 0 ? 'PASS' : 'FAIL',
+      inputPayload: { filename, sizeBytes: rawBuffer.length, sha256Hex },
+      outputPayload: {
+        validZip: inspection.validZip,
+        totalEntries: inspection.totalEntries,
+        photoCount: inspection.photoCount,
+        unsafePathsBlocked: inspection.unsafePathsBlocked.length,
+      },
+      durationMs: Math.max(1, Date.now() - startedAt),
+    });
+    return res.json({ filename, sizeBytes: rawBuffer.length, sha256Hex, inspection, certificate });
+  });
+
+  app.post('/api/cd1-vision/verify-vuc', (req, res) => {
+    const startedAt = Date.now();
+    const bodyState = req.body?.state as Partial<Cd1VisionState> | undefined;
+    const baseState =
+      bodyState &&
+      bodyState.projectId === 'CD1-GPA-OSASCO' &&
+      Array.isArray(bodyState.photos) &&
+      Array.isArray(bodyState.objects) &&
+      Array.isArray(bodyState.batches)
+        ? (bodyState as Cd1VisionState)
+        : sqliteStore.getCd1VisionState();
+    const state: Cd1VisionState = {
+      ...baseState,
+      toolchain: probeHostVisionToolchain(),
+    };
+    const report = buildCd1VisionVucReport(state);
+    const ibmManifest = buildIbmX3550VisionJobManifest(state);
+    const certificate = createFormalVucCertificate({
+      domain: 'PARAMETRIX_CD1_VISION_VUC_AUDIT',
+      status: report.audit.overallStatus === 'FAIL' ? 'FAIL' : 'PASS',
+      inputPayload: {
+        projectId: state.projectId,
+        photos: report.audit.totalPhotos,
+        objects: report.audit.totalObjects,
+      },
+      outputPayload: {
+        overallStatus: report.audit.overallStatus,
+        blockers: report.audit.blockers,
+        vucHash: report.audit.proof.vucHash,
+      },
+      durationMs: Math.max(1, Date.now() - startedAt),
+    });
+    const verification = verifyFormalVucCertificate(certificate);
+    sqliteStore.recordVucProof(
+      'PARAMETRIX_CD1_VISION_VUC_AUDIT',
+      `Auditoria CD1 Vision ${report.audit.overallStatus} (${certificate.vuc_id})`,
+      { certificate, overallStatus: report.audit.overallStatus }
+    );
+    return res.json({
+      audit: report.audit,
+      certificate,
+      verification,
+      ibmManifest,
+      markdownReport: report.markdownReport,
+    });
+  });
+
   app.post('/api/git/push-pr', async (req, res) => {
     const requestedBranch = String(req.body?.branchName ?? '')
       .trim()
@@ -6919,6 +7761,77 @@ print(json.dumps(res))
         reason: 'GIT_PUSH_PR_FAILED',
         message: err instanceof Error ? err.message : String(err),
         pullsUrl: 'https://github.com/scoobiii/parametrIX/pulls',
+      });
+    }
+  });
+
+  app.get('/api/library/unified', (req, res) => {
+    try {
+      const startedAt = Date.now();
+      const survey = sqliteStore.getCd1GpaSurvey();
+      const surveyAudit = evaluateCd1SurveyVuc(survey);
+      const visionState: Cd1VisionState = {
+        ...sqliteStore.getCd1VisionState(),
+        toolchain: probeHostVisionToolchain(),
+      };
+      const visionAudit = evaluateCd1VisionPipelineVuc(visionState);
+      const savedProjects = sqliteStore.listProjects().map((p) => ({
+        id: p.id,
+        name: p.name,
+        presetId: p.presetId,
+        segment: p.segment,
+        vucHash: p.vucHash,
+        updatedAt: p.updatedAt,
+        storage: 'sqlite' as const,
+        ownerId: p.ownerId,
+      }));
+      const snapshot = buildUnifiedParametrixLibrary({
+        savedProjects,
+        cd1Summary: {
+          surveyStatus: surveyAudit.overallStatus,
+          visionStatus: visionAudit.overallStatus,
+          sectorsCount: survey.geoTree.length,
+          photosCount: visionState.photos.length,
+          visionObjectsCount: visionState.objects.length,
+          qfieldBatchesCount: visionState.batches.filter((b) => b.sourceKind === 'qfield-package').length,
+          vucHash: visionAudit.proof.vucHash,
+          updatedAt: visionState.updatedAt,
+        },
+      });
+      const origin = (
+        typeof req.query.origin === 'string' &&
+        ['all', 'preset', 'saved-project', 'cd1-field-library'].includes(req.query.origin)
+          ? req.query.origin
+          : 'all'
+      ) as UnifiedLibraryOrigin | 'all';
+      const categoryId = (
+        typeof req.query.categoryId === 'string' && req.query.categoryId.trim()
+          ? req.query.categoryId.trim()
+          : 'all'
+      ) as LibraryCategoryId | 'all';
+      const query = typeof req.query.query === 'string' ? req.query.query : '';
+      const entries = filterUnifiedParametrixLibrary(snapshot.entries, { origin, categoryId, query });
+      const certificate = createFormalVucCertificate({
+        domain: 'REST_PARAMETRIX_UNIFIED_LIBRARY',
+        status: 'PASS',
+        inputPayload: { origin, categoryId, query },
+        outputPayload: {
+          totalEntries: snapshot.totalEntries,
+          filteredCount: entries.length,
+          savedProjectsCount: snapshot.savedProjectsCount,
+          vucHash: snapshot.vucProof.vucHash,
+        },
+        durationMs: Math.max(1, Date.now() - startedAt),
+      });
+      return res.json({
+        ...snapshot,
+        filteredCount: entries.length,
+        entries,
+        certificate,
+      });
+    } catch (err) {
+      return res.status(500).json({
+        error: err instanceof Error ? err.message : 'Falha ao carregar Biblioteca ParametrIX unificada.',
       });
     }
   });

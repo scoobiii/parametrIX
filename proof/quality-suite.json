@@ -2,9 +2,9 @@
   "schema": "parametrix.quality-suite.v1",
   "strict": true,
   "baseUrl": "http://127.0.0.1:3000",
-  "generatedAt": "2026-12-15T00:10:50.280Z",
+  "generatedAt": "2026-12-16T16:55:44.102Z",
   "inventory": {
-    "total": 334,
+    "total": 341,
     "byTopLevel": {
       ".github": 9,
       "README.md": 1,
@@ -22,6 +22,7 @@
       "firebase-blueprint.json": 1,
       "firestore.rules.test.ts": 1,
       "index.html": 1,
+      "iniciar.sh": 1,
       "library": 4,
       "metadata.json": 1,
       "models": 1,
@@ -37,8 +38,8 @@
       "security_spec.md": 1,
       "server.ts": 1,
       "serverCadParser.ts": 1,
-      "src": 117,
-      "tests": 55,
+      "src": 121,
+      "tests": 57,
       "tsconfig.json": 1,
       "vite.config.ts": 1,
       "vitest.config.ts": 1,
@@ -51,7 +52,7 @@
       "name": "inventory",
       "status": "PASS",
       "details": {
-        "total": 334,
+        "total": 341,
         "byTopLevel": {
           ".github": 9,
           "README.md": 1,
@@ -69,6 +70,7 @@
           "firebase-blueprint.json": 1,
           "firestore.rules.test.ts": 1,
           "index.html": 1,
+          "iniciar.sh": 1,
           "library": 4,
           "metadata.json": 1,
           "models": 1,
@@ -84,8 +86,8 @@
           "security_spec.md": 1,
           "server.ts": 1,
           "serverCadParser.ts": 1,
-          "src": 117,
-          "tests": 55,
+          "src": 121,
+          "tests": 57,
           "tsconfig.json": 1,
           "vite.config.ts": 1,
           "vitest.config.ts": 1,
@@ -133,8 +135,8 @@
       "details": {
         "images": 8,
         "missingAlt": 0,
-        "interactive": 807,
-        "accessibleLabels": 270,
+        "interactive": 911,
+        "accessibleLabels": 338,
         "note": "Static gate; execute axe/real screen-reader checks in browser CI."
       }
     },
