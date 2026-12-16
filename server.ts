@@ -101,6 +101,13 @@ import {
   type UnifiedLibraryOrigin,
 } from './src/kernel/libraryCatalog';
 import {
+  LIVE_MCP_AGENTS_CATALOG,
+  createHttpMcpTransport,
+  getLiveMcpAgentSpec,
+  runLiveMcpAgent,
+  type LiveMcpAgentId,
+} from './src/kernel/liveMcpAgents';
+import {
   setRegisteredRagDocs,
   getRegisteredRagDocs,
   syncQwenProjectRagDataset,
@@ -1167,6 +1174,31 @@ async function startServer() {
         required: ['name'],
       },
     },
+    {
+      name: 'parametrix_live_agent_run',
+      category: 'Agentes Ao Vivo Astra/Fable',
+      scope: 'server-stateless',
+      description:
+        'Executa ao vivo um dos 6 agentes autônomos do ParametrIX (Curador Biblioteca, CAD NURBS, CAE Multifísica, CAM/PLM, CD1 Vision/QField ou Orquestrador Astra/Fable completo) contra o servidor MCP real com verificação Ed25519.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          agentId: {
+            type: 'string',
+            enum: [
+              'agent-library-curator',
+              'agent-cad-nurbs-metrology',
+              'agent-cae-multiphysics',
+              'agent-cam-plm-auditor',
+              'agent-cd1-vision-qfield',
+              'agent-astra-fable-orchestrator',
+            ],
+          },
+          params: { type: 'object' },
+        },
+        required: ['agentId'],
+      },
+    },
   ];
 
   const buildOnboardingManifest = (baseUrl: string) => ({
@@ -2213,6 +2245,50 @@ LLMs não conseguem ler binários proprietários do Autodesk Inventor (\`.ipt\` 
             totalSavedProjects: allProjects.length,
             certificate,
           };
+          return rpcOk({
+            content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
+            structuredContent: payload,
+          });
+        }
+
+        if (toolName === 'parametrix_live_agent_run') {
+          const startedAt = Date.now();
+          const rawAgentId = typeof args.agentId === 'string' ? args.agentId.trim() : '';
+          const spec = getLiveMcpAgentSpec(rawAgentId);
+          if (!spec) {
+            return rpcErr(
+              -32602,
+              `Parâmetro "agentId" inválido. Use um dos agentes: ${LIVE_MCP_AGENTS_CATALOG.map((a) => a.id).join(', ')}.`
+            );
+          }
+          const agentParams =
+            args.params && typeof args.params === 'object' ? (args.params as Record<string, unknown>) : {};
+          const loopbackBase = `http://127.0.0.1:${PORT}`;
+          const transport = createHttpMcpTransport({
+            baseUrl: loopbackBase,
+            authToken: process.env.MCP_TOKEN || undefined,
+          });
+          const mission = await runLiveMcpAgent({
+            agentId: spec.id,
+            transport,
+            params: agentParams,
+            maxConcurrency: 1,
+          });
+          const certificate = createFormalVucCertificate({
+            domain: 'MCP_LIVE_AGENT_MISSION',
+            status: mission.overallStatus === 'ERROR' || mission.overallStatus === 'FAIL' ? 'FAIL' : 'PASS',
+            inputPayload: { toolName, agentId: spec.id, params: agentParams },
+            outputPayload: {
+              missionId: mission.missionId,
+              overallStatus: mission.overallStatus,
+              stepsSucceeded: mission.stepsSucceeded,
+              stepsTotal: mission.stepsTotal,
+              ed25519Verified: mission.ed25519Verified,
+              vucHash: mission.vucProof.vucHash,
+            },
+            durationMs: Math.max(1, Date.now() - startedAt),
+          });
+          const payload = { mode: 'server-stateless', mission, certificate };
           return rpcOk({
             content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
             structuredContent: payload,
@@ -7832,6 +7908,62 @@ print(json.dumps(res))
     } catch (err) {
       return res.status(500).json({
         error: err instanceof Error ? err.message : 'Falha ao carregar Biblioteca ParametrIX unificada.',
+      });
+    }
+  });
+
+  app.get('/api/live-agents', (_req, res) => {
+    return res.json({
+      count: LIVE_MCP_AGENTS_CATALOG.length,
+      mcpEndpoint: '/api/mcp',
+      verifyEndpoint: '/api/vuc/formal-verify',
+      agents: LIVE_MCP_AGENTS_CATALOG,
+    });
+  });
+
+  app.post('/api/live-agents/run', async (req, res) => {
+    try {
+      const startedAt = Date.now();
+      const rawAgentId = typeof req.body?.agentId === 'string' ? req.body.agentId.trim() : '';
+      const spec = getLiveMcpAgentSpec(rawAgentId);
+      if (!spec) {
+        return res.status(400).json({
+          error: `Agente desconhecido. Use: ${LIVE_MCP_AGENTS_CATALOG.map((a) => a.id).join(', ')}.`,
+        });
+      }
+      const agentParams =
+        req.body?.params && typeof req.body.params === 'object'
+          ? (req.body.params as Record<string, unknown>)
+          : {};
+      const loopbackBase = `http://127.0.0.1:${PORT}`;
+      const transport = createHttpMcpTransport({
+        baseUrl: loopbackBase,
+        authToken: process.env.MCP_TOKEN || undefined,
+      });
+      const mission = await runLiveMcpAgent({
+        agentId: spec.id as LiveMcpAgentId,
+        transport,
+        params: agentParams,
+        maxConcurrency: 2,
+      });
+      const certificate = createFormalVucCertificate({
+        domain: 'REST_LIVE_AGENT_MISSION',
+        status: mission.overallStatus === 'ERROR' || mission.overallStatus === 'FAIL' ? 'FAIL' : 'PASS',
+        inputPayload: { agentId: spec.id, params: agentParams },
+        outputPayload: {
+          missionId: mission.missionId,
+          overallStatus: mission.overallStatus,
+          stepsSucceeded: mission.stepsSucceeded,
+          stepsTotal: mission.stepsTotal,
+          ed25519Verified: mission.ed25519Verified,
+          vucHash: mission.vucProof.vucHash,
+        },
+        durationMs: Math.max(1, Date.now() - startedAt),
+      });
+      return res.json({ mission, certificate });
+    } catch (err) {
+      return res.status(500).json({
+        error: err instanceof Error ? err.message : 'Falha ao executar agente ao vivo.',
       });
     }
   });

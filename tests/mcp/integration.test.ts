@@ -179,6 +179,32 @@ describe('integracao MCP', () => {
     expect(restLib.entries?.length).toBe(1);
     expect(restLib.certificate?.vuc_id).toMatch(/^VUC-ED25519-/);
   });
+
+  it('Agentes Ao Vivo Astra/Fable via REST e MCP (10 ferramentas + Ed25519)', async () => {
+    const listRes: any = await (await fetch(`${URL}/api/live-agents`)).json();
+    expect(listRes.count).toBe(6);
+
+    const runRes: any = await (await fetch(`${URL}/api/live-agents/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ agentId: 'agent-astra-fable-orchestrator' }),
+    })).json();
+    expect(runRes.mission?.stepsTotal).toBe(10);
+    expect(runRes.mission?.stepsSucceeded).toBe(10);
+    expect(runRes.mission?.ed25519Verified).toBe(runRes.mission?.ed25519Checked);
+    expect(runRes.mission?.ed25519Verified).toBeGreaterThanOrEqual(4);
+    expect(runRes.certificate?.vuc_id).toMatch(/^VUC-ED25519-/);
+
+    const mcpAgent: any = await (await rpc({
+      jsonrpc: '2.0',
+      id: 22,
+      method: 'tools/call',
+      params: { name: 'parametrix_live_agent_run', arguments: { agentId: 'agent-library-curator' } },
+    })).json();
+    expect(mcpAgent.error, JSON.stringify(mcpAgent)).toBeUndefined();
+    expect(mcpAgent.result?.structuredContent?.mission?.stepsSucceeded).toBe(1);
+    expect(mcpAgent.result?.structuredContent?.certificate?.vuc_id).toMatch(/^VUC-ED25519-/);
+  });
 });
 
 describe('seguranca (via tunel simulado)', () => {
