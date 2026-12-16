@@ -40,6 +40,7 @@ interface AuthContextValue {
   authError: string | null;
   authDiagnostic: GoogleAuthDiagnostic | null;
   signInWithGoogle: (role?: EcosystemRole) => Promise<User | null>;
+  switchGoogleAccount: (role?: EcosystemRole) => Promise<User | null>;
   reuseOrSignInGoogle: (role?: EcosystemRole) => Promise<{
     user: User | null;
     profile: AuthUserProfile | null;
@@ -350,8 +351,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setGoogleAccessToken(oauthCred.accessToken);
       }
       if (cred.user) {
-        await ensureUserProfile(cred.user);
         await authenticateFirebaseWithBackend(cred.user, role);
+        await ensureUserProfile(cred.user);
       }
       return cred.user ?? null;
     } catch (fbErr) {
@@ -371,6 +372,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const switchGoogleAccount = async (role: EcosystemRole = 'client'): Promise<User | null> => {
+    setAuthBusy(true);
+    setAuthError(null);
+    setAuthDiagnostic(null);
+    await Promise.all([
+      signOut(auth).catch(() => {}),
+      fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => {}),
+    ]);
+    setUser(null);
+    setBackendProfile(null);
+    setSessionToken(null);
+    setFirebaseIdToken(null);
+    setGoogleAccessToken(null);
+    return signInWithGoogle(role);
+  };
+
   const reuseOrSignInGoogle = async (
     role: EcosystemRole = 'client'
   ): Promise<{
@@ -383,8 +400,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAuthDiagnostic(null);
     try {
       if (auth.currentUser) {
-        await ensureUserProfile(auth.currentUser);
         const prof = await authenticateFirebaseWithBackend(auth.currentUser, role);
+        await ensureUserProfile(auth.currentUser);
         return { user: auth.currentUser, profile: prof ?? backendProfile, reused: true };
       }
 
@@ -400,6 +417,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       const fallbackProf = await refreshBackendSession();
       return { user: null, profile: fallbackProf, reused: false };
+    } catch (err) {
+      const diag = mapGoogleAuthDiagnostic('Google', err);
+      setAuthDiagnostic(diag);
+      setAuthError(diag.userMessage);
+      throw new Error(diag.userMessage);
     } finally {
       setAuthBusy(false);
     }
@@ -415,8 +437,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const token = oauthCred?.accessToken ?? null;
       setGoogleAccessToken(token);
       if (cred.user) {
-        await ensureUserProfile(cred.user);
         await authenticateFirebaseWithBackend(cred.user);
+        await ensureUserProfile(cred.user);
       }
       return token;
     } catch (err) {
@@ -464,6 +486,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         authError,
         authDiagnostic,
         signInWithGoogle,
+        switchGoogleAccount,
         reuseOrSignInGoogle,
         connectGoogleDrive,
         refreshBackendSession,

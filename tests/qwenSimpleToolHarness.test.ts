@@ -81,6 +81,7 @@ describe('Qwen 0.5B + SimpleTool Harness Kernel', () => {
     expect(matchDynamicProjectFromPrompt('interposer soc chiplet silicio', projects)?.id).toBe('preset-soc-hybrid');
     expect(matchDynamicProjectFromPrompt('po metalico lpbf sinterizacao', projects)?.id).toBe('preset-metal-powder');
     expect(matchDynamicProjectFromPrompt('resina sla uv microfluido', projects)?.id).toBe('preset-resin-sla');
+    expect(matchDynamicProjectFromPrompt('abrir cd1 gpa osasco anhanguera', projects)?.id).toBe('preset-cd1-gpa-osasco');
     expect(matchDynamicProjectFromPrompt('abrir turbina especial', projects)?.id).toBe('sql-custom');
     expect(matchDynamicProjectFromPrompt('oi tudo bem', projects)).toBeNull();
 
@@ -96,6 +97,7 @@ describe('Qwen 0.5B + SimpleTool Harness Kernel', () => {
     expect(matchDynamicProjectFromPrompt('soc', [])).toBeNull();
     expect(matchDynamicProjectFromPrompt('lpbf', [])).toBeNull();
     expect(matchDynamicProjectFromPrompt('resina', [])).toBeNull();
+    expect(matchDynamicProjectFromPrompt('cd1 gpa', [])).toBeNull();
     expect(
       matchDynamicProjectFromPrompt('engrenagem', [
         {

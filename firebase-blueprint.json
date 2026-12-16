@@ -175,7 +175,11 @@
             "PLUGIN",
             "MCP",
             "ICS",
-            "REPORT"
+            "REPORT",
+            "SVG",
+            "PDF",
+            "PNG",
+            "JPG"
           ],
           "maxLength": 16,
           "description": "Categoria do entregável."

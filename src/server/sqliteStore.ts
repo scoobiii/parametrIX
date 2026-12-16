@@ -10,6 +10,21 @@ import {
 } from '../kernel/ecosystemErpLogistics';
 import { computeDeterministicVucHash } from '../kernel/vucHash';
 import type { PrevaylerBatchQueueState } from '../kernel/prevaylerRingBufferQueue';
+import {
+  SEEDED_GEMINI_GRABCAD_HALLUCINATION,
+  type HallucinationIncidentRecord,
+  type HallucinationViolationType,
+} from '../kernel/harnessAuthorityGuard';
+import {
+  createInitialCd1GpaSurveyState,
+  evaluateCd1SurveyVuc,
+  type Cd1GpaSurveyState,
+} from '../kernel/cd1GpaHvacSurvey';
+import {
+  createInitialCd1VisionState,
+  evaluateCd1VisionPipelineVuc,
+  type Cd1VisionState,
+} from '../kernel/cd1VisionPipeline';
 import type {
   AuthProviderKind,
   AuthUserProfile,
@@ -397,6 +412,37 @@ export class ParametrixSqliteStore {
         payload_json TEXT NOT NULL,
         vuc_hash TEXT NOT NULL,
         created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS hallucination_incidents (
+        id TEXT PRIMARY KEY,
+        incident_code TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        model TEXT NOT NULL,
+        user_email TEXT NOT NULL,
+        prompt TEXT NOT NULL,
+        hallucinated_output TEXT NOT NULL,
+        violation_type TEXT NOT NULL,
+        action_taken TEXT NOT NULL,
+        harness_correction_summary TEXT NOT NULL,
+        vuc_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS cd1_gpa_surveys (
+        project_id TEXT PRIMARY KEY,
+        payload_json TEXT NOT NULL,
+        overall_status TEXT NOT NULL,
+        vuc_hash TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS cd1_vision_states (
+        project_id TEXT PRIMARY KEY,
+        payload_json TEXT NOT NULL,
+        overall_status TEXT NOT NULL,
+        vuc_hash TEXT NOT NULL,
+        updated_at TEXT NOT NULL
       );
     `);
 
@@ -804,6 +850,13 @@ export class ParametrixSqliteStore {
           j.updatedAt
         );
       }
+    }
+
+    const incCount = (
+      this.db.prepare('SELECT COUNT(*) as c FROM hallucination_incidents').get() as { c: number }
+    ).c;
+    if (incCount === 0) {
+      this.recordHallucinationIncident(SEEDED_GEMINI_GRABCAD_HALLUCINATION);
     }
   }
 
@@ -2347,5 +2400,174 @@ export class ParametrixSqliteStore {
       .prepare('SELECT payload_json FROM assembly_analysis_runs ORDER BY created_at DESC LIMIT ?')
       .all(limit) as Record<string, unknown>[];
     return rows.map((r) => JSON.parse(String(r.payload_json)) as AssemblyAnalysisReport);
+  }
+
+  public recordHallucinationIncident(
+    incident: HallucinationIncidentRecord
+  ): HallucinationIncidentRecord {
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO hallucination_incidents (
+          id, incident_code, provider, model, user_email, prompt,
+          hallucinated_output, violation_type, action_taken,
+          harness_correction_summary, vuc_hash, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        incident.id,
+        incident.incidentCode,
+        incident.provider,
+        incident.model,
+        incident.userEmail,
+        incident.prompt,
+        incident.hallucinatedOutput,
+        incident.violationType,
+        incident.actionTaken,
+        incident.harnessCorrectionSummary,
+        incident.vucHash,
+        incident.createdAt
+      );
+    this.recordVucProof(
+      'HARNESS_HALLUCINATION_AUDIT',
+      `${incident.incidentCode} (${incident.provider}/${incident.model})`,
+      {
+        id: incident.id,
+        violationType: incident.violationType,
+        userEmail: incident.userEmail,
+        vucHash: incident.vucHash,
+      }
+    );
+    return incident;
+  }
+
+  public listHallucinationIncidents(limit = 30): HallucinationIncidentRecord[] {
+    const rows = this.db
+      .prepare('SELECT * FROM hallucination_incidents ORDER BY created_at DESC LIMIT ?')
+      .all(limit) as Record<string, unknown>[];
+    return rows.map((r) => ({
+      id: String(r.id),
+      incidentCode: String(r.incident_code),
+      provider: String(r.provider),
+      model: String(r.model),
+      userEmail: String(r.user_email),
+      prompt: String(r.prompt),
+      hallucinatedOutput: String(r.hallucinated_output),
+      violationType: r.violation_type as HallucinationViolationType,
+      actionTaken: 'BLOCKED_AND_OVERRIDDEN_BY_HARNESS',
+      harnessCorrectionSummary: String(r.harness_correction_summary),
+      vucHash: String(r.vuc_hash),
+      createdAt: String(r.created_at),
+    }));
+  }
+
+  public getCd1GpaSurvey(): Cd1GpaSurveyState {
+    const row = this.db
+      .prepare('SELECT payload_json FROM cd1_gpa_surveys WHERE project_id = ?')
+      .get('CD1-GPA-OSASCO') as { payload_json?: string } | undefined;
+    if (!row?.payload_json) {
+      return createInitialCd1GpaSurveyState();
+    }
+    return JSON.parse(String(row.payload_json)) as Cd1GpaSurveyState;
+  }
+
+  public saveCd1GpaSurvey(state: Cd1GpaSurveyState): {
+    state: Cd1GpaSurveyState;
+    overallStatus: string;
+    vucHash: string;
+  } {
+    const updatedState: Cd1GpaSurveyState = {
+      ...state,
+      projectId: 'CD1-GPA-OSASCO',
+      updatedAt: state.updatedAt || new Date().toISOString(),
+    };
+    const audit = evaluateCd1SurveyVuc(updatedState, updatedState.updatedAt);
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO cd1_gpa_surveys (
+          project_id, payload_json, overall_status, vuc_hash, updated_at
+        ) VALUES (?, ?, ?, ?, ?)`
+      )
+      .run(
+        updatedState.projectId,
+        JSON.stringify(updatedState),
+        audit.overallStatus,
+        audit.proof.vucHash,
+        updatedState.updatedAt
+      );
+    this.recordVucProof(
+      'CD1_GPA_HVAC_SURVEY',
+      `CD1 GPA ${audit.overallStatus} (${audit.ingestionCompletedSlots}/7 ingestão · ${audit.verifiedHvacItems}/${audit.totalHvacItems} HVAC)`,
+      {
+        projectId: updatedState.projectId,
+        overallStatus: audit.overallStatus,
+        vucHash: audit.proof.vucHash,
+      }
+    );
+    return {
+      state: updatedState,
+      overallStatus: audit.overallStatus,
+      vucHash: audit.proof.vucHash,
+    };
+  }
+
+  public resetCd1GpaSurvey(): Cd1GpaSurveyState {
+    this.db.prepare('DELETE FROM cd1_gpa_surveys WHERE project_id = ?').run('CD1-GPA-OSASCO');
+    return createInitialCd1GpaSurveyState();
+  }
+
+  public getCd1VisionState(): Cd1VisionState {
+    const row = this.db
+      .prepare('SELECT payload_json FROM cd1_vision_states WHERE project_id = ?')
+      .get('CD1-GPA-OSASCO') as { payload_json?: string } | undefined;
+    if (!row?.payload_json) {
+      return createInitialCd1VisionState();
+    }
+    return JSON.parse(String(row.payload_json)) as Cd1VisionState;
+  }
+
+  public saveCd1VisionState(state: Cd1VisionState): {
+    state: Cd1VisionState;
+    overallStatus: string;
+    vucHash: string;
+  } {
+    const updatedState: Cd1VisionState = {
+      ...state,
+      projectId: 'CD1-GPA-OSASCO',
+      moduleId: 'PARAMETRIX-CD1-VISION',
+      updatedAt: state.updatedAt || new Date().toISOString(),
+    };
+    const audit = evaluateCd1VisionPipelineVuc(updatedState, updatedState.updatedAt);
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO cd1_vision_states (
+          project_id, payload_json, overall_status, vuc_hash, updated_at
+        ) VALUES (?, ?, ?, ?, ?)`
+      )
+      .run(
+        updatedState.projectId,
+        JSON.stringify(updatedState),
+        audit.overallStatus,
+        audit.proof.vucHash,
+        updatedState.updatedAt
+      );
+    this.recordVucProof(
+      'PARAMETRIX_CD1_VISION',
+      `CD1 Vision ${audit.overallStatus} (${audit.totalPhotos} fotos · ${audit.metricApprovedObjects}/${audit.totalObjects} PASS)`,
+      {
+        projectId: updatedState.projectId,
+        overallStatus: audit.overallStatus,
+        vucHash: audit.proof.vucHash,
+      }
+    );
+    return {
+      state: updatedState,
+      overallStatus: audit.overallStatus,
+      vucHash: audit.proof.vucHash,
+    };
+  }
+
+  public resetCd1VisionState(): Cd1VisionState {
+    this.db.prepare('DELETE FROM cd1_vision_states WHERE project_id = ?').run('CD1-GPA-OSASCO');
+    return createInitialCd1VisionState();
   }
 }

@@ -28,6 +28,7 @@ export type WorkspaceTab =
   | 'files'
   | 'plm'
   | 'media-studio'
+  | 'cd1-gpa'
   | 'admin';
 
 export type PresetId = 'shell' | 'impeller' | 'cavity' | 'diagrid';

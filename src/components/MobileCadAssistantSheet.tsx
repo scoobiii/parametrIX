@@ -1,14 +1,18 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Camera,
   ChevronDown,
   Cpu,
+  ExternalLink,
+  Globe,
   ListChecks,
   Mic,
   MicOff,
   Send,
   ShieldCheck,
   Sparkles,
+  Terminal,
   X,
 } from 'lucide-react';
 import { probeMobileNeuralCapability } from '../kernel/qwenNative06bEngine';
@@ -41,6 +45,11 @@ interface MobileCadAssistantSheetProps {
 }
 
 const QUICK_MOBILE_PROMPTS: { label: string; cmd: string; layer?: HarnessLayer }[] = [
+  {
+    label: 'GrabCAD RockShox Top 3',
+    cmd: 'Liste rockshox suspension no grabcad escolha a melhor',
+    layer: 'cad',
+  },
   { label: 'Engrenagem M2 Z24', cmd: 'desenha uma peça cad no scoobiii/parametrIX', layer: 'cad' },
   { label: 'Turbina UGEE1000BR', cmd: 'trocar projeto para turbina ugee1000br etanol', layer: 'cad' },
   { label: 'Simular FEA', cmd: 'rodar FEA e otimizar curvatura massa', layer: 'cae' },
@@ -397,25 +406,116 @@ export const MobileCadAssistantSheet: React.FC<MobileCadAssistantSheetProps> = (
                 <p className="text-xs text-slate-200 leading-relaxed whitespace-pre-wrap">
                   {item.result.reply}
                 </p>
-                {item.result.runtimeDetails && (
-                  <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                    {item.result.runtimeDetails.googleAuthVerified && (
-                      <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/35 text-[9px] font-mono-tabular text-sky-200">
-                        Auth Google: {item.result.runtimeDetails.googleEmail || 'ativo'}
-                      </span>
-                    )}
-                    {item.result.runtimeDetails.qwenLocalBackend &&
-                      item.result.runtimeDetails.qwenLocalBackend !== 'embedded' && (
-                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/12 border border-emerald-400/35 text-[9px] font-mono-tabular text-emerald-200">
-                          Qwen Local: {item.result.runtimeDetails.qwenLocalBackend}
-                        </span>
-                      )}
-                    {item.result.runtimeDetails.upstreamError && (
-                      <span className="px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-400/30 text-[9px] font-mono-tabular text-amber-200">
-                        {item.result.runtimeDetails.upstreamError}
-                      </span>
-                    )}
+                {item.result.hallucinationAudit?.detected && (
+                  <div className="p-2 rounded-xl bg-rose-500/15 border border-rose-400/45 text-[10px] text-rose-100 flex items-start gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 text-rose-300 shrink-0 mt-0.5" />
+                    <div>
+                      <div className="font-mono-tabular font-semibold text-rose-200">
+                        Alucinação bloqueada pelo Harness · {item.result.hallucinationAudit.incidentCode}
+                      </div>
+                      <div className="text-rose-100/90">
+                        {item.result.hallucinationAudit.reason}
+                      </div>
+                    </div>
                   </div>
+                )}
+                <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                  <span className="px-1.5 py-0.5 rounded bg-indigo-500/18 border border-indigo-400/40 text-[9px] font-mono-tabular text-indigo-200">
+                    Autoridade: {item.result.authority || 'HARNESS'}
+                  </span>
+                  {item.result.accountDelivery?.deliveredRecordKey && (
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/40 text-[9px] font-mono-tabular text-emerald-200">
+                      Entrega Conta: {item.result.accountDelivery.email} ({item.result.accountDelivery.deliveredRecordKey})
+                    </span>
+                  )}
+                  {item.result.runtimeDetails?.googleAuthVerified && (
+                    <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/35 text-[9px] font-mono-tabular text-sky-200">
+                      Auth Google: {item.result.runtimeDetails.googleEmail || 'ativo'}
+                    </span>
+                  )}
+                  {item.result.runtimeDetails?.qwenLocalBackend &&
+                    item.result.runtimeDetails.qwenLocalBackend !== 'embedded' && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/12 border border-emerald-400/35 text-[9px] font-mono-tabular text-emerald-200">
+                        Qwen Local: {item.result.runtimeDetails.qwenLocalBackend}
+                      </span>
+                    )}
+                  {item.result.runtimeDetails?.upstreamError && (
+                    <span className="px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-400/30 text-[9px] font-mono-tabular text-amber-200">
+                      {item.result.runtimeDetails.upstreamError}
+                    </span>
+                  )}
+                </div>
+
+                {(item.result.toolCallLog?.length || item.result.scrapeTrace?.requested) && (
+                  <details className="pt-1 border-t border-white/10 group" open={Boolean(item.result.scrapeTrace?.requested || item.result.hallucinationAudit?.detected)}>
+                    <summary className="text-[10px] font-mono-tabular text-cyan-300 cursor-pointer flex items-center gap-1.5 select-none">
+                      <Terminal className="w-3 h-3 shrink-0" />
+                      Log CAD/MCP &amp; Raspagem Externa ({item.result.toolCallLog?.length ?? item.result.trajectory.length} chamadas)
+                    </summary>
+                    <div className="mt-1.5 space-y-1.5">
+                      {item.result.scrapeTrace?.requested && (
+                        <div className="p-2 rounded-xl bg-[#0b101b] border border-cyan-400/30 space-y-1">
+                          <div className="flex items-center justify-between gap-2 text-[9px] font-mono-tabular text-cyan-200">
+                            <span className="inline-flex items-center gap-1">
+                              <Globe className="w-3 h-3" />
+                              Raspagem: {item.result.scrapeTrace.provenance}
+                            </span>
+                            <span>{item.result.scrapeTrace.candidates.length} cand.</span>
+                          </div>
+                          {item.result.scrapeTrace.httpStatuses.map((att, idx) => (
+                            <div
+                              key={`${item.id}-http-${idx}`}
+                              className="text-[9px] font-mono-tabular text-slate-400 truncate"
+                            >
+                              HTTP {att.status ?? 'ERR'} · {att.url}
+                            </div>
+                          ))}
+                          <div className="space-y-1 pt-0.5">
+                            {item.result.scrapeTrace.candidates.slice(0, 3).map((cand) => (
+                              <a
+                                key={`${item.id}-cand-${cand.rank}`}
+                                href={cand.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className={`flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg border text-[10px] ${
+                                  cand.selected
+                                    ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-100'
+                                    : 'bg-white/5 border-white/10 text-slate-200'
+                                }`}
+                              >
+                                <span className="truncate">
+                                  {cand.selected ? '★ ESCOLHIDO ' : `#${cand.rank} `}
+                                  {cand.title} [{cand.detectedFormats.join('/') || cand.source}]
+                                </span>
+                                <ExternalLink className="w-3 h-3 shrink-0 text-cyan-300" />
+                              </a>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {item.result.toolCallLog && item.result.toolCallLog.length > 0 && (
+                        <div className="space-y-1">
+                          {item.result.toolCallLog.map((tc) => (
+                            <div
+                              key={`${item.id}-tc-${tc.seq}`}
+                              className="px-2 py-1 rounded-lg bg-[#0b0f17] border border-white/8 text-[9px] font-mono-tabular space-y-0.5"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-sky-300 truncate">
+                                  #{tc.seq} [{tc.authority}] {tc.toolName}
+                                </span>
+                                <span className="text-emerald-300 shrink-0">
+                                  {tc.durationMs}ms · {tc.status.toUpperCase()}
+                                </span>
+                              </div>
+                              <div className="text-slate-300 leading-snug">{tc.resultSummary}</div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </details>
                 )}
               </div>
             </div>

@@ -80,7 +80,12 @@ export default defineConfig({
         'src/kernel/mobileConnectors.ts',
         'src/kernel/qwenNative06bEngine.ts',
         'src/kernel/googleAuthDiagnostics.ts',
+        'src/kernel/harnessAuthorityGuard.ts',
         'src/server/externalSolverBridge.ts',
+        'src/server/externalScraper.ts',
+        'src/kernel/cd1GpaHvacSurvey.ts',
+        'src/kernel/cd1VisionPipeline.ts',
+        'src/kernel/liveMcpAgents.ts',
       ],
       thresholds: {
         lines: 100,

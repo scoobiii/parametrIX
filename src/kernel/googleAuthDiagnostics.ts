@@ -133,6 +133,45 @@ export function mapGoogleAuthDiagnostic(
     };
   }
 
+  if (
+    rawCode === 'permission-denied' ||
+    rawCode === 'firestore/permission-denied' ||
+    lowerMsg.includes('missing or insufficient permissions') ||
+    lowerMsg.includes('permission-denied')
+  ) {
+    let parsedEmail = '';
+    let parsedPath = '';
+    try {
+      const parsed = JSON.parse(rawMsg) as {
+        path?: string | null;
+        authInfo?: { email?: string | null };
+      };
+      if (parsed?.authInfo?.email) parsedEmail = parsed.authInfo.email;
+      if (parsed?.path) parsedPath = parsed.path;
+    } catch {
+      // Plain error string
+    }
+    const accountHint = parsedEmail
+      ? ` para a conta ${parsedEmail}${parsedPath ? ` (${parsedPath})` : ''}`
+      : parsedPath
+        ? ` (${parsedPath})`
+        : '';
+    return {
+      code: 'firestore/permission-denied',
+      userMessage: `Permissão negada no Firestore${accountHint}.`,
+      causeExplanation:
+        'As regras de segurança do Firestore no banco nomeado recusaram a sincronização do perfil desta conta (regra ainda não publicada, documento legado ou UID/e-mail divergente da sessão ativa).',
+      fixSteps: [
+        'Se você deseja usar outra conta Google (ex.: sair de MEx e entrar como Marcos), toque em "Sair desta conta" ou "Entrar com outra Conta Google".',
+        'Com as regras do Firestore publicadas e o perfil sincronizado, tente entrar novamente.',
+        'Como alternativa imediata, toque em "Continuar em modo offline SQLite" para trabalhar localmente.',
+      ],
+      freeQuotaNote: GOOGLE_FREE_QUOTA_SUMMARY,
+      inIframe,
+      suggestOpenTopTab: false,
+    };
+  }
+
   return {
     code: rawCode || 'auth/unknown',
     userMessage: `Falha na autenticação ${providerLabel}: ${rawMsg}`,

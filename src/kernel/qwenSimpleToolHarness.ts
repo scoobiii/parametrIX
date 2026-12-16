@@ -9,6 +9,21 @@ import type {
 } from '../types/cad';
 import type { ErpTaxRegime } from './openErpEngine';
 import type { LogisticsModal } from '../types/cad';
+import {
+  type ExternalScrapeTrace,
+  type HarnessAccountDelivery,
+  type HarnessHallucinationAudit,
+  type HarnessToolCallLogEntry,
+  detectExternalCadScrapeIntent,
+  trajectoryToToolCallLog,
+} from './harnessAuthorityGuard';
+
+export type {
+  ExternalScrapeTrace,
+  HarnessAccountDelivery,
+  HarnessHallucinationAudit,
+  HarnessToolCallLogEntry,
+};
 
 export type HarnessLayer = 'cad' | 'cae' | 'cam' | 'erp' | 'studio';
 
@@ -102,6 +117,7 @@ export interface HarnessRuntimeDetails {
 }
 
 export interface HarnessRunResult {
+  authority?: 'HARNESS';
   engineId: AgentProviderId | 'openai';
   engineLabel: string;
   layer: HarnessLayer;
@@ -114,6 +130,10 @@ export interface HarnessRunResult {
     decodedHeadLatencyMs: number;
   };
   trajectory: HarnessTrajectoryStep[];
+  toolCallLog?: HarnessToolCallLogEntry[];
+  scrapeTrace?: ExternalScrapeTrace | null;
+  hallucinationAudit?: HarnessHallucinationAudit | null;
+  accountDelivery?: HarnessAccountDelivery | null;
   actionsToApply: HarnessClientAction[];
   reply: string;
   vucHash: string;
@@ -310,7 +330,7 @@ export function matchDynamicProjectFromPrompt(
   if (/(engrenagem|gear|z24|m2|evolvente)/.test(q)) {
     return projects.find((p) => p.id === 'preset-gear-m2-z24') ?? projects[0] ?? null;
   }
-  if (/(garfo|downhill|ciclismo|bike|suspensao)/.test(q)) {
+  if (/(garfo|downhill|ciclismo|bike|suspensao|suspension|rockshox)/.test(q)) {
     return projects.find((p) => p.id === 'preset-dh-fork') ?? null;
   }
   if (/(flange|m8|iso 2768|chaveta)/.test(q)) {
@@ -342,6 +362,9 @@ export function matchDynamicProjectFromPrompt(
   }
   if (/(ugee|ugee1000br|etanol|iaebr|turbina.*etanol)/.test(q)) {
     return projects.find((p) => p.id === 'preset-iae-ugee1000br') ?? null;
+  }
+  if (/(cd1|gpa|osasco|anhanguera)/.test(q)) {
+    return projects.find((p) => p.id === 'preset-cd1-gpa-osasco') ?? null;
   }
 
   for (const proj of projects) {
@@ -439,7 +462,7 @@ export function executeQwenSimpleToolHarness(params: {
     status: 'ok',
   });
 
-  // 1) Generic "desenha uma peça cad no scoobiii/parametrIX" or project switch command
+  const scrapeIntent = detectExternalCadScrapeIntent(params.prompt);
   const isGenericDrawCad =
     /(desenh|constru|cria|gera).*(peca|cad|modelo)/.test(q) ||
     /scoobiii\/parametrix/.test(q);
@@ -448,6 +471,7 @@ export function executeQwenSimpleToolHarness(params: {
   const shouldSwitchProject =
     Boolean(matchedProj) &&
     (wantsProjectSwitch ||
+      scrapeIntent.wantsImportOrDeliver ||
       (params.layer === 'cad' && !isCamModePhrase && matchedProj!.id !== currentProject.id));
 
   let selectedSchema =
@@ -721,6 +745,22 @@ export function executeQwenSimpleToolHarness(params: {
     );
   }
 
+  if (scrapeIntent.wantsScrape) {
+    trajectory.push({
+      stepIndex: trajectory.length + 1,
+      phase: 'SIMPLETOOL',
+      toolName: 'grabcad_scrape_intent',
+      args: {
+        query: scrapeIntent.searchQuery,
+        topThree: scrapeIntent.wantsTopThree,
+        chooseBest: scrapeIntent.wantsChooseBest,
+      },
+      resultSummary: `Consulta externa preparada para "${scrapeIntent.searchQuery}" com seleção Top 3 e entrega em "${nextProject.title}".`,
+      durationMs: elapsedMs(),
+      status: 'ok',
+    });
+  }
+
   const ratio = Number((selectedSchema.rawSchemaChars / selectedSchema.compressedSchemaChars).toFixed(2));
   const geometryValidation = validateGeometryWithVuc({
     layer: params.layer,
@@ -757,6 +797,7 @@ export function executeQwenSimpleToolHarness(params: {
   });
 
   return {
+    authority: 'HARNESS',
     engineId: providerMeta.id as AgentProviderId | 'openai',
     engineLabel: providerMeta.label,
     layer: params.layer,
@@ -769,6 +810,7 @@ export function executeQwenSimpleToolHarness(params: {
       decodedHeadLatencyMs: totalLatencyMs,
     },
     trajectory,
+    toolCallLog: trajectoryToToolCallLog(trajectory),
     actionsToApply,
     reply: replyParts.join(' '),
     vucHash,

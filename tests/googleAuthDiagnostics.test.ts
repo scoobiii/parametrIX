@@ -138,6 +138,59 @@ describe('googleAuthDiagnostics kernel (iframe, scopes & free-tier quota explana
 
     const quota429 = mapGoogleAuthDiagnostic('Google', 'HTTP 429 Too Many Requests', { inIframe: false });
     expect(quota429.code).toBe('resource-exhausted');
+
+    // Cover Firestore permission-denied & structured FirestoreErrorInfo JSON parsing branches
+    const permJsonFull = mapGoogleAuthDiagnostic(
+      'Google',
+      new Error(
+        JSON.stringify({
+          error: 'Missing or insufficient permissions.',
+          path: 'users/G14JaC35zkWxnguK7HkYj6aRk8l2',
+          authInfo: { email: 'sobrinhosj@gmail.com' },
+        })
+      ),
+      { inIframe: true }
+    );
+    expect(permJsonFull.code).toBe('firestore/permission-denied');
+    expect(permJsonFull.userMessage).toContain('sobrinhosj@gmail.com');
+    expect(permJsonFull.userMessage).toContain('users/G14JaC35zkWxnguK7HkYj6aRk8l2');
+    expect(permJsonFull.suggestOpenTopTab).toBe(false);
+
+    const permJsonEmailOnly = mapGoogleAuthDiagnostic(
+      'Google',
+      JSON.stringify({
+        error: 'permission-denied',
+        authInfo: { email: 'marcosdutradasilva9@gmail.com' },
+      }),
+      { inIframe: false }
+    );
+    expect(permJsonEmailOnly.userMessage).toBe(
+      'Permissão negada no Firestore para a conta marcosdutradasilva9@gmail.com.'
+    );
+
+    const permJsonPathOnly = mapGoogleAuthDiagnostic(
+      'Google',
+      Object.assign(new Error(JSON.stringify({ path: 'users/abc' })), {
+        code: 'permission-denied',
+      }),
+      { inIframe: false }
+    );
+    expect(permJsonPathOnly.userMessage).toBe('Permissão negada no Firestore (users/abc).');
+
+    const permPlainCode = mapGoogleAuthDiagnostic(
+      'Google',
+      { code: 'firestore/permission-denied' },
+      { inIframe: false }
+    );
+    expect(permPlainCode.code).toBe('firestore/permission-denied');
+    expect(permPlainCode.userMessage).toBe('Permissão negada no Firestore.');
+
+    const permEmptyJson = mapGoogleAuthDiagnostic(
+      'Google',
+      Object.assign(new Error('null'), { code: 'permission-denied' }),
+      { inIframe: false }
+    );
+    expect(permEmptyJson.userMessage).toBe('Permissão negada no Firestore.');
   });
 });
 

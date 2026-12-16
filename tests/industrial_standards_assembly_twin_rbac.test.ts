@@ -605,10 +605,14 @@ describe('PLM RBAC, Variantes, Gêmeo Virtual, Decks CalculiX/CAMotics & Toolcha
     // Real missing-binary test in sanitized PATH
     const oldPath = process.env.PATH || '';
     const tmpBin = fs.mkdtempSync(path.join(os.tmpdir(), 'pmx-fakebin-'));
+    const whichBin = oldPath.split(path.delimiter).map((d) => path.join(d, 'which')).find((c) => fs.existsSync(c)) ?? '/usr/bin/which';
+    const sysBin = fs.mkdtempSync(path.join(os.tmpdir(), 'pmx-sysbin-'));
+    fs.symlinkSync(whichBin, path.join(sysBin, 'which'));
     try {
-      process.env.PATH = `${tmpBin}:${oldPath}`;
+      process.env.PATH = [tmpBin, sysBin].join(path.delimiter);
       const missingRes = executeExternalCalculixDeck(decks.calculixInp);
-      expect(['EXTERNAL_BINARY_MISSING', 'EXECUTED', 'EXECUTION_FAILED']).toContain(missingRes.status);
+      expect(missingRes.status).toBe('EXTERNAL_BINARY_MISSING');
+      expect(missingRes.binaryPath).toBeNull();
 
       // Stub 'which' returning 0 with empty stdout to cover empty resolution branch cleanly
       const whichStub = path.join(tmpBin, 'which');
@@ -644,6 +648,7 @@ describe('PLM RBAC, Variantes, Gêmeo Virtual, Decks CalculiX/CAMotics & Toolcha
     } finally {
       process.env.PATH = oldPath;
       fs.rmSync(tmpBin, { recursive: true, force: true });
+      fs.rmSync(sysBin, { recursive: true, force: true });
     }
   });
 

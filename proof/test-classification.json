@@ -1,6 +1,6 @@
 {
   "schema": "parametrix.test-classification.v1",
-  "files": 48,
+  "files": 51,
   "rows": [
     {
       "file": "tests/agentProvenanceHeader.test.ts",
@@ -28,6 +28,20 @@
       "file": "tests/carbonFootprint.test.ts",
       "classification": [
         "fixture-determinística"
+      ],
+      "productionMockRisk": false
+    },
+    {
+      "file": "tests/cd1GpaHvacSurvey.test.ts",
+      "classification": [
+        "unitário-determinístico"
+      ],
+      "productionMockRisk": false
+    },
+    {
+      "file": "tests/cd1VisionPipeline.test.ts",
+      "classification": [
+        "unitário-determinístico"
       ],
       "productionMockRisk": false
     },
@@ -99,6 +113,14 @@
       "file": "tests/graphEngine.test.ts",
       "classification": [
         "unitário-determinístico"
+      ],
+      "productionMockRisk": false
+    },
+    {
+      "file": "tests/harnessAuthorityAndScraper.test.ts",
+      "classification": [
+        "fixture-determinística",
+        "integração-real"
       ],
       "productionMockRisk": false
     },

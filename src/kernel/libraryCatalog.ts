@@ -1,5 +1,6 @@
-import type { ApplicationSegment, EngineeringArea, MachineType, MaterialFinish } from '../types/cad';
+import type { ApplicationSegment, EngineeringArea, MachineType, MaterialFinish, VucExecutionProof } from '../types/cad';
 import { WORKSPACE_PROJECT_PRESETS, type FullWorkspacePreset } from './workspacePresets';
+import { buildVucExecutionProof } from './vucHash';
 
 export type LibraryCategoryId =
   | 'ciclismo-mobilidade'
@@ -148,6 +149,12 @@ const GEOMETRY_EVIDENCE_BY_PRESET: Record<string, LibraryGeometryEvidence> = {
     source: 'procedural-mesh', sourceLabel: 'OBJ procedural Brayton gerado localmente', maturity: 'conceptual-demo',
     maturityLabel: 'Demo conceitual · não verificado para certificação industrial',
     evidenceNote: 'Montagem conceitual de referência (ISO 2314 / ASME PTC 22); provas experimentais e certificação industrial permanecem UNVERIFIED.',
+    claimsVerifiedSolid: false,
+  },
+  'preset-cd1-gpa-osasco': {
+    source: 'procedural-mesh', sourceLabel: 'Implantação 3D provisória CD1-GEO (referência documental)', maturity: 'conceptual-demo',
+    maturityLabel: 'Referência documental UNVERIFIED · aguarda medição em campo',
+    evidenceNote: 'Volumetria proporcional às áreas históricas publicadas (127.435,70 m² · sistemas.cvm.gov.br). Pilares, cotas e equipamentos HVAC só passam a PASS após evidência de campo ou planta verificada.',
     claimsVerifiedSolid: false,
   },
 };
@@ -315,6 +322,14 @@ const CATEGORY_CONFIG_BY_PRESET: Record<
     catalogSearchTags: 'turbina gas natural ciclo brayton pycycle pyturbo-aero turbo-design openorion T-MATS ISO 2314 ASME PTC 22 STEP',
     keySpecs: ['ISO 2314 · ASME PTC 22', 'NASA pyTurbo + pyCycle', 'Matriz 9 Provas VUC (UNVERIFIED)'],
   },
+  'preset-cd1-gpa-osasco': {
+    categoryId: 'arquitetura-bim',
+    isCategoryBest: false,
+    recommendedArea: 'cad',
+    defaultBatchQty: 1,
+    catalogSearchTags: 'CD1 GPA Osasco Via Anhanguera km 17.8 HVAC BIM IFC DXF SIRGAS 2000 EPSG:31983 levantamento climatizacao refrigeracao dutos QField Vision MCP biblioteca parametrix',
+    keySpecs: ['127.435,70 m² doc. (UNVERIFIED)', 'SIRGAS 2000 / UTM 23S · CD1-LOCAL-001', '5 Frentes HVAC · Vision + QField · MCP'],
+  },
 };
 
 export const LIBRARY_CATALOG_ITEMS: LibraryCatalogItem[] = WORKSPACE_PROJECT_PRESETS.map((preset) => {
@@ -402,4 +417,218 @@ export function resolveLibraryPreset(itemOrPresetId: string): FullWorkspacePrese
   );
   const targetPresetId = catalogMatch ? catalogMatch.presetId : itemOrPresetId;
   return WORKSPACE_PROJECT_PRESETS.find((p) => p.id === targetPresetId);
+}
+
+export type UnifiedLibraryOrigin = 'preset' | 'saved-project' | 'cd1-field-library';
+
+export interface UnifiedLibraryProjectInput {
+  id: string;
+  name: string;
+  presetId?: string;
+  segment?: string;
+  vucHash?: string;
+  updatedAt?: string;
+  storage?: 'sqlite' | 'firestore' | 'local';
+  ownerId?: string;
+}
+
+export interface UnifiedLibraryCd1Summary {
+  surveyStatus: 'PASS' | 'UNVERIFIED' | 'FAIL';
+  visionStatus: 'PASS' | 'UNVERIFIED' | 'FAIL';
+  sectorsCount: number;
+  photosCount: number;
+  visionObjectsCount: number;
+  qfieldBatchesCount: number;
+  vucHash: string;
+  updatedAt: string;
+}
+
+export interface UnifiedParametrixLibraryEntry {
+  id: string;
+  origin: UnifiedLibraryOrigin;
+  presetId: string;
+  title: string;
+  categoryId: LibraryCategoryId;
+  categoryLabel: string;
+  standardBadge: string;
+  segment: string;
+  summary: string;
+  verificationStatus: 'PASS' | 'UNVERIFIED' | 'FAIL';
+  vucHash: string | null;
+  storage: 'builtin' | 'sqlite' | 'firestore' | 'local';
+  updatedAt: string | null;
+  mcpTools: string[];
+  tags: string[];
+}
+
+export interface UnifiedParametrixLibrarySnapshot {
+  libraryName: 'Biblioteca ParametrIX';
+  totalEntries: number;
+  presetsCount: number;
+  savedProjectsCount: number;
+  hasCd1Library: boolean;
+  cd1Summary: UnifiedLibraryCd1Summary | null;
+  entries: UnifiedParametrixLibraryEntry[];
+  vucProof: VucExecutionProof;
+}
+
+function resolveCategoryForSegmentOrPreset(
+  presetId: string | undefined,
+  segment: string | undefined
+): { categoryId: LibraryCategoryId; categoryLabel: string } {
+  const presetItem = presetId
+    ? LIBRARY_CATALOG_ITEMS.find((item) => item.presetId === presetId || item.id === presetId)
+    : undefined;
+  if (presetItem) {
+    return { categoryId: presetItem.categoryId, categoryLabel: presetItem.categoryLabel };
+  }
+  const seg = (segment ?? '').toLowerCase();
+  const bySegment: Record<string, LibraryCategoryId> = {
+    aerospace: 'aeroespacial',
+    architecture: 'arquitetura-bim',
+    industrial: 'industrial-cnc',
+    robotics: 'robotica',
+    automotive: 'ciclismo-mobilidade',
+    datacenter: 'datacenter-cmos',
+    additive: 'aditiva',
+  };
+  const categoryId: LibraryCategoryId = bySegment[seg] ?? 'industrial-cnc';
+  const meta = LIBRARY_CATEGORIES.find((c) => c.id === categoryId) as LibraryCategoryMeta;
+  return { categoryId, categoryLabel: meta.label };
+}
+
+export function buildUnifiedParametrixLibrary(input: {
+  savedProjects?: readonly UnifiedLibraryProjectInput[];
+  cd1Summary?: UnifiedLibraryCd1Summary | null;
+} = {}): UnifiedParametrixLibrarySnapshot {
+  const cd1Summary = input.cd1Summary ?? null;
+  const savedProjects = input.savedProjects ?? [];
+
+  const presetEntries: UnifiedParametrixLibraryEntry[] = LIBRARY_CATALOG_ITEMS.map((item) => {
+    const isCd1 = item.presetId === 'preset-cd1-gpa-osasco';
+    const cd1Status: 'PASS' | 'UNVERIFIED' | 'FAIL' =
+      cd1Summary
+        ? cd1Summary.surveyStatus === 'FAIL' || cd1Summary.visionStatus === 'FAIL'
+          ? 'FAIL'
+          : cd1Summary.surveyStatus === 'PASS' && cd1Summary.visionStatus === 'PASS'
+            ? 'PASS'
+            : 'UNVERIFIED'
+        : 'UNVERIFIED';
+
+    return {
+      id: item.id,
+      origin: isCd1 ? 'cd1-field-library' : 'preset',
+      presetId: item.presetId,
+      title: item.title,
+      categoryId: item.categoryId,
+      categoryLabel: item.categoryLabel,
+      standardBadge: item.standardBadge,
+      segment: item.segment,
+      summary:
+        isCd1 && cd1Summary
+          ? `${item.summary} · Setores: ${cd1Summary.sectorsCount} · Fotos Vision: ${cd1Summary.photosCount} · Objetos: ${cd1Summary.visionObjectsCount} · Lotes QField: ${cd1Summary.qfieldBatchesCount}.`
+          : item.summary,
+      verificationStatus: isCd1 ? cd1Status : 'UNVERIFIED',
+      vucHash: isCd1 && cd1Summary ? cd1Summary.vucHash : null,
+      storage: 'builtin',
+      updatedAt: isCd1 && cd1Summary ? cd1Summary.updatedAt : null,
+      mcpTools: isCd1
+        ? [
+            'parametrix_library_list',
+            'cd1_vision_get_state',
+            'cd1_qfield_ingest_geojson',
+            'cd1_vision_inspect_zip',
+            'cd1_vision_register_object',
+            'cd1_vision_export_artifacts',
+          ]
+        : [
+            'parametrix_library_list',
+            'parametrix_library_register_project',
+            'cad_get_bbox',
+            'cad_run_structural_fea',
+            'cad_evaluate_nurbs_metrics',
+          ],
+      tags: [item.standardBadge, item.segment, item.categoryLabel, ...item.keySpecs],
+    };
+  });
+
+  const savedEntries: UnifiedParametrixLibraryEntry[] = savedProjects.map((proj) => {
+    const resolved = resolveCategoryForSegmentOrPreset(proj.presetId, proj.segment);
+    const storage = proj.storage ?? 'sqlite';
+    return {
+      id: `proj-lib-${proj.id}`,
+      origin: 'saved-project',
+      presetId: proj.presetId || 'custom',
+      title: proj.name,
+      categoryId: resolved.categoryId,
+      categoryLabel: resolved.categoryLabel,
+      standardBadge: storage === 'firestore' ? 'Biblioteca Nuvem' : storage === 'local' ? 'Biblioteca Local' : 'Biblioteca SQLite',
+      segment: proj.segment || 'industrial',
+      summary: `Projeto registrado na Biblioteca ParametrIX (${storage.toUpperCase()} · preset base: ${proj.presetId || 'custom'}).`,
+      verificationStatus: proj.vucHash ? 'PASS' : 'UNVERIFIED',
+      vucHash: proj.vucHash ?? null,
+      storage,
+      updatedAt: proj.updatedAt ?? null,
+      mcpTools: ['parametrix_library_list', 'parametrix_library_register_project', 'cad_get_bbox'],
+      tags: [resolved.categoryLabel, proj.segment || 'industrial', proj.presetId || 'custom', storage],
+    };
+  });
+
+  const entries = [...presetEntries, ...savedEntries];
+  const vucProof = buildVucExecutionProof(
+    'PARAMETRIX_UNIFIED_LIBRARY',
+    `Biblioteca ParametrIX (${entries.length} itens · ${savedEntries.length} salvos · CD1 integrado)`,
+    {
+      totalEntries: entries.length,
+      presetsCount: presetEntries.length,
+      savedProjectsCount: savedEntries.length,
+      entryIds: entries.map((e) => e.id),
+      cd1Hash: cd1Summary?.vucHash ?? null,
+    }
+  );
+
+  return {
+    libraryName: 'Biblioteca ParametrIX',
+    totalEntries: entries.length,
+    presetsCount: presetEntries.length,
+    savedProjectsCount: savedEntries.length,
+    hasCd1Library: entries.some((e) => e.origin === 'cd1-field-library'),
+    cd1Summary,
+    entries,
+    vucProof,
+  };
+}
+
+export function filterUnifiedParametrixLibrary(
+  entries: readonly UnifiedParametrixLibraryEntry[],
+  filter: {
+    origin?: UnifiedLibraryOrigin | 'all';
+    categoryId?: LibraryCategoryId | 'all';
+    query?: string;
+  } = {}
+): UnifiedParametrixLibraryEntry[] {
+  const origin = filter.origin ?? 'all';
+  const categoryId = filter.categoryId ?? 'all';
+  const cleanQuery = (filter.query ?? '').trim().toLowerCase();
+
+  return entries.filter((entry) => {
+    if (origin !== 'all' && entry.origin !== origin) return false;
+    if (categoryId !== 'all' && entry.categoryId !== categoryId) return false;
+    if (!cleanQuery) return true;
+    const haystack = [
+      entry.id,
+      entry.presetId,
+      entry.title,
+      entry.categoryLabel,
+      entry.standardBadge,
+      entry.segment,
+      entry.summary,
+      entry.storage,
+      ...entry.tags,
+      ...entry.mcpTools,
+    ]
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(cleanQuery);
+  });
 }
