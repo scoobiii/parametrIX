@@ -363,6 +363,9 @@ export function matchDynamicProjectFromPrompt(
   if (/(ugee|ugee1000br|etanol|iaebr|turbina.*etanol)/.test(q)) {
     return projects.find((p) => p.id === 'preset-iae-ugee1000br') ?? null;
   }
+  if (/(cd1|gpa|osasco|anhanguera)/.test(q)) {
+    return projects.find((p) => p.id === 'preset-cd1-gpa-osasco') ?? null;
+  }
 
   for (const proj of projects) {
     const tokens = normalizePtBr(proj.title)

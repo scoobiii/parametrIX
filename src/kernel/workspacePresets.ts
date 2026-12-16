@@ -19,6 +19,10 @@ import {
   buildRhinoSocInterposerObj,
 } from './rhinoGeometryEngine';
 import { buildBraytonGasTurbineObj } from './turbomachineryCatalog';
+import {
+  buildCd1ProvisionalViewportModel,
+  createInitialCd1GpaSurveyState,
+} from './cd1GpaHvacSurvey';
 import type {
   ApplicationSegment,
   CadFeatureOperation,
@@ -699,5 +703,59 @@ export const WORKSPACE_PROJECT_PRESETS: FullWorkspacePreset[] = [
     },
     buildImportedModel: () =>
       parseOBJ(buildBraytonGasTurbineObj(), 'Turbina_Gas_Natural_Brayton_VUC.obj'),
+  },
+  {
+    id: 'preset-cd1-gpa-osasco',
+    title: 'CD1 — GPA Osasco (Levantamento CAD / HVAC · SIRGAS 2000)',
+    badge: 'SIRGAS 2000 · NBR 16401 · VUC',
+    subtitle:
+      'Complexo logístico GPA na Via Anhanguera km 17,8 (127.435,70 m² doc. · Blocos A/B/C e Apoio). Implantação CD1-GEO, 5 frentes HVAC e protocolo de campo (UNVERIFIED até evidência real).',
+    segment: 'arquitetura-bim',
+    graphTemplateId: 'tpl-bim-shell',
+    designParams: {
+      preset: 'diagrid',
+      spanX: 260,
+      spanY: 160,
+      archHeight: 16,
+      waveAmplitude: 0,
+      twistDeg: 0,
+      thicknessMm: 10,
+      uDivisions: 24,
+      vDivisions: 24,
+      ribCountU: 6,
+      ribCountV: 4,
+      ribHeightMm: 12,
+      attractorStrength: 0,
+    },
+    camSettings: {
+      machineType: 'manual',
+      strategy: 'isoparm',
+      toolId: 'tool-ball-8',
+      stepoverPct: 30,
+      stepdownMm: 2.0,
+      stockMarginMm: 0.25,
+      safeZMm: 30,
+      cutSpeedMultiplier: 1.0,
+      postFormat: 'manual-sheet',
+    },
+    feaSettings: {
+      loadNewtons: 5000,
+      supportMode: 'four-corner-pins',
+      loadPattern: 'uniform-pressure',
+      targetSafetyFactor: 2.0,
+    },
+    materialFinish: 'matte-plastic',
+    displayMode: 'component-pbr',
+    showMachine: false,
+    showToolpath: false,
+    partProfileOverride: {
+      partName: 'CD1 — GPA Osasco (Implantação Provisória CAD/HVAC · UNVERIFIED)',
+      manufacturer: 'GPA — Via Anhanguera km 17,8, Osasco–SP',
+      modelCode: 'CD1-LOCAL-001',
+    },
+    buildImportedModel: () =>
+      buildCd1ProvisionalViewportModel(
+        createInitialCd1GpaSurveyState('2026-12-16T00:00:00.000Z')
+      ),
   },
 ];

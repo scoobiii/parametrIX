@@ -48,6 +48,7 @@ import {
   buildUnifiedConnectorsBundle,
 } from '../kernel/mobileConnectors';
 import { PWAInstallButton } from './PWAInstallBanner';
+import { LiveMcpAgentsDeck } from './LiveMcpAgentsDeck';
 import { verifyFormalVucAndNotify } from '../kernel/vucToastNotifier';
 import type { FormalVucCertificate } from '../types/cad';
 import {
@@ -80,7 +81,7 @@ interface McpToolsPanelProps {
   chatMessages: AgentChatMessage[];
   onAddChatMessage: (msg: AgentChatMessage) => void;
   onOpenViewport: () => void;
-  requestedSubView?: 'agent' | 'rpc' | 'connectors';
+  requestedSubView?: 'agent' | 'live-agents' | 'rpc' | 'connectors';
   requestedSubViewTrigger?: number;
   liveQuoteSummary?: {
     batchQty: number;
@@ -187,7 +188,7 @@ export const McpToolsPanel: React.FC<McpToolsPanelProps> = ({
   liveQuoteSummary,
   onOpenErpMonetization,
 }) => {
-  const [subView, setSubView] = useState<'agent' | 'rpc' | 'connectors'>(
+  const [subView, setSubView] = useState<'agent' | 'live-agents' | 'rpc' | 'connectors'>(
     requestedSubView ?? 'agent'
   );
   // Mobile pane switcher prevents side-by-side column crushing on phones
@@ -779,6 +780,20 @@ export const McpToolsPanel: React.FC<McpToolsPanelProps> = ({
           </button>
           <button
             type="button"
+            onClick={() => setSubView('live-agents')}
+            aria-label="Agentes Ao Vivo Astra/Fable (6)"
+            title="Agentes Ao Vivo Astra/Fable (6)"
+            className={`min-h-[40px] sm:min-h-0 flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold rounded-xl transition-colors cursor-pointer shrink-0 ${
+              subView === 'live-agents'
+                ? 'bg-cyan-400 text-slate-950'
+                : 'bg-[#0c1017] border border-cyan-400/35 text-cyan-200 hover:text-white'
+            }`}
+          >
+            <Zap className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Agentes Ao Vivo (6)</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setSubView('rpc')}
             aria-label={`Console JSON-RPC (${MCP_TOOLS_CATALOG.length} ferramentas)`}
             title={`JSON-RPC (${MCP_TOOLS_CATALOG.length})`}
@@ -868,7 +883,7 @@ export const McpToolsPanel: React.FC<McpToolsPanelProps> = ({
       </div>
 
       {/* Mobile Sub-Pane Switcher (< md only) */}
-      {subView !== 'connectors' && (
+      {subView !== 'connectors' && subView !== 'live-agents' && (
         <div className="flex md:hidden border-b border-white/10 bg-[#0e131c] px-3 py-1.5 gap-2 shrink-0">
           <button
             type="button"
@@ -1358,7 +1373,9 @@ export const McpToolsPanel: React.FC<McpToolsPanelProps> = ({
             </div>
           </div>
         );
-      })() : subView === 'agent' ? (
+      })() : subView === 'live-agents' ? (
+        <LiveMcpAgentsDeck />
+      ) : subView === 'agent' ? (
         <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
           {/* Left: RAG Sources Ingestion (Upload, URL & Google Drive Link) */}
           <aside
