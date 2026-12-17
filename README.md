@@ -241,9 +241,9 @@ O aceite mínimo é `HTTP/1.1 200 OK`. Não rode `npm install` durante o boot, n
 
 ### LLM local offline: estado verificável
 
-O projeto possui o bootstrap/seletor local em `src/kernel/llmBootstrap.ts`, que recomenda um tier/modelo com base em CPU, RAM, GPU, carga e usuários. Também possui uma ponte de inferência para Ollama/llama.cpp via `http://localhost:11434/api/generate` quando o agente `local-llm` é selecionado.
+O projeto separa o **Harness local determinístico** (SimpleTool + RAG, sem inferência neural) do provedor **Qwen GGUF** opcional. Ao selecionar Qwen, o endpoint padrão é `http://127.0.0.1:11435/v1` (llama-server já usado no ambiente); `:8080` é alternativo e Ollama pode usar `:11434/v1`. O gateway consulta `/models` para descobrir o modelo carregado e só marca `upstreamUsed=true` após receber conteúdo de inferência válido.
 
-Isso não baixa nem inicia um modelo automaticamente. A inferência offline só está comprovada quando um runtime local responde a `http://127.0.0.1:11434/api/tags` e há um modelo instalado. Sem essa resposta, o seletor está disponível, mas a rota recua para a resposta determinística do MCP Eye; não se deve declarar que o LLM local está executando.
+A instalação/diagnóstico não inicia o servidor automaticamente nem trata a descoberta de `/models` como prova de inferência. Qwen só é considerado executado após uma resposta não vazia do endpoint compatível com OpenAI ou do llama.cpp CLI; sem isso, o Harness determinístico permanece disponível e a UI informa que não houve inferência neural.
 
 ### 22. Chat Oficial de Produção, PersonaPlex Full-Duplex & Fila Prevayler (IAE UGEE1000BR)
 - **Chat ParametrIX de Produção (`AgentHarnessDock.tsx` + `qwenSimpleToolHarness.ts`)**: Integrado em `CAD`, `CAE`, `CAM`, `ERP` e `Media Studio 1.0` com troca dinâmica de objetos e processos sem download obrigatório de LLM.
