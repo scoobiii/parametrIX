@@ -277,7 +277,7 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
             {currentEngineMeta.id === 'local-llm'
               ? 'Qwen 0.6B Nativo + VUC'
               : currentEngineMeta.id === 'qwen'
-                ? `Qwen Local${localQwenStatus?.installed ? ' (GGUF OK)' : ' (:8080/:11434)'}`
+                ? `Qwen Local${localQwenStatus?.installed ? ' (GGUF CLI)' : ' (:11435)'}`
                 : currentEngineMeta.id === 'gemini'
                   ? `Gemini · ${googleUserEmail ? googleUserEmail.split('@')[0] : 'Auth Google'}`
                   : `${currentEngineMeta.label.split('(')[0].trim()} (API Key)`}
@@ -1069,8 +1069,8 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
                               <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono-tabular text-slate-400">
                                 <span>
                                   {localQwenStatus
-                                    ? `RAG SFT: ${localQwenStatus.ragExamplesCount} exemplos · Instale GGUF local: npm run llm:install-qwen`
-                                    : 'Instale pesos locais: npm run llm:install-qwen'}
+                                    ? `RAG SFT: ${localQwenStatus.ragExamplesCount} exemplos · llama-server externo: 127.0.0.1:11435/v1`
+                                    : 'llama-server externo: 127.0.0.1:11435/v1 · modelo qwen-local'}
                                 </span>
                                 {onSyncQwenRag && (
                                   <button
