@@ -277,7 +277,11 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
             {currentEngineMeta.id === 'local-llm'
               ? 'Harness Local + VUC'
               : currentEngineMeta.id === 'qwen'
-                ? `Qwen Local${localQwenStatus?.installed ? ' (GGUF OK)' : ' (:8080/:11434)'}`
+                ? localQwenStatus?.httpEndpoint?.available
+                  ? `Qwen HTTP · ${localQwenStatus.httpEndpoint.models[0] || localQwenStatus.httpEndpoint.url}`
+                  : localQwenStatus?.installed
+                    ? 'Qwen GGUF CLI'
+                    : 'Qwen endpoint :11435/:8080/:11434'
                 : currentEngineMeta.id === 'gemini'
                   ? `Gemini · ${googleUserEmail ? googleUserEmail.split('@')[0] : 'Auth Google'}`
                   : `${currentEngineMeta.label.split('(')[0].trim()} (API Key)`}
@@ -980,14 +984,16 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
                               ) : prov.id === 'qwen' ? (
                                 <span
                                   className={`px-1.5 py-0.5 rounded border ${
-                                    localQwenStatus?.installed
+                                    (localQwenStatus?.installed || localQwenStatus?.httpEndpoint?.available)
                                       ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
                                       : 'border-amber-400/35 bg-amber-500/10 text-amber-200'
                                   }`}
                                 >
-                                  {localQwenStatus?.installed
-                                    ? `GGUF CLI OK (${Math.round((localQwenStatus.modelSizeBytes || 0) / (1024 * 1024))} MB)`
-                                    : 'Localhost :8080/:11434'}
+                                  {localQwenStatus?.httpEndpoint?.available
+                                    ? `HTTP ONLINE · ${localQwenStatus.httpEndpoint.models[0] || localQwenStatus.httpEndpoint.url}`
+                                    : localQwenStatus?.installed
+                                      ? `GGUF CLI OK (${Math.round((localQwenStatus.modelSizeBytes || 0) / (1024 * 1024))} MB)`
+                                      : 'Endpoint :11435/:8080/:11434'}
                                 </span>
                               ) : (
                                 <span
