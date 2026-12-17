@@ -618,6 +618,8 @@ describe('Hermes Bridge + WebSocket MCP Relay + Search Engine + Public CAD URL +
       });
       expect(missingWeightsDiag.readiness).toBe('missing-weights');
       expect(missingWeightsDiag.binaries.ollamaPath).toBe('/usr/local/bin/ollama');
+      expect(missingWeightsDiag.optimizationPlaybook.commandPreview).toContain('ollama serve');
+      expect(missingWeightsDiag.statusSummary).toContain('Ollama CLI detectado');
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
