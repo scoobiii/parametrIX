@@ -108,6 +108,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Install CD1 GeoPackage runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gdal-bin python3-gdal
+          /usr/bin/python3 -c "from osgeo import ogr, osr; print('GDAL Python runtime ready:', ogr.GetDriverCount())"
+
       - name: Setup k6
         uses: grafana/setup-k6-action@v1
 
@@ -115,6 +121,8 @@ jobs:
         env:
           PORT: 3000
           MCP_MAX_INFLIGHT: 4
+          CD1_PYTHON_BIN: /usr/bin/python3
+          CD1_DATA_DIR: ${{ runner.temp }}/parametrix-cd1
         run: |
           nohup npm run dev > /tmp/parametrix-k6.log 2>&1 &
           for attempt in {1..60}; do
