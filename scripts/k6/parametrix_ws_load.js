@@ -121,8 +121,8 @@ function runMcpContract() {
     });
     toolCalls.add(1, { tool: tool.name });
     if (tool.name === 'cd1_validate') {
-      check(body.result?.structuredContent?.verdict === 'UNVERIFIED', {
-        'cd1_validate keeps synthetic feature UNVERIFIED': (value) => value === true,
+      check({ verdict: body.result?.structuredContent?.verdict }, {
+        'cd1_validate keeps synthetic feature UNVERIFIED': (value) => value.verdict === 'UNVERIFIED',
       });
     }
     check(body, {
