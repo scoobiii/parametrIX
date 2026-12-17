@@ -66,11 +66,11 @@ export const AGENT_PROVIDER_CATALOG: AgentProviderCatalogEntry[] = [
   },
   {
     id: 'qwen',
-    label: 'Qwen Cloud / Localhost :8080 (llama.cpp)',
+    label: 'Qwen Cloud / Localhost :11435 (llama.cpp)',
     vendor: 'Qwen / llama.cpp Bridge',
     defaultModel: 'qwen3-0.6b-instruct',
     supportsServerCloud: true,
-    loginMethodLabel: 'QWEN_API_KEY ou http://127.0.0.1:8080/v1',
+    loginMethodLabel: 'QWEN_API_KEY ou http://127.0.0.1:11435/v1',
   },
   {
     id: 'meta',
