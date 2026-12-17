@@ -29,3 +29,18 @@
    - Toda resposta de LLM subordinada passa por `detectLlmHallucinationOrRefusal`. Recusas não autorizadas ou alegações falsas de download são bloqueadas, gravadas na tabela SQLite `hallucination_incidents` (`GET/POST /api/harness/hallucinations`) e seladas no ledger `HARNESS_HALLUCINATION_AUDIT` com certificado Ed25519 VUC.
 5. **Transparência na Interface Mobile e Desktop:**
    - `MobileCadAssistantSheet.tsx` e `AgentHarnessDock.tsx` exibem o selo `Autoridade: HARNESS`, entrega na conta Google, alerta de alucinação bloqueada e o painel **Log CAD/MCP & Raspagem Externa** com todas as chamadas e links clicáveis.
+## 5. Correção fail-closed — 2026-12-17
+
+A auditoria do fluxo revelou que a seleção Top 1 anterior podia promover um resultado sem identidade do produto solicitado. Também havia uma avaliação NURBS de `preset-dh-fork` após a busca, sem vínculo com um binário CAD baixado/importado.
+
+Correções nesta branch:
+- Normalização da consulta em português para remover verbos de ação e preservar a identidade do produto (ex.: `RockShox BoXXer`).
+- Gate de identidade obrigatório: quando a consulta pede fabricante/modelo identificável, o candidato precisa conter esses identificadores no título ou URL. Sem correspondência suficiente, `chosenCandidate` é `null`; nenhum Top 1 é inventado.
+- Busca GrabCAD/DuckDuckGo retorna links e metadados. Isso não é download CAD. O fluxo agora registra importação/abertura como pendente e não atribui métricas do preset ao arquivo externo.
+- Chamadas Gemini `cad_mcp_dispatch` durante uma busca externa são bloqueadas enquanto não existir artefato externo comprovadamente importado/aberto.
+- Métricas executadas diretamente sobre presets são rotuladas como `source: parametrix-preset`, não como geometria GrabCAD.
+- O modo embarcado padrão é SimpleTool + Super-RAG determinístico; não carrega pesos GGUF nem executa inferência neural. A interface e o catálogo deixam essa distinção explícita. Inferência Qwen real requer o provedor local e runtime/pesos instalados.
+
+Limite remanescente: esta correção não implementa login GrabCAD, download autenticado, persistência do binário nem abertura automática no kernel. Essas etapas permanecem UNVERIFIED até existirem ferramentas e evidências próprias.
+
+Testes adicionados para rejeitar resultados SUSPA irrelevantes e exigir a identidade RockShox BoXXer. A execução da suíte/CI deve confirmar a branch antes de qualquer merge.
