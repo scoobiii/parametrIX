@@ -356,7 +356,7 @@ export function inspectLocalQwenDiagnostics(
   const activeBin = llamaCompletion || llamaCli || llamaServer || 'models/llama-bin/llama-cli';
   const activeModel = qwen06bPath || coderPath || instructPath || QWEN_3_06B_GGUF_REL_PATH;
   const commandPreview = llamaServer && activeBin === llamaServer
-    ? `${activeBin} -m ${activeModel} --host 127.0.0.1 --port 8080 ${recommendedFlags.join(' ')}`
+    ? `${activeBin} -m ${activeModel} --host 127.0.0.1 --port 11435 ${recommendedFlags.join(' ')}`
     : `${activeBin} -m ${activeModel} ${recommendedFlags.join(' ')}`;
 
   const hasBin = hasLlamaBinary;
