@@ -393,6 +393,7 @@ export default function App() {
     ragExamplesCount: number;
     ready: boolean;
     modelSizeBytes?: number;
+    httpEndpoint?: { available: boolean; url: string | null; models: string[]; checkedAt: string; error?: string };
   } | null>(null);
   const [mcpEyeEvents, setMcpEyeEvents] = useState<McpEyeEvent[]>([]);
   const [camRestartCount, setCamRestartCount] = useState(0);
@@ -1736,6 +1737,7 @@ export default function App() {
             ragExamplesCount: number;
             ready: boolean;
             modelSizeBytes?: number;
+            httpEndpoint?: { available: boolean; url: string | null; models: string[]; checkedAt: string; error?: string };
           };
         };
         const targetCap = resolveAdaptiveRingCapacity(data.snapshot.freeRamGb);
