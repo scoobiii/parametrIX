@@ -148,9 +148,9 @@ export async function runOpenAiCompatibleQwenInference(params: {
 }): Promise<OpenAiCompatibleQwenInferenceResult> {
   const startedAt = Date.now();
   const fetcher = params.fetcher ?? fetch;
-  const baseUrl = params.endpoint.replace(/\\/+$/, '').endsWith('/v1')
-    ? params.endpoint.replace(/\\/+$/, '')
-    : `${params.endpoint.replace(/\\/+$/, '')}/v1`;
+  const baseUrl = params.endpoint.replace(/\/+$/, '').endsWith('/v1')
+    ? params.endpoint.replace(/\/+$/, '')
+    : `${params.endpoint.replace(/\/+$/, '')}/v1`;
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (params.apiKey) headers.Authorization = `Bearer ${params.apiKey}`;
 
