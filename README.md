@@ -241,9 +241,9 @@ O aceite mínimo é `HTTP/1.1 200 OK`. Não rode `npm install` durante o boot, n
 
 ### LLM local offline: estado verificável
 
-O projeto possui o bootstrap/seletor local em `src/kernel/llmBootstrap.ts`, que recomenda um tier/modelo com base em CPU, RAM, GPU, carga e usuários. Também possui uma ponte de inferência para Ollama/llama.cpp via `http://localhost:11434/api/generate` quando o agente `local-llm` é selecionado.
+O projeto possui o bootstrap/seletor local em `src/kernel/llmBootstrap.ts` e o **Qwen SimpleTool Harness** em `src/kernel/qwenSimpleToolHarness.ts`, orquestrado por `POST /api/harness/run` em `server.ts`. Para um `llama-server` externo ao diretório do ParametrIX, configure o provider `qwen` para `http://127.0.0.1:11435/v1` (API OpenAI-compatible) com o alias de modelo `qwen-local`. O endpoint local não exige `QWEN_API_KEY`.
 
-Isso não baixa nem inicia um modelo automaticamente. A inferência offline só está comprovada quando um runtime local responde a `http://127.0.0.1:11434/api/tags` e há um modelo instalado. Sem essa resposta, o seletor está disponível, mas a rota recua para a resposta determinística do MCP Eye; não se deve declarar que o LLM local está executando.
+O Harness executa a seleção determinística de SimpleTools, mantém a autoridade das ações e da validação VUC e usa a resposta HTTP do Qwen como refinamento textual. A configuração do endpoint não inicia o processo `llama-server`: ele deve estar ativo no Debian. A inferência deve ser declarada como operacional somente quando a chamada ao endpoint for bem-sucedida; falhas de conexão permanecem registradas como erro de upstream.
 
 ### 22. Chat Oficial de Produção, PersonaPlex Full-Duplex & Fila Prevayler (IAE UGEE1000BR)
 - **Chat ParametrIX de Produção (`AgentHarnessDock.tsx` + `qwenSimpleToolHarness.ts`)**: Integrado em `CAD`, `CAE`, `CAM`, `ERP` e `Media Studio 1.0` com troca dinâmica de objetos e processos sem download obrigatório de LLM.

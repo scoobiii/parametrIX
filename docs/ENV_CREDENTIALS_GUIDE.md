@@ -62,7 +62,7 @@ Por padrão, **nenhuma chave é obrigatória** para rodar o ParametrIX: o **Harn
 | `OPENAI_API_KEY` | OpenAI | [platform.openai.com/api-keys](https://platform.openai.com/api-keys) | `https://api.openai.com/v1` |
 | `ANTHROPIC_API_KEY` | Anthropic Claude | [console.anthropic.com/settings/keys](https://console.anthropic.com/settings/keys) | `https://api.anthropic.com/v1` |
 | `XAI_API_KEY` | xAI Grok | [console.x.ai](https://console.x.ai) | `https://api.x.ai/v1` |
-| `QWEN_API_KEY` | Alibaba Cloud Model Studio (Qwen DashScope) | [modelstudio.console.alibabacloud.com](https://modelstudio.console.alibabacloud.com) | `http://127.0.0.1:8080/v1` ou DashScope |
+| `QWEN_API_KEY` | Alibaba Cloud Model Studio (Qwen DashScope) | [modelstudio.console.alibabacloud.com](https://modelstudio.console.alibabacloud.com) | Endpoint local sem chave: `http://127.0.0.1:11435/v1` (llama-server, modelo `qwen-local`) ou DashScope |
 
 ---
 
