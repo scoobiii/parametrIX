@@ -4,6 +4,7 @@ import { WebSocket } from 'ws';
 const BASE_URL = (process.env.PARAMETRIX_URL || 'http://127.0.0.1:3000').replace(/\/$/, '');
 const MCP_URL = `${BASE_URL}/api/mcp`;
 const MCP_TOKEN = process.env.MCP_TOKEN || '';
+const CD1_DATA_DIR = process.env.CD1_DATA_DIR || '';
 const EXPECT_429 = process.env.EXPECT_429 === '1';
 const headers = { 'content-type': 'application/json' };
 let calls = 0;
@@ -47,6 +48,22 @@ const statelessArgs: Record<string, unknown> = {
   cad_get_scoobiii_vuc_proof: {},
   cad_optimize_surface_curvature: {},
   cad_generate_optimized_geometry: {},
+  cd1_init: { crs: 'EPSG:31983' },
+  cd1_list_layers: {},
+  cd1_add_feature: {
+    layer: 'assets',
+    geometry: { type: 'Point', coordinates: [330000, 7390000] },
+    properties: {
+      asset_id: 'node-cd1-fixture', class: 'pillar', label: 'Node synthetic fixture',
+      block: 'node', source_file: 'node-synthetic-fixture.geojson',
+      method: 'synthetic-node-contract', uncertainty_m: 0.25, validation: 'UNVERIFIED',
+    },
+  },
+  cd1_add_evidence: CD1_DATA_DIR ? {
+    file_path: `${CD1_DATA_DIR}/node-k6-evidence.txt`, asset_id: 'node-cd1-fixture',
+    source: 'node-contract', notes: 'Synthetic CI fixture; not survey evidence.',
+  } : {},
+  cd1_validate: {},
 };
 
 async function runRest() {
@@ -81,6 +98,9 @@ async function runMcp() {
       (statelessArgs[tool.name] ? result.json.result !== undefined || result.json.error !== undefined :
         result.json.error?.code === -32001 || result.json.error?.code === -32602 || result.json.result !== undefined);
     check(okay, `tool dispatch failed: ${tool.name}`);
+    if (tool.name === 'cd1_validate') {
+      check(result.json.result?.structuredContent?.verdict === 'UNVERIFIED', 'CD1 synthetic fixture must remain UNVERIFIED');
+    }
   }
 
   const invalid = await mcp(200, 'tools/call', { name: 'cad_inspect_ipt_step_briefing', arguments: {} });
