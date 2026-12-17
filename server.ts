@@ -77,6 +77,7 @@ import {
   syncQwenProjectRagDataset,
   getLocalQwenStatus,
   probeLocalQwenHttpEndpoint,
+  runOpenAiCompatibleQwenInference,
   inspectLocalQwenDiagnostics,
   runLocalQwenInference,
 } from './src/server/localQwenRunner';
@@ -2969,7 +2970,7 @@ ${ragBlock}`;
     const externalEndpoint = typeof req.body?.externalEndpoint === 'string' ? req.body.externalEndpoint : '';
     const specialistProfile = routeQwenSpecialistFunction(userMessage);
 
-    if (agentId === 'local-llm' || offlineMode) {
+    if (agentId === 'local-llm' || agentId === 'qwen' || offlineMode) {
       const searchRes = await executeHermesCompactSearch({
         query: userMessage,
         dynamicDocs: getRegisteredRagDocs(),
@@ -2978,7 +2979,7 @@ ${ragBlock}`;
         maxResults: 3,
       });
       const qwenStatus = getLocalQwenStatus();
-      if (qwenStatus.installed) {
+      if (agentId !== 'local-llm' && qwenStatus.installed) {
         try {
           const qwenRes = await runLocalQwenInference({
             query: userMessage,
@@ -3018,9 +3019,73 @@ ${ragBlock}`;
         }
       }
 
-      if (externalEndpoint && /^http:\/\/(localhost|127\.0\.0\.1)/.test(externalEndpoint)) {
+      const qwenEndpointRaw = externalEndpoint || process.env.QWEN_BASE_URL || 'http://127.0.0.1:11435/v1';
+      if (agentId !== 'local-llm' && qwenEndpointRaw) {
         try {
-          const localResp = await fetch(`${externalEndpoint.replace(/\/$/, '')}/api/generate`, {
+          const qwenEndpoint = sanitizeHarnessBaseUrl(
+            qwenEndpointRaw,
+            process.env.QWEN_BASE_URL || 'http://127.0.0.1:11435/v1',
+            true
+          );
+          const ragContext = searchRes.hits.slice(0, 6)
+            .map((hit) => `[${hit.id}] ${hit.content.slice(0, 900)}`)
+            .join('\\n\\n');
+          const httpInference = await runOpenAiCompatibleQwenInference({
+            endpoint: qwenEndpoint,
+            systemPrompt: `${systemInstruction}\\nEspecialista: ${specialistProfile.title} — ${specialistProfile.rtDirective}`,
+            userPrompt: ragContext ? `${userMessage}\\n\\nContexto RAG:\\n${ragContext}` : userMessage,
+            modelCandidates: [specialistProfile.modelVariant, 'qwen2.5-coder:0.5b'],
+            apiKey: process.env.QWEN_API_KEY,
+          });
+          const proofInput = {
+            agentId,
+            specialistId: specialistProfile.id,
+            endpoint: httpInference.endpoint,
+            modelUsed: httpInference.modelUsed,
+            ragSourceIds: searchRes.hits.map((hit) => hit.id),
+            userMessage,
+          };
+          const proof = sqliteStore.recordVucProof(
+            'AGENT_LOCAL_QWEN_HTTP',
+            `Qwen HTTP inference (${httpInference.modelUsed})`,
+            proofInput
+          );
+          const formalCert = createFormalVucCertificate({
+            domain: 'AGENT_LOCAL_QWEN_HTTP',
+            status: 'PASS',
+            inputPayload: proofInput,
+            outputPayload: { reply: httpInference.reply, modelUsed: httpInference.modelUsed },
+            durationMs: httpInference.durationMs,
+          });
+          return res.json({
+            agentId,
+            offlineMode,
+            modelUsed: httpInference.modelUsed,
+            specialistProfile,
+            searchHits: searchRes.hits.slice(0, 4),
+            cadUrlInspection: searchRes.cadUrlInspection,
+            reply: httpInference.reply,
+            vucHash: proof.vucHash,
+            formalVuc: formalCert,
+            ragSourcesUsed: searchRes.hits.length,
+            durationMs: httpInference.durationMs,
+            runtimeDetails: {
+              mode: 'qwen-local',
+              upstreamUsed: true,
+              upstreamModel: httpInference.modelUsed,
+              qwenLocalBackend: 'openai-compatible-http',
+              secretConfigured: Boolean(process.env.QWEN_API_KEY),
+            },
+          });
+        } catch {
+          // Continue to legacy Ollama API or deterministic Harness fallback.
+        }
+      }
+
+      const ollamaBaseUrl = qwenEndpointRaw.replace(/\\/v1\\/?$/, '').replace(/\\/+$/, '');
+      if (agentId !== 'local-llm' && /^http:\/\/(localhost|127\.0\.0\.1)/.test(ollamaBaseUrl)) {
+        try {
+          const localResp = await fetch(`${ollamaBaseUrl}/api/generate`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
