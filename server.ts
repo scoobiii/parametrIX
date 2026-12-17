@@ -3846,15 +3846,34 @@ ${ragBlock}`;
       let qwenHttpSuccess = false;
 
       if (isLocalHttp) {
-        const candidateModels = safeBaseUrl.includes(':11434')
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (effectiveApiKey) headers.Authorization = `Bearer ${effectiveApiKey}`;
+        let discoveredModels: string[] = [];
+        try {
+          const modelsResp = await fetch(`${safeBaseUrl}/models`, {
+            method: 'GET',
+            headers,
+            signal: AbortSignal.timeout(1500),
+          });
+          if (modelsResp.ok) {
+            const modelsPayload = (await modelsResp.json()) as {
+              data?: { id?: string }[];
+              models?: { name?: string }[];
+            };
+            discoveredModels = [
+              ...(modelsPayload.data || []).map((model) => model.id || ''),
+              ...(modelsPayload.models || []).map((model) => model.name || ''),
+            ].map((model) => model.trim()).filter(Boolean);
+          }
+        } catch {
+          // Model discovery is optional; use the documented fallback candidates.
+        }
+        const fallbackModels = safeBaseUrl.includes(':11434')
           ? [providerMeta.defaultModel, 'qwen3:0.6b', 'qwen2.5-coder:0.5b', 'qwen2.5:0.5b']
-          : [providerMeta.defaultModel];
+          : [providerMeta.defaultModel, 'qwen2.5-coder:0.5b', 'qwen3:0.6b'];
+        const candidateModels = [...new Set([...discoveredModels, ...fallbackModels])].slice(0, 4);
         for (const modelCandidate of candidateModels) {
           try {
-            const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-            if (effectiveApiKey) {
-              headers.Authorization = `Bearer ${effectiveApiKey}`;
-            }
             const qwenResp = await fetch(`${safeBaseUrl}/chat/completions`, {
               method: 'POST',
               headers,
@@ -3871,6 +3890,7 @@ ${ragBlock}`;
             });
             if (qwenResp.ok) {
               const payload = (await qwenResp.json()) as {
+                model?: string;
                 choices?: { message?: { content?: string } }[];
               };
               const extra = payload.choices?.[0]?.message?.content?.trim();
@@ -3878,16 +3898,17 @@ ${ragBlock}`;
                 qwenHttpSuccess = true;
                 runtimeDetails.upstreamUsed = true;
                 runtimeDetails.secretConfigured = true;
-                runtimeDetails.upstreamModel = modelCandidate;
+                const actualModel = payload.model?.trim() || modelCandidate;
+                runtimeDetails.upstreamModel = actualModel;
                 runtimeDetails.qwenLocalBackend = 'local-http';
                 rawUpstreamText = extra;
-                upstreamModelLabel = `Qwen Local HTTP (${modelCandidate})`;
+                upstreamModelLabel = `Qwen Local HTTP (${actualModel})`;
                 harnessResult.trajectory.push({
                   stepIndex: harnessResult.trajectory.length + 1,
                   phase: 'KERNEL',
                   toolName: 'qwen_local_http',
-                  args: { endpoint: safeBaseUrl, model: modelCandidate },
-                  resultSummary: `Qwen Local via endpoint ${safeBaseUrl} (${modelCandidate}) executado sob Harness.`,
+                  args: { endpoint: safeBaseUrl, model: actualModel },
+                  resultSummary: `Qwen Local via endpoint ${safeBaseUrl} (${actualModel}) executado sob Harness.`,
                   durationMs: Date.now() - startedAt,
                   status: 'ok',
                 });
