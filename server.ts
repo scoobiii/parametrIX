@@ -3029,11 +3029,11 @@ ${ragBlock}`;
           );
           const ragContext = searchRes.hits.slice(0, 6)
             .map((hit) => `[${hit.id}] ${hit.content.slice(0, 900)}`)
-            .join('\\n\\n');
+            .join('\n\n');
           const httpInference = await runOpenAiCompatibleQwenInference({
             endpoint: qwenEndpoint,
-            systemPrompt: `${systemInstruction}\\nEspecialista: ${specialistProfile.title} — ${specialistProfile.rtDirective}`,
-            userPrompt: ragContext ? `${userMessage}\\n\\nContexto RAG:\\n${ragContext}` : userMessage,
+            systemPrompt: `${systemInstruction}\nEspecialista: ${specialistProfile.title} — ${specialistProfile.rtDirective}`,
+            userPrompt: ragContext ? `${userMessage}\n\nContexto RAG:\n${ragContext}` : userMessage,
             modelCandidates: [specialistProfile.modelVariant, 'qwen2.5-coder:0.5b'],
             apiKey: process.env.QWEN_API_KEY,
           });
@@ -3082,7 +3082,7 @@ ${ragBlock}`;
         }
       }
 
-      const ollamaBaseUrl = qwenEndpointRaw.replace(/\\/v1\\/?$/, '').replace(/\\/+$/, '');
+      const ollamaBaseUrl = qwenEndpointRaw.replace(/\/v1\/?$/, '').replace(/\/+$/, '');
       if (agentId !== 'local-llm' && /^http:\/\/(localhost|127\.0\.0\.1)/.test(ollamaBaseUrl)) {
         try {
           const localResp = await fetch(`${ollamaBaseUrl}/api/generate`, {
