@@ -3965,11 +3965,11 @@ ${ragBlock}`;
                 choices?: { message?: { content?: string } }[];
               };
               const extra = payload.choices?.[0]?.message?.content?.trim();
-              if (extra) {
+              const actualModel = payload.model?.trim() || modelCandidate;
+              if (extra && /qwen/i.test(actualModel)) {
                 qwenHttpSuccess = true;
                 runtimeDetails.upstreamUsed = true;
                 runtimeDetails.secretConfigured = true;
-                const actualModel = payload.model?.trim() || modelCandidate;
                 runtimeDetails.upstreamModel = actualModel;
                 runtimeDetails.qwenLocalBackend = 'local-http';
                 rawUpstreamText = extra;
