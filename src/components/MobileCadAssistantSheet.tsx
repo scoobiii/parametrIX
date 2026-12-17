@@ -37,6 +37,8 @@ interface MobileCadAssistantSheetProps {
   history: { id: string; prompt: string; result: HarnessRunResult }[];
   activeProjectTitle: string;
   serverQwenReady?: boolean;
+  serverQwenEndpointAvailable?: boolean;
+  serverQwenEndpointLabel?: string | null;
   googleUserEmail?: string | null;
   googleAuthBusy?: boolean;
   onSignInGoogle?: () => Promise<void>;
@@ -70,6 +72,8 @@ export const MobileCadAssistantSheet: React.FC<MobileCadAssistantSheetProps> = (
   history,
   activeProjectTitle,
   serverQwenReady = false,
+  serverQwenEndpointAvailable = false,
+  serverQwenEndpointLabel = null,
   googleUserEmail = null,
   googleAuthBusy = false,
   onSignInGoogle,
@@ -97,7 +101,7 @@ export const MobileCadAssistantSheet: React.FC<MobileCadAssistantSheetProps> = (
 
   const selectedEnvReady =
     selectedProvider.kind === 'embedded' ||
-    (selectedProvider.id === 'qwen' && serverQwenReady) ||
+    (selectedProvider.id === 'qwen' && (serverQwenReady || serverQwenEndpointAvailable)) ||
     (selectedProvider.id === 'gemini'
       ? Boolean(
           googleUserEmail &&
@@ -232,7 +236,7 @@ export const MobileCadAssistantSheet: React.FC<MobileCadAssistantSheetProps> = (
                 {selectedProvider.id === 'local-llm'
                   ? 'HARNESS LOCAL · VUC'
                   : selectedProvider.id === 'qwen'
-                    ? 'QWEN LOCAL GGUF'
+                    ? serverQwenEndpointAvailable ? 'QWEN LOCAL HTTP' : 'QWEN LOCAL GGUF'
                     : selectedProvider.id === 'gemini'
                       ? `GEMINI · ${googleUserEmail ? googleUserEmail.split('@')[0] : 'AUTH GOOGLE'}`
                       : `${selectedProvider.label.split('(')[0].trim()} (API KEY)`}
@@ -293,7 +297,7 @@ export const MobileCadAssistantSheet: React.FC<MobileCadAssistantSheetProps> = (
                     (prov) => {
                       const envReady =
                         prov.kind === 'embedded' ||
-                        (prov.id === 'qwen' && serverQwenReady) ||
+                        (prov.id === 'qwen' && (serverQwenReady || serverQwenEndpointAvailable)) ||
                         Boolean(providerEnvStatuses.find((s) => s.id === prov.id)?.envKeyConfigured);
                       const active = selectedEngineId === prov.id;
                       return (
@@ -319,9 +323,11 @@ export const MobileCadAssistantSheet: React.FC<MobileCadAssistantSheetProps> = (
                               {prov.id === 'local-llm'
                                 ? 'HARNESS'
                                 : prov.id === 'qwen'
-                                  ? serverQwenReady
-                                    ? 'GGUF OK'
-                                    : ':8080/:11434'
+                                  ? serverQwenEndpointAvailable
+                                    ? `HTTP · ${serverQwenEndpointLabel || 'ONLINE'}`
+                                    : serverQwenReady
+                                      ? 'GGUF CLI OK'
+                                      : ':11435/:8080/:11434'
                                   : prov.id === 'gemini'
                                     ? googleUserEmail
                                       ? envReady
