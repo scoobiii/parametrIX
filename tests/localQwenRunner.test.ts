@@ -50,6 +50,16 @@ describe('localQwenRunner HTTP endpoint discovery', () => {
     expect(status.models).toEqual(['qwen2.5-coder:0.5b']);
   });
 
+  it('does not probe non-local endpoints from server-side diagnostics', async () => {
+    const fetcher = vi.fn(async () => ({ ok: true, json: async () => ({ data: [{ id: 'remote-model' }] }) }) as Response);
+    const status = await probeLocalQwenHttpEndpoint({
+      fetcher,
+      endpointCandidates: ['https://example.com/v1'],
+    });
+    expect(status.available).toBe(false);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it('keeps an unreachable endpoint unavailable instead of inventing a model', async () => {
     const status = await probeLocalQwenHttpEndpoint({
       fetcher: vi.fn(async () => { throw new Error('connection refused'); }),
