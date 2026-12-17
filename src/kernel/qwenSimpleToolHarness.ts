@@ -215,25 +215,25 @@ export const HARNESS_OPTIONAL_API_PROVIDERS: {
 }[] = [
   {
     id: 'local-llm',
-    label: 'Qwen 0.6B Nativo + SimpleTool (App Offline)',
+    label: 'Harness Determinístico + SimpleTool (App Offline)',
     envVarName: '',
-    defaultBaseUrl: 'embedded://qwen3-0.6b-simpletool',
-    defaultModel: 'qwen3-0.6b-simpletool-v1',
+    defaultBaseUrl: 'embedded://parametrix-simpletool-harness',
+    defaultModel: 'parametrix-simpletool-v1',
     kind: 'embedded',
     category: 'qwen-local',
     description:
-      'Motor nativo no app com Qwen 0.6B SimpleTool + Super-RAG local determinístico, troca dinâmica de projeto e prova formal VUC sem chave externa.',
+      'Harness local determinístico com SimpleTool + Super-RAG, troca dinâmica de projeto e prova VUC; não executa inferência neural sem backend Qwen GGUF.',
   },
   {
     id: 'qwen',
-    label: 'Qwen Local GGUF / llama.cpp / Ollama (:8080 · :11434)',
+    label: 'Qwen Local GGUF / llama.cpp / Ollama (:11435 · :8080 · :11434)',
     envVarName: 'QWEN_API_KEY',
-    defaultBaseUrl: 'http://127.0.0.1:8080/v1',
+    defaultBaseUrl: 'http://127.0.0.1:11435/v1',
     defaultModel: 'qwen3-0.6b-q4',
     kind: 'local-endpoint',
     category: 'qwen-local',
     description:
-      'Executa Qwen Local via binário llama.cpp + pesos .gguf no host ou endpoint localhost (:8080 llama-server / :11434 Ollama).',
+      'Executa Qwen Local via binário llama.cpp + pesos .gguf no host ou endpoint localhost (:11435 padrão llama-server / :8080 alternativo / :11434 Ollama).',
   },
   {
     id: 'gemini',

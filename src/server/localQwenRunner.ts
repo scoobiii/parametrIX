@@ -36,6 +36,201 @@ export interface LocalQwenRuntimeStatus {
   ragExamplesCount: number;
   ragDatasetSha256: string;
   ready: boolean;
+  httpEndpoint?: LocalQwenHttpEndpointStatus;
+}
+
+export interface LocalQwenHttpEndpointStatus {
+  available: boolean;
+  url: string | null;
+  models: string[];
+  checkedAt: string;
+  error?: string;
+}
+
+let cachedLocalQwenEndpoint: { expiresAt: number; status: LocalQwenHttpEndpointStatus } | null = null;
+
+export async function probeLocalQwenHttpEndpoint(options: {
+  fetcher?: typeof fetch;
+  endpointCandidates?: string[];
+} = {}): Promise<LocalQwenHttpEndpointStatus> {
+  const useCache = !options.fetcher && !options.endpointCandidates;
+  if (useCache && cachedLocalQwenEndpoint && cachedLocalQwenEndpoint.expiresAt > Date.now()) {
+    return cachedLocalQwenEndpoint.status;
+  }
+  const fetcher = options.fetcher ?? fetch;
+  const configured = process.env.QWEN_BASE_URL?.trim();
+  const candidates = (options.endpointCandidates ?? [
+    ...(configured ? [configured] : []),
+    'http://127.0.0.1:11435/v1',
+    'http://127.0.0.1:8080/v1',
+    'http://127.0.0.1:11434/v1',
+  ]).filter((candidate) => {
+    try {
+      const parsed = new URL(candidate);
+      return parsed.protocol === 'http:' && (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost');
+    } catch {
+      return false;
+    }
+  });
+  const headers = process.env.QWEN_API_KEY
+    ? { Authorization: `Bearer ${process.env.QWEN_API_KEY}` }
+    : undefined;
+  let lastError = 'Nenhum endpoint local publicou um modelo Qwen.';
+
+  for (const candidate of [...new Set(candidates)]) {
+    const baseUrl = candidate.replace(/\/+$/, '').endsWith('/v1')
+      ? candidate.replace(/\/+$/, '')
+      : `${candidate.replace(/\/+$/, '')}/v1`;
+    try {
+      const response = await fetcher(`${baseUrl}/models`, {
+        method: 'GET',
+        headers,
+        signal: AbortSignal.timeout(1500),
+      });
+      if (response.ok) {
+        const payload = (await response.json()) as {
+          data?: { id?: string }[];
+          models?: { name?: string }[];
+        };
+        const models = [
+          ...(payload.data || []).map((model) => model.id || ''),
+          ...(payload.models || []).map((model) => model.name || ''),
+        ].map((model) => model.trim()).filter(Boolean);
+        const qwenModels = models.filter((model) => /qwen/i.test(model));
+        if (qwenModels.length) {
+          const status = { available: true, url: baseUrl, models: qwenModels, checkedAt: new Date().toISOString() };
+          if (useCache) cachedLocalQwenEndpoint = { expiresAt: Date.now() + 15_000, status };
+          return status;
+        }
+      }
+
+      if (new URL(baseUrl).port === '11434') {
+        const tagsResponse = await fetcher(`${new URL(baseUrl).origin}/api/tags`, {
+          method: 'GET',
+          headers,
+          signal: AbortSignal.timeout(1500),
+        });
+        if (tagsResponse.ok) {
+          const tags = (await tagsResponse.json()) as { models?: { name?: string }[] };
+          const models = (tags.models || []).map((model) => model.name || '').filter(Boolean);
+          const qwenModels = models.filter((model) => /qwen/i.test(model));
+          if (qwenModels.length) {
+            const status = { available: true, url: baseUrl, models: qwenModels, checkedAt: new Date().toISOString() };
+            if (useCache) cachedLocalQwenEndpoint = { expiresAt: Date.now() + 15_000, status };
+            return status;
+          }
+        }
+      }
+      lastError = `Endpoint ${baseUrl} não listou modelos.`;
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : String(error);
+    }
+  }
+
+  const status = { available: false, url: null, models: [], checkedAt: new Date().toISOString(), error: lastError };
+  if (useCache) cachedLocalQwenEndpoint = { expiresAt: Date.now() + 5_000, status };
+  return status;
+}
+
+export interface OpenAiCompatibleQwenInferenceResult {
+  reply: string;
+  modelUsed: string;
+  endpoint: string;
+  durationMs: number;
+}
+
+export async function runOpenAiCompatibleQwenInference(params: {
+  endpoint: string;
+  systemPrompt: string;
+  userPrompt: string;
+  modelCandidates?: string[];
+  apiKey?: string;
+  fetcher?: typeof fetch;
+  timeoutMs?: number;
+}): Promise<OpenAiCompatibleQwenInferenceResult> {
+  const startedAt = Date.now();
+  const fetcher = params.fetcher ?? fetch;
+  const baseUrl = params.endpoint.replace(/\/+$/, '').endsWith('/v1')
+    ? params.endpoint.replace(/\/+$/, '')
+    : `${params.endpoint.replace(/\/+$/, '')}/v1`;
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (params.apiKey) headers.Authorization = `Bearer ${params.apiKey}`;
+
+  let discoveredModels: string[] = [];
+  try {
+    const modelsResponse = await fetcher(`${baseUrl}/models`, {
+      method: 'GET',
+      headers,
+      signal: AbortSignal.timeout(1500),
+    });
+    if (modelsResponse.ok) {
+      const payload = (await modelsResponse.json()) as { data?: { id?: string }[]; models?: { name?: string }[] };
+      discoveredModels = [
+        ...(payload.data || []).map((model) => model.id || ''),
+        ...(payload.models || []).map((model) => model.name || ''),
+      ].map((model) => model.trim()).filter(Boolean);
+    }
+  } catch {
+    // Some compatible servers omit /models; use configured model candidates.
+  }
+
+  const requestedModels = params.modelCandidates || [];
+  const relevantDiscoveredModels = discoveredModels.filter((model) => /qwen/i.test(model));
+  const candidates = [...new Set([
+    ...relevantDiscoveredModels.filter((model) => requestedModels.includes(model)),
+    ...relevantDiscoveredModels,
+    ...requestedModels,
+    'qwen2.5-coder:0.5b',
+    'qwen3:0.6b',
+  ])].slice(0, 4);
+  let lastError = 'Nenhum modelo Qwen respondeu ao endpoint compatível com OpenAI.';
+
+  for (const model of candidates) {
+    try {
+      const response = await fetcher(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers,
+        signal: AbortSignal.timeout(params.timeoutMs ?? 8000),
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: 'system', content: params.systemPrompt },
+            { role: 'user', content: params.userPrompt },
+          ],
+          temperature: 0.2,
+          max_tokens: 256,
+        }),
+      });
+      if (!response.ok) {
+        lastError = `Qwen HTTP ${response.status} para o modelo ${model}.`;
+        continue;
+      }
+      const payload = (await response.json()) as {
+        model?: string;
+        choices?: { message?: { content?: string } }[];
+      };
+      const reply = payload.choices?.[0]?.message?.content?.trim();
+      if (!reply) {
+        lastError = `Modelo ${model} retornou conteúdo vazio.`;
+        continue;
+      }
+      const actualModel = payload.model?.trim() || model;
+      if (!/qwen/i.test(actualModel)) {
+        lastError = `Endpoint respondeu com modelo não-Qwen: ${actualModel}.`;
+        continue;
+      }
+      return {
+        reply,
+        modelUsed: actualModel,
+        endpoint: baseUrl,
+        durationMs: Math.max(1, Date.now() - startedAt),
+      };
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : String(error);
+    }
+  }
+
+  throw new Error(lastError);
 }
 
 export interface LocalQwenInferResult {
@@ -43,10 +238,10 @@ export interface LocalQwenInferResult {
   modelUsed: string;
   specialistId: QwenSpecialistFunctionId;
   specialistTitle: string;
-  modelVariant: Qwen05bVariantId;
+  modelVariant: Qwen05bVariantId | typeof QWEN_3_06B_MODEL_ID;
   durationMs: number;
   ragSourcesUsed: string[];
-  finetuneExamplesCount: number;
+  ragExamplesCount: number;
   tokensApprox: number;
   vucCertificate: FormalVucCertificate;
 }
@@ -68,6 +263,7 @@ export function resolveLocalQwenPaths(
   binDir: string;
   binaryPath: string | null;
   modelPath: string | null;
+  modelVariant: Qwen05bVariantId | typeof QWEN_3_06B_MODEL_ID | null;
   qwen06bModelPath: string | null;
   coderModelPath: string | null;
   instructModelPath: string | null;
@@ -92,18 +288,20 @@ export function resolveLocalQwenPaths(
     fs.existsSync(instructCandidate) && fs.statSync(instructCandidate).size > 100_000_000;
 
   const orderedCandidates =
-    preferredVariant === 'qwen2.5-0.5b-instruct-q4'
-      ? [
-          qwen06bReady ? qwen06bCandidate : null,
-          instructReady ? instructCandidate : null,
-          coderReady ? coderCandidate : null,
-        ]
-      : [
-          qwen06bReady ? qwen06bCandidate : null,
-          coderReady ? coderCandidate : null,
-          instructReady ? instructCandidate : null,
-        ];
+    preferredVariant === 'qwen2.5-coder-0.5b-instruct-q4'
+      ? [coderReady ? coderCandidate : null, qwen06bReady ? qwen06bCandidate : null, instructReady ? instructCandidate : null]
+      : preferredVariant === 'qwen2.5-0.5b-instruct-q4'
+        ? [instructReady ? instructCandidate : null, qwen06bReady ? qwen06bCandidate : null, coderReady ? coderCandidate : null]
+        : [qwen06bReady ? qwen06bCandidate : null, coderReady ? coderCandidate : null, instructReady ? instructCandidate : null];
   const modelPath = orderedCandidates.find(Boolean) ?? null;
+  const modelVariant =
+    modelPath === qwen06bCandidate
+      ? QWEN_3_06B_MODEL_ID
+      : modelPath === coderCandidate
+        ? 'qwen2.5-coder-0.5b-instruct-q4'
+        : modelPath === instructCandidate
+          ? QWEN_CORE_MODEL_ID
+          : null;
 
   const ragDatasetPath = path.resolve(rootDir, 'models', 'qwen', 'parametrix-finetune-rag.jsonl');
   const systemPromptPath = path.resolve(rootDir, 'models', 'qwen', 'parametrix-system.txt');
@@ -112,6 +310,7 @@ export function resolveLocalQwenPaths(
     binDir,
     binaryPath,
     modelPath,
+    modelVariant,
     qwen06bModelPath: qwen06bReady ? qwen06bCandidate : null,
     coderModelPath: coderReady ? coderCandidate : null,
     instructModelPath: instructReady ? instructCandidate : null,
@@ -142,10 +341,10 @@ export function syncQwenProjectRagDataset(
 
   const datasetSha256 = crypto.createHash('sha256').update(jsonl).digest('hex').toUpperCase();
   const vucCertificate = createFormalVucCertificate({
-    domain: 'QWEN_05B_RAG_FINETUNE',
+    domain: 'QWEN_GGUF_RAG_DATASET',
     status: 'PASS',
     inputPayload: {
-      modelId: QWEN_CORE_MODEL_ID,
+      modelFamily: 'Qwen GGUF compatible',
       dynamicDocsCount: dynamicDocs.length,
       partName: cadSummary?.partName ?? 'Parametrix',
     },
@@ -167,7 +366,7 @@ export function syncQwenProjectRagDataset(
 }
 
 export function getLocalQwenStatus(rootDir = process.cwd()): LocalQwenRuntimeStatus {
-  const { binaryPath, modelPath, qwen06bModelPath, coderModelPath, instructModelPath, ragDatasetPath } =
+  const { binaryPath, modelPath, modelVariant, qwen06bModelPath, coderModelPath, instructModelPath, ragDatasetPath } =
     resolveLocalQwenPaths(rootDir);
   if (!fs.existsSync(ragDatasetPath)) {
     syncQwenProjectRagDataset(REGISTRY_CACHE.docs, undefined, rootDir);
@@ -182,11 +381,7 @@ export function getLocalQwenStatus(rootDir = process.cwd()): LocalQwenRuntimeSta
     qwen06bInstalled: Boolean(qwen06bModelPath),
     coderInstalled: Boolean(coderModelPath),
     instructInstalled: Boolean(instructModelPath),
-    modelId: qwen06bModelPath
-      ? QWEN_3_06B_MODEL_ID
-      : coderModelPath
-        ? 'qwen2.5-coder-0.5b-instruct-q4'
-        : QWEN_CORE_MODEL_ID,
+    modelId: modelVariant ?? 'not-installed',
     binaryPath: binaryPath ? path.relative(rootDir, binaryPath) : null,
     modelPath: modelPath ? path.relative(rootDir, modelPath) : null,
     modelSizeBytes,
@@ -215,6 +410,8 @@ export interface LocalQwenDiagnosticsReport {
     ollamaPath: string | null;
   };
   weights: {
+    qwen06bPath: string | null;
+    qwen06bBytes: number;
     coderPath: string | null;
     coderBytes: number;
     instructPath: string | null;
@@ -268,7 +465,8 @@ export function inspectLocalQwenDiagnostics(
   const arch = probes.arch ?? os.arch();
   const nodeVersion = probes.nodeVersion ?? process.version;
   const nodeMajor = Number.parseInt(nodeVersion.replace(/^v/i, '').split('.')[0] || '0', 10);
-  const nodeValid = nodeMajor >= 22;
+  const nodeMinor = Number.parseInt(nodeVersion.replace(/^v/i, '').split('.')[1] || '0', 10);
+  const nodeValid = nodeMajor > 24 || (nodeMajor === 24 && nodeMinor >= 15);
   const env = probes.env ?? process.env;
   const exists = probes.existsSync ?? fs.existsSync;
   const statSize =
@@ -316,6 +514,9 @@ export function inspectLocalQwenDiagnostics(
     ollamaPath = pathCandidates.find((p) => exists(p)) ?? null;
   }
 
+  const qwen06bFull = path.resolve(rootDir, QWEN_3_06B_GGUF_REL_PATH);
+  const qwen06bBytes = exists(qwen06bFull) ? statSize(qwen06bFull) : 0;
+  const qwen06bPath = qwen06bBytes > 100_000_000 ? QWEN_3_06B_GGUF_REL_PATH : null;
   const coderFull = path.resolve(rootDir, QWEN_CODER_GGUF_REL_PATH);
   const instructFull = path.resolve(rootDir, QWEN_CORE_GGUF_REL_PATH);
   const coderBytes = exists(coderFull) ? statSize(coderFull) : 0;
@@ -346,12 +547,19 @@ export function inspectLocalQwenDiagnostics(
     '--flash-attn',
     ...(mlock ? ['--mlock'] : []),
   ];
-  const activeBin = llamaCompletion || llamaCli || 'models/llama-bin/llama-cli';
-  const activeModel = coderPath || instructPath || QWEN_CORE_GGUF_REL_PATH;
-  const commandPreview = `${activeBin} -m ${activeModel} ${recommendedFlags.join(' ')}`;
+  const hasLlamaBinary = Boolean(llamaCompletion || llamaCli || llamaServer);
+  const activeBin = llamaCompletion || llamaCli || llamaServer || 'models/llama-bin/llama-cli';
+  const activeModel = qwen06bPath || coderPath || instructPath || QWEN_3_06B_GGUF_REL_PATH;
+  const commandPreview = llamaServer && activeBin === llamaServer
+    ? `${activeBin} -m ${activeModel} --host 127.0.0.1 --port 11435 ${recommendedFlags.join(' ')}`
+    : hasLlamaBinary
+      ? `${activeBin} -m ${activeModel} ${recommendedFlags.join(' ')}`
+      : ollamaPath
+        ? `OLLAMA_HOST=127.0.0.1:11434 ${ollamaPath} serve`
+        : `${activeBin} -m ${activeModel} ${recommendedFlags.join(' ')}`;
 
-  const hasBin = Boolean(llamaCompletion || llamaCli || ollamaPath);
-  const hasWeights = Boolean(coderPath || instructPath);
+  const hasBin = hasLlamaBinary || Boolean(ollamaPath);
+  const hasWeights = Boolean(qwen06bPath || coderPath || instructPath);
   const readiness: LocalQwenDiagnosticsReport['readiness'] = !nodeValid
     ? 'unsupported-node'
     : !hasBin
@@ -362,16 +570,18 @@ export function inspectLocalQwenDiagnostics(
 
   const statusSummary =
     readiness === 'ready'
-      ? `Runtime Qwen 0.5B operacional (${activeBin}) com KV cache Q8_0 e ${threads} threads.`
+      ? `Binário llama.cpp e pesos Qwen GGUF disponíveis (${activeModel}) via ${activeBin}, KV cache Q8_0 e ${threads} threads; pronto para execução, não confirma servidor HTTP ativo.`
       : readiness === 'unsupported-node'
-        ? `Node ${nodeVersion} abaixo de v22. Exporte /usr/local/node22/bin no proot Debian antes de rodar.`
+        ? `Node ${nodeVersion} abaixo do requisito do projeto (>=24.15.0). Use o runtime suportado dentro do Debian/proot.`
         : readiness === 'missing-binary'
-          ? 'Binário llama.cpp/Ollama não encontrado no host; use o script de instalação abaixo ou fallback WASM/SimpleTool.'
-          : 'Binário detectado, porém pesos .gguf (>=100 MB) ainda não baixados no diretório models/qwen.';
+          ? 'Binário llama.cpp CLI/server e Ollama não encontrados no host; use o script de instalação abaixo ou o Harness determinístico.'
+          : ollamaPath && !hasLlamaBinary
+            ? 'Ollama CLI detectado; pesos GGUF do ParametrIX ausentes. A disponibilidade de um modelo Ollama é verificada separadamente pelo endpoint HTTP.'
+            : 'Binário detectado, porém pesos .gguf (>=100 MB) ainda não baixados no diretório models/qwen.';
 
   const setupInstructions = {
     termuxProotDebian:
-      'export PATH=/usr/local/node22/bin:/usr/bin:/usr/local/bin:$PATH && bash scripts/onboard_anticagada.sh && bash scripts/install_qwen_local.sh',
+      'Dentro do Debian/proot, use Node >=24.15.0; valide com node --version e npm run onboard antes de instalar o GGUF.',
     linuxDocker: 'npm run llm:install-qwen && npm run dev',
     windowsMacOs:
       'ollama pull qwen2.5-coder:0.5b && OLLAMA_HOST=127.0.0.1:11434 ollama serve',
@@ -403,6 +613,8 @@ export function inspectLocalQwenDiagnostics(
       ollamaPath,
     },
     weights: {
+      qwen06bPath,
+      qwen06bBytes,
       coderPath,
       coderBytes,
       instructPath,
@@ -446,14 +658,14 @@ export async function runLocalQwenInference(params: {
     topK: 3,
   });
 
-  const { binDir, binaryPath, modelPath } = resolveLocalQwenPaths(
+  const { binDir, binaryPath, modelPath, modelVariant } = resolveLocalQwenPaths(
     rootDir,
     specialistProfile.modelVariant
   );
 
   if (!binaryPath || !modelPath) {
     throw new Error(
-      'Binário Qwen 2.5 0.5B ainda não instalado no core. Execute scripts/install_qwen_local.sh.'
+      'Binário llama.cpp ou pesos Qwen GGUF não encontrados. Execute npm run llm:install-qwen dentro do Debian/proot.'
     );
   }
 
@@ -505,24 +717,25 @@ export async function runLocalQwenInference(params: {
     .replace(/\u001b\[[0-9;]*m/g, '')
     .trim();
 
-  const reply =
-    cleaned ||
-    `[${specialistProfile.title}] Consultei ${matchedEntries.map((e) => e.title).join(', ')} (${syncInfo.examplesCount} exemplos SFT).`;
+  if (!cleaned) {
+    throw new Error('Qwen GGUF retornou saída vazia; inferência não pode ser certificada como PASS.');
+  }
+  const reply = cleaned;
 
   const durationMs = Math.max(1, Date.now() - startedAt);
   const tokensApprox = Math.max(1, Math.round(reply.split(/\s+/).length * 1.35));
   const vucCertificate = createFormalVucCertificate({
-    domain: 'LOCAL_QWEN_05B_INFERENCE',
+    domain: 'LOCAL_QWEN_GGUF_INFERENCE',
     status: 'PASS',
     inputPayload: {
       query: params.query,
       specialistId: specialistProfile.id,
-      modelVariant: specialistProfile.modelVariant,
+      modelVariant: modelVariant ?? specialistProfile.modelVariant,
       ragSources: matchedEntries.map((e) => e.id),
       datasetSha256: syncInfo.datasetSha256,
     },
     outputPayload: {
-      modelId: specialistProfile.modelVariant,
+      modelId: modelVariant ?? specialistProfile.modelVariant,
       reply,
       tokensApprox,
     },
@@ -531,13 +744,13 @@ export async function runLocalQwenInference(params: {
 
   return {
     reply,
-    modelUsed: `${specialistProfile.modelVariant} (${specialistProfile.id} · llama.cpp Q8_0)`,
+    modelUsed: `${modelVariant ?? specialistProfile.modelVariant} (${specialistProfile.id} · llama.cpp Q8_0)`,
     specialistId: specialistProfile.id,
     specialistTitle: specialistProfile.title,
-    modelVariant: specialistProfile.modelVariant,
+    modelVariant: modelVariant ?? specialistProfile.modelVariant,
     durationMs,
     ragSourcesUsed: matchedEntries.map((e) => e.title),
-    finetuneExamplesCount: syncInfo.examplesCount,
+    ragExamplesCount: syncInfo.examplesCount,
     tokensApprox,
     vucCertificate,
   };

@@ -393,6 +393,7 @@ export default function App() {
     ragExamplesCount: number;
     ready: boolean;
     modelSizeBytes?: number;
+    httpEndpoint?: { available: boolean; url: string | null; models: string[]; checkedAt: string; error?: string };
   } | null>(null);
   const [mcpEyeEvents, setMcpEyeEvents] = useState<McpEyeEvent[]>([]);
   const [camRestartCount, setCamRestartCount] = useState(0);
@@ -1736,6 +1737,7 @@ export default function App() {
             ragExamplesCount: number;
             ready: boolean;
             modelSizeBytes?: number;
+            httpEndpoint?: { available: boolean; url: string | null; models: string[]; checkedAt: string; error?: string };
           };
         };
         const targetCap = resolveAdaptiveRingCapacity(data.snapshot.freeRamGb);
@@ -3040,12 +3042,12 @@ export default function App() {
         setLocalQwenStatus(data.status);
       }
       const msg = data.ok
-        ? `Qwen 0.5B RAG sincronizado (${data.examplesCount} exemplos ChatML · SHA ${String(data.datasetSha256 || '').slice(0, 12)}).`
-        : data.error || 'Falha ao sincronizar RAG local Qwen 0.5B.';
-      pushMcpEyeEvent('agent-feedback', 'Qwen.0.5B.RAG', msg, data);
+        ? `RAG Qwen GGUF sincronizado (${data.examplesCount} exemplos ChatML · SHA ${String(data.datasetSha256 || '').slice(0, 12)}).`
+        : data.error || 'Falha ao sincronizar RAG local Qwen GGUF.';
+      pushMcpEyeEvent('agent-feedback', 'Qwen.GGUF.RAG', msg, data);
       return msg;
     } catch {
-      return 'Servidor local indisponível para sincronização RAG Qwen 0.5B.';
+      return 'Servidor local indisponível para sincronização RAG Qwen GGUF.';
     }
   };
 
@@ -3582,6 +3584,8 @@ export default function App() {
         reply?: string;
         vucHash?: string;
         formalVuc?: FormalVucCertificate;
+        modelUsed?: string;
+        runtimeDetails?: { mode?: string; upstreamUsed?: boolean; upstreamModel?: string | null; qwenLocalBackend?: string; secretConfigured?: boolean };
         error?: string;
       };
       const text = data.reply || data.error || 'Resposta registrada pelo agente.';
@@ -3592,9 +3596,16 @@ export default function App() {
         vucHash: data.vucHash,
         formalVucId: data.formalVuc?.vuc_id,
       });
-      return text;
+      const executionLabel = data.runtimeDetails?.mode === 'qwen-local'
+        ? data.runtimeDetails.upstreamUsed
+          ? `Inferência Qwen executada · ${data.runtimeDetails.upstreamModel || data.modelUsed || 'modelo local'}`
+          : `Qwen não executado · ${data.runtimeDetails.qwenLocalBackend || 'backend indisponível'}`
+        : data.runtimeDetails?.mode === 'embedded'
+          ? 'Harness determinístico · sem inferência neural'
+          : `Provider ${data.modelUsed || activeAgent}`;
+      return `${text}\n\n[${executionLabel}]`;
     } catch {
-      return `[${activeAgent}] Bridge offline: Qwen 0.5B Harness observando ${camVisualState.processLabel} · VUC ${camVisualState.vucProof.vucHash.slice(0, 14)}.`;
+      return `[${activeAgent}] Bridge offline: nenhum provedor confirmou resposta; não foi executada inferência Qwen. Estado VUC ${camVisualState.vucProof.vucHash.slice(0, 14)}.`;
     }
   };
 
@@ -6146,7 +6157,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Mobile AI Agent Harness Sheet (Qwen Local/Nativo + Gemini Auth Google + API Keys Servidor) */}
+      {/* Mobile AI Agent Harness Sheet (Harness Local + Qwen GGUF + Gemini + API Keys Servidor) */}
       <MobileCadAssistantSheet
         open={mobileAssistantOpen}
         onClose={() => setMobileAssistantOpen(false)}
@@ -6163,6 +6174,8 @@ export default function App() {
         history={harnessHistoryByLayer[activeEngineeringArea]}
         activeProjectTitle={partProfile.partName || surface.name}
         serverQwenReady={Boolean(localQwenStatus?.installed)}
+        serverQwenEndpointAvailable={Boolean(localQwenStatus?.httpEndpoint?.available)}
+        serverQwenEndpointLabel={localQwenStatus?.httpEndpoint?.models?.[0] || localQwenStatus?.httpEndpoint?.url || null}
         googleUserEmail={activeGoogleEmail}
         googleAuthBusy={authBusy}
         onSignInGoogle={handleHarnessGoogleSignIn}
@@ -6241,7 +6254,7 @@ export default function App() {
             },
             {
               code: 'AI_ASSISTANT',
-              label: 'Abrir Assistente CAD (Qwen 0.6B / Gemini)',
+              label: 'Abrir Assistente CAD (Harness / Qwen GGUF / Gemini)',
               category: 'IA',
               action: () => setMobileAssistantOpen(true),
             },

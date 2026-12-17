@@ -21,9 +21,41 @@ beforeAll(async () => {
 afterAll(() => { proc?.kill('SIGTERM'); });
 
 describe('integracao MCP', () => {
+  it('negocia initialize e aceita notifications/initialized', async () => {
+    const initialized = await (await rpc({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2024-11-05',
+        capabilities: {},
+        clientInfo: { name: 'integration-test', version: '1.0.0' },
+      },
+    })).json();
+    expect(initialized.result.protocolVersion).toBe('2024-11-05');
+    const notification = await rpc({ jsonrpc: '2.0', method: 'notifications/initialized' });
+    expect(notification.status).toBe(202);
+    expect(notification.ok).toBe(true);
+  });
+  it('não executa tools/call sem id JSON-RPC', async () => {
+    const response = await rpc({
+      jsonrpc: '2.0',
+      method: 'tools/call',
+      params: { name: 'cd1_init', arguments: {} },
+    });
+    expect(response.status).toBe(202);
+    expect(await response.text()).toBe('');
+  });
   it('tools/list local', async () => {
     const j: any = await (await rpc(list)).json();
     expect(j.result.tools.length).toBeGreaterThan(0);
+    const names = j.result.tools.map((tool: { name: string }) => tool.name);
+    expect(names).toEqual(expect.arrayContaining(['cd1_init', 'cd1_list_layers', 'cd1_add_feature', 'cd1_add_evidence', 'cd1_validate']));
+    const addFeature = j.result.tools.find((tool: any) => tool.name === 'cd1_add_feature');
+    expect(addFeature.inputSchema.required).toEqual(['layer', 'geometry', 'properties']);
+    expect(addFeature.inputSchema.properties.properties.required).toEqual(['class', 'source_file', 'method']);
+    const addEvidence = j.result.tools.find((tool: any) => tool.name === 'cd1_add_evidence');
+    expect(addEvidence.inputSchema.required).toEqual(['file_path', 'asset_id']);
   });
   it('nurbs_metrics com params padrao', async () => {
     const j: any = await (await rpc({ jsonrpc: '2.0', id: 2, method: 'tools/call',

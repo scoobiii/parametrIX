@@ -42,7 +42,7 @@ esac
 BIN_URL="https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_TAG}/${ASSET_NAME}"
 TARBALL_PATH="$ROOT_DIR/models/${ASSET_NAME}"
 
-if [ ! -x "$BIN_DIR/llama-cli" ] && [ ! -x "$BIN_DIR/llama-completion" ]; then
+if { [ ! -x "$BIN_DIR/llama-cli" ] && [ ! -x "$BIN_DIR/llama-completion" ]; } || [ ! -x "$BIN_DIR/llama-server" ]; then
   echo "[Qwen-0.6B] Baixando binario llama.cpp (${LLAMA_TAG} / ${ARCH})..."
   curl -fL --retry 3 --retry-delay 2 -C - -o "$TARBALL_PATH" "$BIN_URL"
   TMP_EXTRACT="$ROOT_DIR/models/.extract_llama_tmp"
@@ -88,6 +88,9 @@ cat > "$MODEL_DIR/manifest.json" <<EOF
 }
 EOF
 
-echo "[Qwen-0.5B] Binario: $CLI_BIN"
-echo "[Qwen-0.5B] Modelo: $MODEL_FILE (${MODEL_BYTES} bytes, sha256=${MODEL_SHA256})"
+echo "[${MODEL_ID}] Binario CLI: $CLI_BIN"
+if [ -x "$BIN_DIR/llama-server" ]; then
+  echo "[${MODEL_ID}] Servidor HTTP opcional: $BIN_DIR/llama-server -m $MODEL_FILE --host 127.0.0.1 --port 11435 -c 2048 -t $(nproc)"
+fi
+echo "[${MODEL_ID}] Modelo: $MODEL_FILE (${MODEL_BYTES} bytes, sha256=${MODEL_SHA256})"
 LD_LIBRARY_PATH="$BIN_DIR:${LD_LIBRARY_PATH:-}" "$CLI_BIN" --version 2>&1 | head -n 5 || true

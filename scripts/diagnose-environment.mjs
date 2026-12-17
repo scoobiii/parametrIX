@@ -41,9 +41,15 @@ const lock = readJson(lockPath);
 add('lockfile', lock ? 'PASS' : 'FAIL', lock ? `package-lock.json válido (lockfileVersion ${lock.lockfileVersion ?? 'desconhecida'})` : 'package-lock.json ausente ou inválido', true);
 
 const nodeVersion = process.versions.node;
-const [nodeMajor, nodeMinor] = nodeVersion.split('.').map(Number);
-const requiredNode = pkg?.engines?.node ?? '>=22.0.0';
-const nodeOK = nodeMajor > 22 || (nodeMajor === 22 && nodeMinor >= 0);
+const [nodeMajor, nodeMinor, nodePatch] = nodeVersion.split('.').map(Number);
+const requiredNode = pkg?.engines?.node ?? '>=24.15.0';
+const requiredNodeMatch = requiredNode.match(/>=\s*(\d+)\.(\d+)\.(\d+)/);
+const [minNodeMajor, minNodeMinor, minNodePatch] = requiredNodeMatch
+  ? requiredNodeMatch.slice(1).map(Number)
+  : [24, 15, 0];
+const nodeOK = nodeMajor > minNodeMajor ||
+  (nodeMajor === minNodeMajor && (nodeMinor > minNodeMinor ||
+    (nodeMinor === minNodeMinor && nodePatch >= minNodePatch)));
 add('node', nodeOK ? 'PASS' : 'FAIL', `Node ${nodeVersion}; requisito declarado: ${requiredNode}`, true);
 
 const npmVersion = commandVersion('npm', ['--version']);

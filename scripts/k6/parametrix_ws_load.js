@@ -7,6 +7,7 @@ const BASE_URL = (__ENV.PARAMETRIX_URL || 'http://127.0.0.1:3000').replace(/\/$/
 const WS_URL = BASE_URL.replace(/^http/i, 'ws') + '/ws';
 const MCP_URL = `${BASE_URL}/api/mcp`;
 const MCP_TOKEN = __ENV.MCP_TOKEN || '';
+const CD1_DATA_DIR = __ENV.CD1_DATA_DIR || '';
 const EXPECT_429 = __ENV.EXPECT_429 === '1';
 const jsonHeaders = { headers: { 'Content-Type': 'application/json' } };
 
@@ -35,12 +36,12 @@ function rpc(id, method, params) {
   return JSON.stringify({ jsonrpc: '2.0', id, method, ...(params === undefined ? {} : { params }) });
 }
 
-function mcp(id, method, params, extraHeaders = {}) {
+function mcp(id, method, params, extraHeaders = {}, expectedStatuses = [200]) {
   const started = Date.now();
   const response = http.post(MCP_URL, rpc(id, method, params), {
     headers: { ...jsonHeaders.headers, ...extraHeaders },
     tags: { endpoint: 'mcp', method },
-    responseCallback: http.expectedStatuses(200),
+    responseCallback: http.expectedStatuses(...expectedStatuses),
   });
   mcpLatency.add(Date.now() - started);
   if (response.status === 429) mcp429.add(1);
@@ -66,7 +67,11 @@ function runMcpContract() {
   assertRpc(mcp(1, 'initialize'), 'initialize', (b) =>
     b.result?.protocolVersion === '2024-11-05' && Boolean(b.result?.capabilities?.tools));
   assertRpc(mcp(2, 'ping'), 'ping', (b) => b.result && Object.keys(b.result).length === 0);
-  assertRpc(mcp(3, 'notifications/initialized'), 'notifications/initialized', (b) => b.result !== undefined);
+  const initializedNotification = mcp(undefined, 'notifications/initialized', undefined, {}, [202]);
+  check(initializedNotification, {
+    'notifications/initialized: HTTP 202 Accepted': (r) => r.status === 202,
+    'notifications/initialized: empty response body': (r) => !String(r.body || '').trim(),
+  });
 
   const list = assertRpc(mcp(4, 'tools/list'), 'tools/list', (b) => Array.isArray(b.result?.tools));
   const tools = list.result?.tools || [];
@@ -85,6 +90,22 @@ function runMcpContract() {
     cad_get_scoobiii_vuc_proof: {},
     cad_optimize_surface_curvature: {},
     cad_generate_optimized_geometry: {},
+    cd1_init: { crs: 'EPSG:31983' },
+    cd1_list_layers: {},
+    cd1_add_feature: {
+      layer: 'assets',
+      geometry: { type: 'Point', coordinates: [330000, 7390000] },
+      properties: {
+        asset_id: 'k6-cd1-fixture', class: 'pillar', label: 'K6 synthetic fixture',
+        block: 'k6', source_file: 'k6-synthetic-fixture.geojson',
+        method: 'synthetic-k6-contract', uncertainty_m: 0.25, validation: 'UNVERIFIED',
+      },
+    },
+    cd1_add_evidence: CD1_DATA_DIR ? {
+      file_path: `${CD1_DATA_DIR}/k6-evidence.txt`, asset_id: 'k6-cd1-fixture',
+      source: 'k6-contract', notes: 'Synthetic CI fixture; not survey evidence.',
+    } : {},
+    cd1_validate: {},
   };
 
   // Every advertised tool is dispatched. Browser-only tools must return a typed MCP error
@@ -99,6 +120,11 @@ function runMcpContract() {
       return b.error?.code === -32001 || b.error?.code === -32602 || b.result !== undefined;
     });
     toolCalls.add(1, { tool: tool.name });
+    if (tool.name === 'cd1_validate') {
+      check({ verdict: body.result?.structuredContent?.verdict }, {
+        'cd1_validate keeps synthetic feature UNVERIFIED': (value) => value.verdict === 'UNVERIFIED',
+      });
+    }
     check(body, {
       [`${tool.name}: no protocol 5xx masquerade`]: (value) => value.error?.code !== 500,
     });

@@ -54,7 +54,7 @@ ${APP_URL}/auth/callback
 
 ## 3. Chaves Opcionais de Modelos de Fronteira (Chat Harness & Produção)
 
-Por padrão, **nenhuma chave é obrigatória** para rodar o ParametrIX: o **Harness SimpleTool + Qwen 0.5B** e o roteador **PersonaPlex WebGPU/WASM** operam nativamente sem exigir download manual de LLM nem chaves pagas. Preencha apenas os provedores externos que desejar acionar por API ou por chave de sessão:
+Por padrão, **nenhuma chave é obrigatória** para rodar o ParametrIX: o **Harness SimpleTool + RAG determinístico** e o roteador **PersonaPlex WebGPU/WASM** operam sem download de pesos Qwen nem chaves pagas. A inferência Qwen GGUF é opcional e só ocorre com pesos e backend local ativos. Preencha apenas os provedores externos que desejar acionar por API ou por chave de sessão:
 
 | Variável | Provedor | Onde obter a API Key | Endpoint padrão no Harness |
 | :--- | :--- | :--- | :--- |
@@ -62,10 +62,11 @@ Por padrão, **nenhuma chave é obrigatória** para rodar o ParametrIX: o **Harn
 | `OPENAI_API_KEY` | OpenAI | [platform.openai.com/api-keys](https://platform.openai.com/api-keys) | `https://api.openai.com/v1` |
 | `ANTHROPIC_API_KEY` | Anthropic Claude | [console.anthropic.com/settings/keys](https://console.anthropic.com/settings/keys) | `https://api.anthropic.com/v1` |
 | `XAI_API_KEY` | xAI Grok | [console.x.ai](https://console.x.ai) | `https://api.x.ai/v1` |
-| `QWEN_API_KEY` | Alibaba Cloud Model Studio (Qwen DashScope) | [modelstudio.console.alibabacloud.com](https://modelstudio.console.alibabacloud.com) | `http://127.0.0.1:8080/v1` ou DashScope |
+| `QWEN_API_KEY` | Alibaba Cloud Model Studio (opcional para Qwen Cloud) | [modelstudio.console.alibabacloud.com](https://modelstudio.console.alibabacloud.com) | `https://dashscope.aliyuncs.com/compatible-mode/v1`; o llama-server local não exige chave |
+| `QWEN_BASE_URL` | Endpoint Qwen local ou HTTPS allowlisted | Configuração local no Debian/proot | `http://127.0.0.1:11435/v1` (padrão); `:8080` alternativo ou `:11434/v1` Ollama |
 
 ---
 
-## 4. Verificação do Runtime Local Qwen 0.5B (Zero-Key)
+## 4. Verificação do Runtime Local Qwen GGUF (Zero-Key)
 
-No painel **Ecossistema → Compute (20%)**, o **Diagnóstico Automático Qwen 0.5B** inspeciona `GET /api/local-llm/diagnostics` em tempo real (arquitetura ARM64/x64, Node >= 22, Termux/proot-Debian, binários `llama-completion`/`llama-cli`/`ollama`, pesos `.gguf`, RAG JSONL + playbook `-ctk q8_0 -ctv q8_0 --flash-attn`) e gera os comandos exatos de instalação para o seu host.
+No painel **Ecossistema → Compute (20%)**, o **Diagnóstico Automático Qwen GGUF** inspeciona `GET /api/local-llm/diagnostics` em tempo real (arquitetura ARM64/x64, Node >=24.15.0, Debian/proot, binários `llama-completion`/`llama-cli`/`llama-server`/`ollama`, pesos `.gguf`, RAG JSONL + playbook `-ctk q8_0 -ctv q8_0 --flash-attn`) e testa também os endpoints locais `:11435`, `:8080` e Ollama `:11434`, exibindo os modelos anunciados. Endpoint/model listados significam disponibilidade HTTP, não inferência executada; a UI só confirma Qwen após uma resposta não vazia do backend.

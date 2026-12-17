@@ -4,12 +4,13 @@ import { WebSocket } from 'ws';
 const BASE_URL = (process.env.PARAMETRIX_URL || 'http://127.0.0.1:3000').replace(/\/$/, '');
 const MCP_URL = `${BASE_URL}/api/mcp`;
 const MCP_TOKEN = process.env.MCP_TOKEN || '';
+const CD1_DATA_DIR = process.env.CD1_DATA_DIR || '';
 const EXPECT_429 = process.env.EXPECT_429 === '1';
 const headers = { 'content-type': 'application/json' };
 let calls = 0;
 let errors = 0;
 
-function rpc(id: number, method: string, params?: unknown) {
+function rpc(id: number | undefined, method: string, params?: unknown) {
   return JSON.stringify({ jsonrpc: '2.0', id, method, ...(params === undefined ? {} : { params }) });
 }
 
@@ -32,7 +33,7 @@ function check(condition: unknown, message: string) {
   }
 }
 
-async function mcp(id: number, method: string, params?: unknown, extra = {}) {
+async function mcp(id: number | undefined, method: string, params?: unknown, extra = {}) {
   const result = await post('/api/mcp', rpc(id, method, params), extra);
   calls++;
   return result;
@@ -47,6 +48,22 @@ const statelessArgs: Record<string, unknown> = {
   cad_get_scoobiii_vuc_proof: {},
   cad_optimize_surface_curvature: {},
   cad_generate_optimized_geometry: {},
+  cd1_init: { crs: 'EPSG:31983' },
+  cd1_list_layers: {},
+  cd1_add_feature: {
+    layer: 'assets',
+    geometry: { type: 'Point', coordinates: [330000, 7390000] },
+    properties: {
+      asset_id: 'node-cd1-fixture', class: 'pillar', label: 'Node synthetic fixture',
+      block: 'node', source_file: 'node-synthetic-fixture.geojson',
+      method: 'synthetic-node-contract', uncertainty_m: 0.25, validation: 'UNVERIFIED',
+    },
+  },
+  cd1_add_evidence: CD1_DATA_DIR ? {
+    file_path: `${CD1_DATA_DIR}/node-k6-evidence.txt`, asset_id: 'node-cd1-fixture',
+    source: 'node-contract', notes: 'Synthetic CI fixture; not survey evidence.',
+  } : {},
+  cd1_validate: {},
 };
 
 async function runRest() {
@@ -66,10 +83,10 @@ async function runRest() {
 async function runMcp() {
   const initialized = await mcp(1, 'initialize');
   check(initialized.response.status === 200 && initialized.json.result?.protocolVersion === '2024-11-05', 'initialize failed');
-  for (const [id, method] of [[2, 'ping'], [3, 'notifications/initialized']] as const) {
-    const result = await mcp(id, method);
-    check(result.response.status === 200 && result.json.result !== undefined, `${method} failed`);
-  }
+  const ping = await mcp(2, 'ping');
+  check(ping.response.status === 200 && ping.json.result !== undefined, 'ping failed');
+  const initializedNotification = await mcp(undefined, 'notifications/initialized');
+  check(initializedNotification.response.status === 202 && initializedNotification.text === '', 'notifications/initialized must be a 202 notification without a JSON-RPC response');
   const listed = await mcp(4, 'tools/list');
   const tools = listed.json.result?.tools;
   check(listed.response.status === 200 && Array.isArray(tools) && tools.length > 0, 'tools/list failed');
@@ -81,6 +98,9 @@ async function runMcp() {
       (statelessArgs[tool.name] ? result.json.result !== undefined || result.json.error !== undefined :
         result.json.error?.code === -32001 || result.json.error?.code === -32602 || result.json.result !== undefined);
     check(okay, `tool dispatch failed: ${tool.name}`);
+    if (tool.name === 'cd1_validate') {
+      check(result.json.result?.structuredContent?.verdict === 'UNVERIFIED', 'CD1 synthetic fixture must remain UNVERIFIED');
+    }
   }
 
   const invalid = await mcp(200, 'tools/call', { name: 'cad_inspect_ipt_step_briefing', arguments: {} });

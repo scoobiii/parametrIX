@@ -2,9 +2,9 @@ name: Mandatory CI Gate (Onboard + 100% Coverage + CAD Audit + Build + VUC Proof
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, feat/cd1-geospatial-bootstrap, fix/harness-mcp-docs-qwen-cd1]
   pull_request:
-    branches: [main, master]
+    branches: [main, master, feat/cd1-geospatial-bootstrap]
 
 # Read-only by default. Grant write permissions only to workflows that need them.
 permissions:
@@ -48,6 +48,9 @@ jobs:
 
       - name: TypeScript Strict Check (lint)
         run: npm run lint
+
+      - name: CD1 GeoPackage schema and VUC state contract
+        run: npm run test:geo:contract
 
       - name: Unit & Kernel Tests (100% V8 Coverage Enforced)
         run: npm test -- --run --coverage --coverage.thresholds.lines=100 --coverage.thresholds.functions=100 --coverage.thresholds.branches=100 --coverage.thresholds.statements=100
@@ -105,6 +108,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Install CD1 GeoPackage runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gdal-bin python3-gdal
+          /usr/bin/python3 -c "from osgeo import ogr, osr; print('GDAL Python runtime ready:', ogr.GetDriverCount())"
+
       - name: Setup k6
         uses: grafana/setup-k6-action@v1
 
@@ -112,7 +121,12 @@ jobs:
         env:
           PORT: 3000
           MCP_MAX_INFLIGHT: 4
+          CD1_PYTHON_BIN: /usr/bin/python3
+          CD1_DATA_DIR: ${{ runner.temp }}/parametrix-cd1
         run: |
+          mkdir -p "$CD1_DATA_DIR"
+          printf 'synthetic k6 evidence fixture\\n' > "$CD1_DATA_DIR/k6-evidence.txt"
+          printf 'synthetic Node evidence fixture\\n' > "$CD1_DATA_DIR/node-k6-evidence.txt"
           nohup npm run dev > /tmp/parametrix-k6.log 2>&1 &
           for attempt in {1..60}; do
             if curl --fail --silent http://127.0.0.1:3000/api/claw/status >/dev/null; then
@@ -127,6 +141,7 @@ jobs:
           PARAMETRIX_URL: http://127.0.0.1:3000
           REQUIRE_K6: '1'
           K6_SMOKE: '1'
+          CD1_DATA_DIR: ${{ runner.temp }}/parametrix-cd1
         run: npm run test:k6
 
       - name: Upload k6 backend log
