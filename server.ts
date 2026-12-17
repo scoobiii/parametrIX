@@ -4278,9 +4278,9 @@ ${ragBlock}`;
         phase: 'KERNEL',
         toolName: 'cad_import_pending_kernel_open',
         args: {
-          candidateUrl: scrapeTrace.chosenCandidate?.url ?? null,
+          candidateUrl: scrapeTrace.chosenCandidate?.url ?? '',
           directCadDownloaded: scrapeTrace.directCadDownloaded,
-          selectedCandidate: scrapeTrace.chosenCandidate?.title ?? null,
+          selectedCandidate: scrapeTrace.chosenCandidate?.title ?? '',
         },
         resultSummary: scrapeTrace.chosenCandidate
           ? scrapeTrace.directCadDownloaded
