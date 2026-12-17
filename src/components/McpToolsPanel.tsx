@@ -120,6 +120,11 @@ const MCP_CLIENT_CONFIG = JSON.stringify(
           'cad_evaluate_nurbs_metrics',
           'cad_optimize_surface_curvature',
           'cad_get_scoobiii_vuc_proof',
+          'cd1_init',
+          'cd1_list_layers',
+          'cd1_add_feature',
+          'cd1_add_evidence',
+          'cd1_validate',
         ],
       },
     },
@@ -236,6 +241,9 @@ export const McpToolsPanel: React.FC<McpToolsPanelProps> = ({
   );
   const [logs, setLogs] = useState<McpExecutionLog[]>([]);
   const [copiedConfig, setCopiedConfig] = useState(false);
+  const [serverMcpTools, setServerMcpTools] = useState<McpToolDefinition[]>([]);
+  const [serverMcpStatus, setServerMcpStatus] = useState<'loading' | 'online' | 'offline'>('loading');
+  const [serverMcpError, setServerMcpError] = useState<string | null>(null);
 
   // Hermes + Claw Family (OpenClaw / NanoClaw / PicoClaw) + Qwen 0.5B + Search + VUC state
   const [selectedAgentFamily, setSelectedAgentFamily] = useState<
@@ -309,13 +317,150 @@ export const McpToolsPanel: React.FC<McpToolsPanelProps> = ({
     };
   }, []);
 
-  const selectedTool =
-    MCP_TOOLS_CATALOG.find((t) => t.name === selectedToolName) ?? MCP_TOOLS_CATALOG[0];
+  const refreshServerMcpTools = React.useCallback(async (recordLog = false) => {
+    const startedAt = performance.now();
+    const initializeRequest = {
+      jsonrpc: '2.0',
+      id: Date.now(),
+      method: 'initialize',
+      params: {
+        protocolVersion: '2024-11-05',
+        capabilities: {},
+        clientInfo: { name: 'ParametrIX GUI', version: '1.0.0' },
+      },
+    };
+    const request = { jsonrpc: '2.0', id: Date.now() + 1, method: 'tools/list' };
+    try {
+      const initializeResponse = await fetch('/api/mcp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(initializeRequest),
+      });
+      const initializePayload = await initializeResponse.json();
+      if (!initializeResponse.ok || initializePayload.error || initializePayload.result?.protocolVersion !== '2024-11-05') {
+        throw new Error(initializePayload.error?.message || `MCP initialize negotiation failed (HTTP ${initializeResponse.status}).`);
+      }
+      const initializedResponse = await fetch('/api/mcp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }),
+      });
+      if (!initializedResponse.ok) throw new Error(`MCP notifications/initialized HTTP ${initializedResponse.status}`);
+      const response = await fetch('/api/mcp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(request),
+      });
+      const payload = (await response.json()) as {
+        error?: { message?: string; code?: number };
+        result?: { tools?: Array<{ name: string; description?: string; inputSchema?: Record<string, unknown> }> };
+      };
+      if (!response.ok || payload.error) {
+        throw new Error(payload.error?.message || `MCP HTTP ${response.status}`);
+      }
+      if (!Array.isArray(payload.result?.tools)) {
+        throw new Error('Resposta tools/list inválida: catálogo ausente.');
+      }
+      const staticNames = new Set(MCP_TOOLS_CATALOG.map((tool) => tool.name));
+      const discovered = (payload.result?.tools ?? [])
+        .filter((tool) => tool.name && !staticNames.has(tool.name))
+        .map((tool): McpToolDefinition => ({
+          name: tool.name,
+          category: tool.name.startsWith('cd1_') ? 'CD1 Geoespacial' : 'Servidor HTTP',
+          description: tool.description || 'Ferramenta publicada pelo servidor MCP HTTP.',
+          inputSchema: tool.inputSchema ?? { type: 'object', properties: {} },
+          exampleArgs: {},
+        }));
+      setServerMcpTools(discovered);
+      setServerMcpStatus('online');
+      setServerMcpError(null);
+      if (recordLog) {
+        setLogs((prev) => [{
+          id: `mcp-${Date.now()}`,
+          toolName: 'tools/list',
+          requestJson: JSON.stringify(request, null, 2),
+          responseJson: JSON.stringify(payload, null, 2),
+          durationMs: Math.round(performance.now() - startedAt),
+          status: 'ok',
+          timestamp: new Date().toLocaleTimeString('pt-BR'),
+        }, ...prev]);
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setServerMcpStatus('offline');
+      setServerMcpError(message);
+      if (recordLog) {
+        setLogs((prev) => [{
+          id: `mcp-${Date.now()}`,
+          toolName: 'tools/list',
+          requestJson: JSON.stringify(request, null, 2),
+          responseJson: JSON.stringify({ error: message }, null, 2),
+          durationMs: Math.round(performance.now() - startedAt),
+          status: 'error',
+          timestamp: new Date().toLocaleTimeString('pt-BR'),
+        }, ...prev]);
+      }
+    }
+  }, []);
 
-  const filteredTools = MCP_TOOLS_CATALOG.filter((t) => {
+  const runServerMcpTool = async (toolName: string, parsedArgs: Record<string, unknown>) => {
+    const request = {
+      jsonrpc: '2.0',
+      id: Date.now(),
+      method: 'tools/call',
+      params: { name: toolName, arguments: parsedArgs },
+    };
+    const startedAt = performance.now();
+    try {
+      const response = await fetch('/api/mcp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(request),
+      });
+      const payload = await response.json();
+      const failed = !response.ok || Boolean(payload.error) || Boolean(payload.result?.isError);
+      setLogs((prev) => [{
+        id: `mcp-${Date.now()}`,
+        toolName,
+        requestJson: JSON.stringify(request, null, 2),
+        responseJson: JSON.stringify(payload, null, 2),
+        durationMs: Math.round(performance.now() - startedAt),
+        status: failed ? 'error' : 'ok',
+        timestamp: new Date().toLocaleTimeString('pt-BR'),
+      }, ...prev]);
+      if (!failed) setServerMcpStatus('online');
+      else setServerMcpError(payload.error?.message || `MCP HTTP ${response.status}`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setServerMcpStatus('offline');
+      setServerMcpError(message);
+      setLogs((prev) => [{
+        id: `mcp-${Date.now()}`,
+        toolName,
+        requestJson: JSON.stringify(request, null, 2),
+        responseJson: JSON.stringify({ error: message }, null, 2),
+        durationMs: Math.round(performance.now() - startedAt),
+        status: 'error',
+        timestamp: new Date().toLocaleTimeString('pt-BR'),
+      }, ...prev]);
+    }
+  };
+
+  React.useEffect(() => {
+    void refreshServerMcpTools();
+  }, [refreshServerMcpTools]);
+
+  const allTools = [
+    ...MCP_TOOLS_CATALOG,
+    ...serverMcpTools,
+  ];
+  const selectedTool =
+    allTools.find((t) => t.name === selectedToolName) ?? allTools[0];
+
+  const filteredTools = allTools.filter((t) => {
     if (categoryFilter === 'Todas') return true;
     if (categoryFilter === 'Segmento Ativo') {
-      return !t.segments || t.segments.includes(runtimeContext.activeSegment);
+      return t.category !== 'CD1 Geoespacial' && t.category !== 'Servidor HTTP' && (!t.segments || t.segments.includes(runtimeContext.activeSegment));
     }
     return t.category === categoryFilter;
   });
@@ -633,6 +778,10 @@ export const McpToolsPanel: React.FC<McpToolsPanelProps> = ({
 
   const handleRunTool = (overrideToolName?: string) => {
     const targetName = overrideToolName ?? selectedToolName;
+    if (targetName === 'tools/list') {
+      void refreshServerMcpTools(true);
+      return;
+    }
     let parsedArgs: Record<string, unknown> = {};
     if (!overrideToolName) {
       try {
@@ -664,6 +813,10 @@ export const McpToolsPanel: React.FC<McpToolsPanelProps> = ({
       }
     }
 
+    if (serverMcpTools.some((tool) => tool.name === targetName)) {
+      void runServerMcpTool(targetName, parsedArgs);
+      return;
+    }
     const log = executeMcpToolCall(targetName, parsedArgs, runtimeContext);
     setLogs((prev) => [log, ...prev]);
   };
@@ -780,8 +933,8 @@ export const McpToolsPanel: React.FC<McpToolsPanelProps> = ({
           <button
             type="button"
             onClick={() => setSubView('rpc')}
-            aria-label={`Console JSON-RPC (${MCP_TOOLS_CATALOG.length} ferramentas)`}
-            title={`JSON-RPC (${MCP_TOOLS_CATALOG.length})`}
+            aria-label={`Console JSON-RPC (${allTools.length} ferramentas)`}
+            title={`JSON-RPC (${allTools.length})`}
             className={`min-h-[40px] sm:min-h-0 flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold rounded-xl transition-colors cursor-pointer shrink-0 ${
               subView === 'rpc'
                 ? 'bg-amber-500 text-slate-950'
@@ -790,7 +943,7 @@ export const McpToolsPanel: React.FC<McpToolsPanelProps> = ({
           >
             <span aria-hidden="true">⚡</span>
             <Terminal className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">JSON-RPC ({MCP_TOOLS_CATALOG.length})</span>
+            <span className="hidden sm:inline">JSON-RPC ({allTools.length})</span>
           </button>
           <button
             type="button"
@@ -1721,6 +1874,9 @@ export const McpToolsPanel: React.FC<McpToolsPanelProps> = ({
                 <h2 className="font-display text-sm font-semibold text-slate-100">
                   MCP Tools ({filteredTools.length})
                 </h2>
+                <span className={`text-[10px] rounded-md px-2 py-1 border ${serverMcpStatus === 'online' ? 'text-emerald-300 border-emerald-500/30' : serverMcpStatus === 'offline' ? 'text-rose-300 border-rose-500/30' : 'text-amber-300 border-amber-500/30'}`} title={serverMcpError || 'Catálogo HTTP MCP'}>
+                  {serverMcpStatus === 'online' ? 'HTTP online' : serverMcpStatus === 'offline' ? 'HTTP offline' : 'HTTP…'}
+                </span>
               </div>
 
               <button
@@ -1742,6 +1898,8 @@ export const McpToolsPanel: React.FC<McpToolsPanelProps> = ({
                   'CAM',
                   'Plugins',
                   'Sessão',
+                  'Servidor HTTP',
+                  'CD1 Geoespacial',
                 ] as const
               ).map((cat) => (
                 <button

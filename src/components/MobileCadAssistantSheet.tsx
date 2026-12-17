@@ -230,7 +230,7 @@ export const MobileCadAssistantSheet: React.FC<MobileCadAssistantSheetProps> = (
               <Sparkles className="w-4 h-4 text-indigo-300 shrink-0" />
               <span className="text-xs font-bold tracking-wide text-indigo-200 truncate uppercase">
                 {selectedProvider.id === 'local-llm'
-                  ? 'QWEN 0.6B NATIVO'
+                  ? 'HARNESS LOCAL · VUC'
                   : selectedProvider.id === 'qwen'
                     ? 'QWEN LOCAL GGUF'
                     : selectedProvider.id === 'gemini'
@@ -280,7 +280,7 @@ export const MobileCadAssistantSheet: React.FC<MobileCadAssistantSheetProps> = (
 
               {(
                 [
-                  { key: 'qwen-local', heading: 'Qwen Nativo & Qwen Local' },
+                  { key: 'qwen-local', heading: 'Harness Local & Qwen GGUF' },
                   { key: 'gemini-google-auth', heading: 'Gemini via Auth Google' },
                   { key: 'llm-api-key', heading: 'LLM via API Key (Segredos Servidor)' },
                 ] as const
@@ -317,7 +317,7 @@ export const MobileCadAssistantSheet: React.FC<MobileCadAssistantSheetProps> = (
                               }`}
                             >
                               {prov.id === 'local-llm'
-                                ? 'NATIVO'
+                                ? 'HARNESS'
                                 : prov.id === 'qwen'
                                   ? serverQwenReady
                                     ? 'GGUF OK'
@@ -426,6 +426,18 @@ export const MobileCadAssistantSheet: React.FC<MobileCadAssistantSheetProps> = (
                   {item.result.accountDelivery?.deliveredRecordKey && (
                     <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/40 text-[9px] font-mono-tabular text-emerald-200">
                       Entrega Conta: {item.result.accountDelivery.email} ({item.result.accountDelivery.deliveredRecordKey})
+                    </span>
+                  )}
+                  {item.result.runtimeDetails?.mode === 'embedded' && (
+                    <span className="px-1.5 py-0.5 rounded bg-slate-500/15 border border-slate-400/30 text-[9px] font-mono-tabular text-slate-200">
+                      Harness determinístico · sem inferência neural
+                    </span>
+                  )}
+                  {item.result.runtimeDetails?.mode === 'qwen-local' && (
+                    <span className={`px-1.5 py-0.5 rounded border text-[9px] font-mono-tabular ${item.result.runtimeDetails.upstreamUsed ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200' : 'bg-amber-500/15 border-amber-400/35 text-amber-200'}`}>
+                      {item.result.runtimeDetails.upstreamUsed
+                        ? `Inferência Qwen executada · ${item.result.runtimeDetails.upstreamModel || item.result.runtimeDetails.qwenLocalBackend}`
+                        : 'Inferência Qwen não executada'}
                     </span>
                   )}
                   {item.result.runtimeDetails?.googleAuthVerified && (

@@ -5,12 +5,16 @@ O repositório é organizado como uma aplicação full-stack com uma fronteira e
 ## Camadas
 
 - `src/kernel/`: regras determinísticas e cálculo de engenharia; não deve importar SDK de provedor de IA.
+- **Agent Harness:** camada de autoridade que interpreta a intenção, planeja ações, coordena MCP/LLMs e registra proveniência; LLMs são subordinados e não declaram execução sem retorno real.
+- **Qwen:** SimpleTool + RAG embarcado é determinístico e não é inferência neural. Qwen GGUF é backend opcional via llama.cpp/endpoint local; a UI e o VUC devem identificar o modelo realmente carregado.
 - `packages/core/`: contratos pequenos e agnósticos para operações, evidência e capacidade de hardware.
 - `packages/adapters/`: MCP HTTP/STDIO e perfis para Claude, ChatGPT/OpenAI-compatible e outros clientes.
 - `packages/cli/`: entrada universal para diagnóstico e bridge.
 - `scripts/`: instaladores, auditorias e geração de prova; scripts devem falhar explicitamente quando uma dependência real não estiver presente.
 - `.github/workflows/`: execução externa reprodutível; binários opcionais (k6, FreeCAD, Qwen/harness) são detectados e reportados, não simulados silenciosamente.
 - `src/components/` e `server.ts`: superfícies web/mobile e gateway HTTP/WebSocket.
+
+Contrato detalhado de autoridade, modos Qwen, execução local e evidências: [`AGENT_HARNESS_QWEN.md`](AGENT_HARNESS_QWEN.md).
 
 ## Scrum/agile
 

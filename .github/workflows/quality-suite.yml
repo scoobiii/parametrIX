@@ -1,9 +1,9 @@
 name: Full Quality Matrix
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, feat/cd1-geospatial-bootstrap]
   pull_request:
-    branches: [main, master]
+    branches: [main, master, feat/cd1-geospatial-bootstrap]
   workflow_dispatch:
 permissions:
   contents: read

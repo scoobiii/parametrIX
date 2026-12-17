@@ -209,7 +209,7 @@ Capítulos: `00:18` peça no viewer · `01:08` API do kernel · `02:03` STEP e v
 
 O detalhamento técnico completo — escopo, arquitetura do kernel, APIs, processo CAM, verificação,
 artefatos, limitações e histórico de commits — está em
-[`docs/entrega_engrenagem_m2_z24.md`](docs/entrega_engrenagem_m2_z24.md).
+[`docs/entrega_engrenagem_m2_z24.md`](docs/entrega_engrenagem_m2_z24.md). O contrato do Harness e dos modos Qwen está em [`docs/AGENT_HARNESS_QWEN.md`](docs/AGENT_HARNESS_QWEN.md); o catálogo HTTP/STDIO e o fluxo CD1 estão em [`docs/MCP_USAGE.md`](docs/MCP_USAGE.md) e [`docs/CD1_LOCAL_MCP.md`](docs/CD1_LOCAL_MCP.md).
 
 ## Stack & Arquitetura
 
@@ -219,7 +219,7 @@ artefatos, limitações e histórico de commits — está em
 
 ## Perfil MOBILE_LITE — Android/Termux/Proot de baixa infraestrutura
 
-O perfil Lite validado para o Parametrix usa uma única instância sem `--watch`, Node **24.12.0** Linux ARM64 e heap limitado a 384 MB. O diagnóstico somente leitura está em [`scripts/onboard_anticagada.sh`](scripts/onboard_anticagada.sh); ele não instala dependências, não troca o Node e não encerra processos.
+O perfil Lite validado para o Parametrix usa uma única instância sem `--watch`, Node **24.22.3** Linux ARM64 e heap limitado a 384 MB. O diagnóstico somente leitura está em [`scripts/onboard_anticagada.sh`](scripts/onboard_anticagada.sh); ele não instala dependências, não troca o Node e não encerra processos.
 
 ```bash
 # No Termux, antes de entrar no Debian
@@ -251,11 +251,11 @@ Isso não baixa nem inicia um modelo automaticamente. A inferência offline só 
   1. **GCloud GPU** via conta Google autenticada quando endpoint configurado;
   2. **GPU Local** Desktop/Mobile (`WebGPU` / Vulkan / DRI);
   3. **Browser WASM + WebGPU paralelo** quando não há GPU dedicada.
-- **Ring Buffer Prevayler Anti-Queda (`src/kernel/prevaylerRingBufferQueue.ts` + SQLite `prevayler_batches`)**: Fraciona demandas complexas em tarefas atômicas (1 peça por vez para o `Qwen 0.5B` com validação VUC nativa **NURBS / BIM IFC / Grasshopper**), com retomada exata do último índice não comitado (`/api/harness/batch-queue*`).
+- **Ring Buffer Prevayler Anti-Queda (`src/kernel/prevaylerRingBufferQueue.ts` + SQLite `prevayler_batches`)**: Fraciona demandas complexas em tarefas atômicas (1 peça por vez para o backend Qwen GGUF opcional — Qwen3 0.6B por padrão ou Qwen2.5 0.5B como variante — com validação VUC **NURBS / BIM IFC / Grasshopper**), com retomada exata do último índice não comitado (`/api/harness/batch-queue*`).
 - **Novo Preset 11 — Turbina Nacional IAE UGEE1000BR a Etanol (`preset-iae-ugee1000br`)**: Malha 3D paramétrica em 7 estágios (Bellmouth, Impelidor Ti-6Al-4V, Compressor Axial, Câmara Anular a Etanol, Estator NGV Inconel 718 LPBF, Rotor 5-Eixos e Difusor de Exaustão).
 
-### 23. Ferramenta Automática de Diagnóstico Qwen 0.5B (Ecossistema) & Playbook `Q8_0`
-- Na aba **Ecossistema → Compute (20%)**, o diagnóstico consulta `GET /api/local-llm/diagnostics` (`inspectLocalQwenDiagnostics`) detectando SO/arquitetura, Node `>=22` vs Termux/proot-Debian, CPU/RAM, binários (`llama-completion`, `llama-cli`, `llama-server`, `ollama`), pesos `.gguf`, dataset RAG + SHA-256, WebGPU/WASM SIMD no navegador e comandos copiáveis com flags otimizadas `-c 2048 -ctk q8_0 -ctv q8_0 --flash-attn [--mlock]`.
+### 23. Diagnóstico do Harness + Qwen GGUF (Ecossistema) & Playbook `Q8_0`
+- Na aba **Ecossistema → Compute (20%)**, o diagnóstico consulta `GET /api/local-llm/diagnostics` (`inspectLocalQwenDiagnostics`) detectando SO/arquitetura, Node `>=24.15.0` no Debian/proot, CPU/RAM, binários (`llama-completion`, `llama-cli`, `llama-server`, `ollama`), pesos `.gguf`, dataset RAG + SHA-256 e telemetria WebGPU/WASM SIMD no navegador (sem inferência Qwen via WebGPU) com flags otimizadas `-c 2048 -ctk q8_0 -ctv q8_0 --flash-attn [--mlock]`.
 
 ### 24. Documentação, OAuth/Credenciais (.env) & Link GitHub Docs
 - Guia completo de portais e URLs de callback (`/auth/callback`) para `GEMINI_API_KEY`, `APP_URL`, `MICROSOFT_OAUTH_*`, `ORACLE_OAUTH_*`, `ZOHO_OAUTH_*`, `DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `XAI_API_KEY` e `QWEN_API_KEY` em [`docs/ENV_CREDENTIALS_GUIDE.md`](docs/ENV_CREDENTIALS_GUIDE.md) e na ajuda do app.
@@ -288,7 +288,7 @@ npm run build            # Build de produção Vite + PWA (dist/manifest.webmani
 npm run vuc:proof        # Emite certificado formal SHA-256 + Ed25519 (proof/vuc-latest.json)
 npm run ci               # Gate obrigatório: lint + 100% coverage + audit:cad + build + vuc:proof
 npm run onboard          # Diagnóstico somente leitura do ambiente e do perfil MOBILE_LITE
-npm run termux:qwen-vuc  # Sonda nativa Qwen 0.5B + prova VUC em Termux/proot-Debian
+npm run termux:qwen-vuc  # Diagnóstico Harness/Qwen GGUF + prova VUC (executar dentro do Debian/proot)
 npm run pack:check       # Validação de empacotamento NPM (npm pack --dry-run)
 npm run docker:build     # Build da imagem Docker Node 22
 npm run start            # Servidor em produção (tsx server.ts)

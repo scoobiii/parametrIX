@@ -2,9 +2,9 @@ name: Mandatory CI Gate (Onboard + 100% Coverage + CAD Audit + Build + VUC Proof
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, feat/cd1-geospatial-bootstrap]
   pull_request:
-    branches: [main, master]
+    branches: [main, master, feat/cd1-geospatial-bootstrap]
 
 # Read-only by default. Grant write permissions only to workflows that need them.
 permissions:
@@ -48,6 +48,9 @@ jobs:
 
       - name: TypeScript Strict Check (lint)
         run: npm run lint
+
+      - name: CD1 GeoPackage schema and VUC state contract
+        run: npm run test:geo:contract
 
       - name: Unit & Kernel Tests (100% V8 Coverage Enforced)
         run: npm test -- --run --coverage --coverage.thresholds.lines=100 --coverage.thresholds.functions=100 --coverage.thresholds.branches=100 --coverage.thresholds.statements=100

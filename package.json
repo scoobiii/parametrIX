@@ -20,7 +20,7 @@
     "audit:cad": "tsx scripts/cad_engine_audit.ts",
     "cad:gear": "tsx scripts/cad/export_spur_gear_geometry.ts && QT_QPA_PLATFORM=offscreen freecadcmd scripts/cad/build_spur_gear_step.py && MPLCONFIGDIR=.cache/matplotlib python3 scripts/cad/render_spur_gear_views.py && QT_QPA_PLATFORM=offscreen MPLCONFIGDIR=.cache/matplotlib freecadcmd scripts/cad/verify_spur_gear_delivery.py && tsx scripts/cad/finalize_spur_gear_delivery.ts",
     "cad:turbine-ugee": "tsx src/orchestrator/turbine.ts",
-    "ci": "npm run lint && npm run test:coverage && npm run audit:cad && npm run build && npm run vuc:proof",
+    "ci": "npm run lint && npm run test:geo:contract && npm run test:coverage && npm run audit:cad && npm run build && npm run vuc:proof",
     "dev:vite": "vite --host 0.0.0.0 --port 5173",
     "dev:all": "tsx server.ts",
     "onboard": "bash scripts/onboard_anticagada.sh",
@@ -49,7 +49,8 @@
     "app:mobile": "tsx scripts/generate_mobile_twa.mjs",
     "geo:install": "bash scripts/geo/install_debian.sh",
     "geo:doctor": "bash scripts/geo/doctor.sh",
-    "cd1:mcp": "CD1_DATA_DIR=${CD1_DATA_DIR:-$PWD/data/cd1} python3 scripts/geo/cd1_mcp_server.py"
+    "cd1:mcp": "CD1_DATA_DIR=${CD1_DATA_DIR:-$PWD/data/cd1} python3 scripts/geo/cd1_mcp_server.py",
+    "test:geo:contract": "python3 scripts/geo/test_contract.py"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",

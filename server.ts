@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'fs';
 import http from 'http';
@@ -971,7 +971,141 @@ async function startServer() {
         'Retorna o manifesto completo de onboarding do Parametrix CAD Studio, fluxos de tradução .IPT/.STEP para LLMs, endpoints HTTP e ferramentas MCP.',
       inputSchema: { type: 'object', properties: {} },
     },
+    {
+      name: 'cd1_init',
+      category: 'CD1 Geoespacial',
+      scope: 'server-local-python',
+      description: 'Cria o GeoPackage CD1 local com camadas assets, routes, zones e tabela de evidências. overwrite é false por padrão; true substitui o GeoPackage.',
+      inputSchema: { type: 'object', properties: { crs: { type: 'string' }, overwrite: { type: 'boolean', default: false } } },
+    },
+    {
+      name: 'cd1_list_layers',
+      category: 'CD1 Geoespacial',
+      scope: 'server-local-python',
+      description: 'Lista as camadas e contagens do GeoPackage CD1 local.',
+      inputSchema: { type: 'object', properties: {} },
+    },
+    {
+      name: 'cd1_add_feature',
+      category: 'CD1 Geoespacial',
+      scope: 'server-local-python',
+      description: 'Adiciona geometria GeoJSON em assets, routes ou zones. Exige class, source_file e method; validation inicia UNVERIFIED.',
+      inputSchema: {
+        type: 'object',
+        required: ['layer', 'geometry', 'properties'],
+        properties: {
+          layer: { type: 'string', enum: ['assets', 'routes', 'zones'] },
+          geometry: { type: 'object', description: 'Geometria GeoJSON compatível com a camada.' },
+          properties: {
+            type: 'object',
+            required: ['class', 'source_file', 'method'],
+            properties: {
+              asset_id: { type: 'string' },
+              class: { type: 'string', enum: ['pillar', 'beam', 'rack', 'wifi_ap', 'cctv', 'evaporator', 'condenser', 'duct', 'pipe', 'cable_tray', 'door', 'aisle', 'room', 'other'] },
+              label: { type: 'string' },
+              block: { type: 'string' },
+              floor: { type: 'string' },
+              source_file: { type: 'string' },
+              method: { type: 'string' },
+              uncertainty_m: { type: 'number', minimum: 0 },
+              validation: { type: 'string', enum: ['PASS', 'FAIL', 'UNVERIFIED'], default: 'UNVERIFIED' },
+            },
+          },
+        },
+      },
+    },
+    {
+      name: 'cd1_add_evidence',
+      category: 'CD1 Geoespacial',
+      scope: 'server-local-python',
+      description: 'Registra arquivo local com SHA-256 e o vincula a asset_id. O arquivo precisa estar dentro de CD1_DATA_DIR.',
+      inputSchema: {
+        type: 'object',
+        required: ['file_path', 'asset_id'],
+        properties: {
+          file_path: { type: 'string' },
+          asset_id: { type: 'string' },
+          captured_at: { type: 'string' },
+          source: { type: 'string' },
+          notes: { type: 'string' },
+        },
+      },
+    },
+    {
+      name: 'cd1_validate',
+      category: 'CD1 Geoespacial',
+      scope: 'server-local-python',
+      description: 'Valida geometrias, proveniência, incerteza e integridade SHA-256 das evidências vinculadas. PASS não certifica precisão topográfica.',
+      inputSchema: { type: 'object', properties: {} },
+    },
   ];
+
+  const CD1_MCP_TOOL_NAMES = new Set([
+    'cd1_init',
+    'cd1_list_layers',
+    'cd1_add_feature',
+    'cd1_add_evidence',
+    'cd1_validate',
+  ]);
+
+  const invokeCd1McpTool = async (name: string, args: Record<string, unknown>) => {
+    const pythonBin = process.env.CD1_PYTHON_BIN?.trim() || 'python3';
+    const scriptPath = path.resolve(process.cwd(), 'scripts/geo/cd1_mcp_server.py');
+    const dataDir = path.resolve(process.env.CD1_DATA_DIR || path.join(process.cwd(), 'data', 'cd1'));
+    const request = JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name, arguments: args },
+    });
+    const child = spawn(pythonBin, [scriptPath], {
+      cwd: process.cwd(),
+      env: { ...process.env, CD1_DATA_DIR: dataDir },
+      stdio: ['pipe', 'pipe', 'pipe'],
+      timeout: 30_000,
+    });
+    if (!child.stdin || !child.stdout || !child.stderr) {
+      child.kill();
+      throw new Error('CD1 MCP subprocess pipes could not be initialized.');
+    }
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (chunk: string) => {
+      stdout += chunk;
+      if (stdout.length > 2 * 1024 * 1024) child.kill();
+    });
+    child.stdin.on('error', () => undefined);
+    child.stderr.on('data', (chunk: string) => {
+      stderr = (stderr + chunk).slice(-1200);
+    });
+    const exitPromise = new Promise<number>((resolve, reject) => {
+      child.once('error', reject);
+      child.once('close', (code) => resolve(code ?? 1));
+    });
+    child.stdin.end(`${request}\n`);
+    const exitCode = await exitPromise;
+    if (exitCode !== 0) {
+      throw new Error(`CD1 MCP subprocess exited with code ${exitCode}.${stderr ? ` ${stderr}` : ''}`);
+    }
+    const responseLine = stdout.trim().split(/\r?\n/).filter(Boolean).at(-1);
+    if (!responseLine) {
+      throw new Error(`CD1 MCP returned no JSON-RPC response.${stderr ? ` ${stderr.slice(0, 1200)}` : ''}`);
+    }
+    const response = JSON.parse(responseLine) as {
+      error?: { message?: string };
+      result?: { content?: Array<{ type: string; text?: string }> };
+    };
+    if (response.error) throw new Error(response.error.message || 'CD1 MCP tool failed.');
+    const content = response.result?.content ?? [];
+    const textContent = content.find((item) => item.type === 'text')?.text;
+    let structuredContent: unknown = null;
+    if (textContent) {
+      try { structuredContent = JSON.parse(textContent); } catch { structuredContent = textContent; }
+    }
+    return { content, structuredContent };
+  };
 
   const buildOnboardingManifest = (baseUrl: string) => ({
     name: 'Parametrix CAD Studio',
@@ -1104,6 +1238,7 @@ LLMs não conseguem ler binários proprietários do Autodesk Inventor (\`.ipt\` 
     - \`cad_get_bbox\` (Bounding box em mm + VUC compacto <250 tokens)
     - \`hermes_search\` (Busca RAG + Web DuckDuckGo com prova VUC <600 tokens)
     - \`cad_get_agent_onboarding\` (Retorna manifesto JSON completo)
+    - CD1 tools: cd1_init, cd1_list_layers, cd1_add_feature, cd1_add_evidence, cd1_validate (GeoPackage local, evidências SHA-256 e validação)
     - \`cad_run_structural_fea\` (Von Mises MPa, deflexão mm, fator de segurança)
     - \`cad_evaluate_nurbs_metrics\` (Área, volume, curvatura NURBS)
     - \`cad_optimize_surface_curvature\` / \`cad_generate_optimized_geometry\` (Análise |H| / Willmore e redução de massa)
@@ -1202,7 +1337,8 @@ LLMs não conseguem ler binários proprietários do Autodesk Inventor (\`.ipt\` 
 
   app.post('/api/mcp', async (req, res) => {
     const body = req.body ?? {};
-    const id = body.id ?? null;
+    const hasRequestId = Object.prototype.hasOwnProperty.call(body, 'id');
+    const id = hasRequestId ? body.id : null;
     const method = typeof body.method === 'string' ? body.method : '';
     const baseUrl = `${req.protocol}://${req.get('host') || `localhost:${PORT}`}`;
 
@@ -1220,6 +1356,9 @@ LLMs não conseguem ler binários proprietários do Autodesk Inventor (\`.ipt\` 
         error: { code, message, ...(data !== undefined ? { data } : {}) },
       });
 
+    if (!method) return rpcErr(-32600, 'Invalid Request');
+    if (method !== 'notifications/initialized' && !hasRequestId) return res.status(202).end();
+
     try {
       if (method === 'initialize') {
         return rpcOk({
@@ -1236,7 +1375,11 @@ LLMs não conseguem ler binários proprietários do Autodesk Inventor (\`.ipt\` 
         });
       }
 
-      if (method === 'notifications/initialized' || method === 'ping') {
+      if (method === 'notifications/initialized') {
+        return res.status(202).end();
+      }
+
+      if (method === 'ping') {
         return rpcOk({});
       }
 
@@ -1280,6 +1423,11 @@ LLMs não conseguem ler binários proprietários do Autodesk Inventor (\`.ipt\` 
           return rpcOk({
             content: [{ type: 'text', text: JSON.stringify(buildOnboardingManifest(baseUrl), null, 2) }],
           });
+        }
+
+        if (CD1_MCP_TOOL_NAMES.has(toolName)) {
+          const cd1Result = await invokeCd1McpTool(toolName, args);
+          return rpcOk(cd1Result);
         }
 
         if (toolName === 'cad_inspect_ipt_step_briefing') {
@@ -2670,7 +2818,7 @@ ${ragBlock}`;
     return res.json({ profile: updated });
   });
 
-  // Core Local Qwen 2.5 0.5B Binary + Full-Project RAG Fine-Tuning Endpoints
+  // Local Qwen GGUF runtime + project RAG dataset endpoints (dataset generation does not fine-tune weights)
   app.get('/api/local-llm/status', (_req, res) => {
     return res.json(getLocalQwenStatus());
   });
@@ -2679,7 +2827,7 @@ ${ragBlock}`;
     const diagnostics = inspectLocalQwenDiagnostics();
     sqliteStore.recordVucProof(
       'QWEN_HOST_DIAGNOSTICS',
-      `Diagnóstico Qwen 0.5B: ${diagnostics.readiness} (${diagnostics.hostPlatform})`,
+      `Diagnóstico runtime Qwen GGUF: ${diagnostics.readiness} (${diagnostics.hostPlatform})`,
       { readiness: diagnostics.readiness, vucId: diagnostics.vucCertificate.vuc_id }
     );
     return res.json(diagnostics);
@@ -2696,7 +2844,7 @@ ${ragBlock}`;
         cadSummary
       );
       sqliteStore.recordVucProof(
-        'QWEN_05B_RAG_FINETUNE',
+        'QWEN_GGUF_RAG_DATASET',
         `Dataset ChatML RAG sincronizado (${syncResult.examplesCount} exemplos)`,
         { datasetSha256: syncResult.datasetSha256, vucId: syncResult.vucCertificate.vuc_id }
       );
@@ -2717,7 +2865,7 @@ ${ragBlock}`;
     try {
       const query = String(req.body?.query || '').trim();
       if (!query) {
-        return res.status(400).json({ error: 'Campo "query" é obrigatório para inferência Qwen 0.5B.' });
+        return res.status(400).json({ error: 'Campo "query" é obrigatório para inferência Qwen GGUF.' });
       }
       if (Array.isArray(req.body?.ragDocs)) {
         setRegisteredRagDocs(req.body.ragDocs);
@@ -2728,7 +2876,7 @@ ${ragBlock}`;
         dynamicDocs: Array.isArray(req.body?.ragDocs) ? req.body.ragDocs : undefined,
         maxTokens: typeof req.body?.maxTokens === 'number' ? req.body.maxTokens : undefined,
       });
-      sqliteStore.recordVucProof('LOCAL_QWEN_05B_INFER', `Qwen 0.5B (${result.durationMs}ms)`, {
+      sqliteStore.recordVucProof('LOCAL_QWEN_GGUF_INFER', `Qwen GGUF ${result.modelVariant} (${result.durationMs}ms)`, {
         vucId: result.vucCertificate.vuc_id,
         ragSourcesUsed: result.ragSourcesUsed,
       });
@@ -2738,7 +2886,7 @@ ${ragBlock}`;
     }
   });
 
-  // Real-time Resource Telemetry + Auto Local LLM Bootstrap Selector + Qwen 0.5B Core Status
+  // Real-time Resource Telemetry + Auto Local LLM Bootstrap Selector + Qwen GGUF Runtime Status
   app.get('/api/system/resources', (req, res) => {
     const cpus = os.cpus();
     const totalRamGb = Number((os.totalmem() / (1024 ** 3)).toFixed(2));
@@ -2834,8 +2982,8 @@ ${ragBlock}`;
             maxTokens: 180,
           });
           const proof = sqliteStore.recordVucProof(
-            'AGENT_LOCAL_QWEN_05B',
-            `Qwen 0.5B RT (${qwenRes.specialistId})`,
+            'AGENT_LOCAL_QWEN_GGUF',
+            `Qwen GGUF RT (${qwenRes.modelVariant} · ${qwenRes.specialistId})`,
             {
               agentId,
               offlineMode,
@@ -2856,8 +3004,9 @@ ${ragBlock}`;
             vucHash: proof.vucHash,
             formalVuc: qwenRes.vucCertificate,
             ragSourcesUsed: qwenRes.ragSourcesUsed,
-            finetuneExamplesCount: qwenRes.finetuneExamplesCount,
+            ragExamplesCount: qwenRes.ragExamplesCount,
             durationMs: qwenRes.durationMs,
+            runtimeDetails: { mode: 'qwen-local', upstreamUsed: true, upstreamModel: qwenRes.modelUsed, qwenLocalBackend: 'llama-cpp-cli', secretConfigured: true },
           });
         } catch {
           // Fall through to Ollama or Hermes+Burrinho specialist reply below
@@ -2878,30 +3027,34 @@ ${ragBlock}`;
             signal: AbortSignal.timeout(4000),
           });
           if (localResp.ok) {
-            const data = (await localResp.json()) as { response?: string };
-            const replyText = data.response || 'Resposta executada no LLM local Qwen 0.5B.';
-            const proof = sqliteStore.recordVucProof('AGENT_LOCAL_OLLAMA', 'Hermes + Qwen 0.5B Local', {
+            const data = (await localResp.json()) as { response?: string; model?: string };
+            const replyText = String(data.response || '').trim();
+            if (!replyText) throw new Error('Ollama local retornou resposta vazia; inferência não certificada.');
+            const actualOllamaModel = data.model || 'Ollama local (modelo retornado não informado)';
+            const proof = sqliteStore.recordVucProof('AGENT_LOCAL_OLLAMA', `Ollama Qwen local inference (${actualOllamaModel})`, {
               agentId,
               specialistId: specialistProfile.id,
+              modelUsed: actualOllamaModel,
               userMessage,
             });
             const formalCert = createFormalVucCertificate({
               domain: 'AGENT_LOCAL_OLLAMA',
               status: 'PASS',
-              inputPayload: { agentId, userMessage, specialistId: specialistProfile.id },
-              outputPayload: { replyText },
+              inputPayload: { agentId, userMessage, specialistId: specialistProfile.id, modelUsed: actualOllamaModel },
+              outputPayload: { replyText, modelUsed: actualOllamaModel },
               durationMs: Date.now() - startedAt,
             });
             return res.json({
               agentId,
               offlineMode,
-              modelUsed: `${specialistProfile.modelVariant} (localhost)`,
+              modelUsed: actualOllamaModel,
               specialistProfile,
               searchHits: searchRes.hits.slice(0, 4),
               cadUrlInspection: searchRes.cadUrlInspection,
               reply: replyText,
               vucHash: proof.vucHash,
               formalVuc: formalCert,
+              runtimeDetails: { mode: 'qwen-local', upstreamUsed: true, upstreamModel: actualOllamaModel, qwenLocalBackend: 'ollama-local-http', secretConfigured: true },
             });
           }
         } catch {
@@ -2916,12 +3069,12 @@ ${ragBlock}`;
           agentId,
           offlineMode,
           specialistId: specialistProfile.id,
-          modelVariant: specialistProfile.modelVariant,
+          requestedModelVariant: specialistProfile.modelVariant,
           searchHits: searchRes.hits.map((h) => h.id),
         }
       );
       const baseDeterministic = buildDeterministicCamAgentReply({
-        agentId: `hermes-burrinho/${specialistProfile.modelVariant}`,
+        agentId: 'parametrix-harness-deterministic',
         userMessage,
         cadSummary: enrichedSummary,
         eyeEvents,
@@ -2944,13 +3097,14 @@ ${ragBlock}`;
       return res.json({
         agentId,
         offlineMode,
-        modelUsed: `${specialistProfile.modelVariant} (${specialistProfile.id} · Hermes+Claw)`,
+        modelUsed: 'ParametrIX Harness determinístico (Hermes+Burrinho+RAG)',
         specialistProfile,
         searchHits: searchRes.hits.slice(0, 4),
         cadUrlInspection: searchRes.cadUrlInspection,
         reply,
         vucHash: proof.vucHash,
         formalVuc: formalCert,
+        runtimeDetails: { mode: 'embedded', upstreamUsed: false, upstreamModel: null, qwenLocalBackend: 'not-used', secretConfigured: false },
       });
     }
 
@@ -3723,6 +3877,7 @@ ${ragBlock}`;
               if (extra) {
                 qwenHttpSuccess = true;
                 runtimeDetails.upstreamUsed = true;
+                runtimeDetails.secretConfigured = true;
                 runtimeDetails.upstreamModel = modelCandidate;
                 runtimeDetails.qwenLocalBackend = 'local-http';
                 rawUpstreamText = extra;
@@ -3759,6 +3914,7 @@ ${ragBlock}`;
             maxTokens: 160,
           });
           runtimeDetails.upstreamUsed = true;
+          runtimeDetails.secretConfigured = true;
           runtimeDetails.upstreamModel = qwenInfer.modelUsed;
           runtimeDetails.qwenLocalBackend = 'llama-cpp-cli';
           rawUpstreamText = qwenInfer.reply;

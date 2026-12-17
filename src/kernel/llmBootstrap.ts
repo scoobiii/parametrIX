@@ -18,11 +18,11 @@ export interface AgentProviderCatalogEntry {
 export const AGENT_PROVIDER_CATALOG: AgentProviderCatalogEntry[] = [
   {
     id: 'local-llm',
-    label: 'Qwen 0.6B Nativo + SimpleTool Harness (Padrão · Offline/Online)',
-    vendor: 'ParametrIX Embedded Core / Qwen3 0.6B',
-    defaultModel: 'qwen3-0.6b-q4',
+    label: 'Harness Determinístico + SimpleTool (Padrão · Offline/Online)',
+    vendor: 'ParametrIX Embedded Core (sem inferência neural)',
+    defaultModel: 'parametrix-simpletool-v1',
     supportsServerCloud: true,
-    loginMethodLabel: 'Qwen 0.6B Nativo Zero-Download + Troca Dinâmica de Projeto',
+    loginMethodLabel: 'Harness offline sem pesos; Qwen GGUF é backend opcional',
   },
   {
     id: 'deepseek',
@@ -98,24 +98,24 @@ export function selectOptimalLocalLlm(
   if (effectiveRamPerUser < 2.5 || load > 82 || cores <= 2) {
     return {
       modelId: 'qwen3-0.6b-q4',
-      displayName: 'Qwen3 0.6B Nativo Core (GGUF Q4_K_M + Super-RAG)',
+      displayName: 'Qwen3 0.6B GGUF recomendado (Q4_K_M + Super-RAG)',
       quantization: 'Q4_K_M',
       estimatedRamGb: 0.42,
       estimatedTokPerSec: Math.round(24 + cores * 5),
       tier: 'ultra-light',
-      rationale: `Carga CPU ${load.toFixed(0)}%, RAM livre ${freeRam.toFixed(1)} GB e ${users} usuário(s): núcleo nativo Qwen3 0.6B Q4_K_M (~397MB) treinado com RAG 100% do projeto.`,
+      rationale: `Carga CPU ${load.toFixed(0)}%, RAM livre ${freeRam.toFixed(1)} GB e ${users} usuário(s): recomenda Qwen3 0.6B GGUF Q4_K_M (~397 MB) com RAG do projeto; inferência só ocorre após instalar pesos e iniciar backend.`,
     };
   }
 
   if (effectiveRamPerUser < 6.0 || snapshot.gpuTier === 'none' || snapshot.gpuTier === 'integrated') {
     return {
       modelId: 'qwen3-0.6b-q4',
-      displayName: 'Qwen3 0.6B Nativo Core (Super-RAG + SimpleTool)',
+      displayName: 'Qwen3 0.6B GGUF recomendado (Super-RAG + SimpleTool)',
       quantization: 'Q4_K_M',
       estimatedRamGb: 0.42,
       estimatedTokPerSec: Math.round(30 + cores * 4),
       tier: 'compact',
-      rationale: `GPU ${snapshot.gpuTier} (${snapshot.gpuName}) com ${freeRam.toFixed(1)} GB livre: núcleo nativo Qwen3 0.6B entrega respostas RAG/MCP em <420 MB.`,
+      rationale: `GPU ${snapshot.gpuTier} (${snapshot.gpuName}) com ${freeRam.toFixed(1)} GB livre: recomenda o backend Qwen3 0.6B GGUF; sem pesos/backend ativos, o Harness permanece determinístico.`,
     };
   }
 

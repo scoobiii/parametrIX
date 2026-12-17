@@ -275,7 +275,7 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
           >
             <Cpu className="w-3 h-3 shrink-0" />
             {currentEngineMeta.id === 'local-llm'
-              ? 'Qwen 0.6B Nativo + VUC'
+              ? 'Harness Local + VUC'
               : currentEngineMeta.id === 'qwen'
                 ? `Qwen Local${localQwenStatus?.installed ? ' (GGUF OK)' : ' (:8080/:11434)'}`
                 : currentEngineMeta.id === 'gemini'
@@ -376,7 +376,7 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
             type="button"
             onClick={() => setSettingsOpen(true)}
             className="px-2 py-1 rounded border border-white/12 bg-[#090d14] text-slate-200 hover:border-sky-400/50 flex items-center gap-1 text-[10px] font-medium cursor-pointer"
-            title="Configurações do Harness (Qwen 0.5B padrão ou API Key opcional)"
+            title="Configurações do Harness (modo determinístico, Qwen GGUF ou API opcional)"
           >
             <Settings2 className="w-3 h-3 text-amber-400" />
             <span className="hidden sm:inline">Configurações</span>
@@ -576,6 +576,18 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
                               {item.result.geometryValidation.grasshopperDagValid ? '· GH' : ''}
                             </span>
                           )}
+                          {item.result.runtimeDetails?.mode === 'embedded' && (
+                            <span className="px-1.5 py-0.5 rounded bg-slate-500/15 border border-slate-400/30 text-[9px] font-mono-tabular text-slate-200">
+                              Harness determinístico · sem inferência neural
+                            </span>
+                          )}
+                          {item.result.runtimeDetails?.mode === 'qwen-local' && (
+                            <span className={`px-1.5 py-0.5 rounded border text-[9px] font-mono-tabular ${item.result.runtimeDetails.upstreamUsed ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200' : 'bg-amber-500/15 border-amber-400/35 text-amber-200'}`}>
+                              {item.result.runtimeDetails.upstreamUsed
+                                ? `Inferência Qwen executada · ${item.result.runtimeDetails.upstreamModel || item.result.runtimeDetails.qwenLocalBackend}`
+                                : 'Inferência Qwen não executada'}
+                            </span>
+                          )}
                           {item.result.runtimeDetails?.googleAuthVerified && (
                             <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/40 text-[9px] font-mono-tabular text-sky-200">
                               Google Auth: {item.result.runtimeDetails.googleEmail || 'ativo'}
@@ -686,7 +698,7 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
                     disabled={batchBusy}
                     onClick={() => void handleTriggerPrevaylerEnqueue()}
                     className="px-2.5 py-1.5 text-[11px] font-semibold bg-amber-500/15 border border-amber-400/45 text-amber-200 rounded-lg hover:bg-amber-500/25 disabled:opacity-50 flex items-center gap-1 cursor-pointer"
-                    title="Quebrar demanda em tarefas atômicas no Ring Buffer Prevayler para Qwen 0.5B executar peça por peça"
+                    title="Quebrar demanda em tarefas atômicas no Ring Buffer Prevayler para o Harness executar e validar uma peça por vez; Qwen GGUF é opcional"
                   >
                     <ListChecks className="w-3 h-3" />
                     Fracionar Lote
@@ -795,7 +807,7 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-[#090d14] border border-amber-400/25">
                 <div className="space-y-0.5">
                   <div className="text-[11px] font-semibold text-amber-200">
-                    Ring-Buffer Prevayler · Execução por Lote (Qwen 0.5B + Retomada Anti-Crash)
+                    Ring-Buffer Prevayler · Execução por Lote (Harness + Retomada Anti-Crash)
                   </div>
                   <div className="text-[10px] font-mono-tabular text-slate-400">
                     {prevaylerBatch
@@ -883,7 +895,7 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
         </div>
       )}
 
-      {/* Modal de Configurações do Harness (Qwen 0.6B Nativo + Provedores Server-Side) */}
+      {/* Modal de Configurações do Harness (modo local + provedores server-side) */}
       {settingsOpen && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3">
           <div className="w-full max-w-2xl bg-[#111620] border border-white/15 rounded-2xl overflow-hidden shadow-2xl max-h-[90vh] flex flex-col">
@@ -891,7 +903,7 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
               <div className="flex items-center gap-2">
                 <Layers className="w-4 h-4 text-sky-400" />
                 <h3 className="font-display text-sm font-bold text-slate-100">
-                  Configurações do Harness · Qwen 0.6B Nativo + Segredos do Servidor
+                  Configurações do Harness · Modelo local opcional + Segredos do Servidor
                 </h3>
               </div>
               <button
@@ -906,7 +918,7 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
             <div className="p-4 overflow-y-auto space-y-4 text-xs">
               <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-400/35 text-[11px] text-emerald-200">
                 <strong>LLM Harness ParametrIX:</strong> escolha entre{' '}
-                <strong>Qwen Local / Nativo Offline</strong>,{' '}
+                <strong>Harness offline determinístico</strong>,{' '}
                 <strong>Gemini via Login Auth Google</strong> ou{' '}
                 <strong>Provedores LLM via API Key</strong> (configuradas com segurança nos{' '}
                 <strong>Segredos do Servidor · Settings &gt; Secrets</strong>).
@@ -916,7 +928,7 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
                 [
                   {
                     key: 'qwen-local',
-                    heading: '1. Qwen Local & Nativo (Offline / llama.cpp / Ollama)',
+                    heading: '1. Harness offline e Qwen GGUF opcional (llama.cpp / Ollama)',
                   },
                   {
                     key: 'gemini-google-auth',
@@ -963,7 +975,7 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
                             <div className="flex items-center gap-1.5 text-[10px] font-mono-tabular">
                               {prov.id === 'local-llm' ? (
                                 <span className="px-1.5 py-0.5 rounded border border-emerald-400/40 bg-emerald-500/15 text-emerald-200">
-                                  Nativo no App · Offline/Online
+                                  Harness determinístico · Offline/Online
                                 </span>
                               ) : prov.id === 'qwen' ? (
                                 <span
@@ -1078,7 +1090,7 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
                               <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono-tabular text-slate-400">
                                 <span>
                                   {localQwenStatus
-                                    ? `RAG SFT: ${localQwenStatus.ragExamplesCount} exemplos · Instale GGUF local: npm run llm:install-qwen`
+                                    ? `RAG dataset: ${localQwenStatus.ragExamplesCount} exemplos · Instale GGUF local: npm run llm:install-qwen`
                                     : 'Instale pesos locais: npm run llm:install-qwen'}
                                 </span>
                                 {onSyncQwenRag && (

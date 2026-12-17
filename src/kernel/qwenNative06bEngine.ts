@@ -24,7 +24,7 @@ export interface Qwen06bNativeModelSpec {
 
 export const QWEN_06B_NATIVE_MODEL: Qwen06bNativeModelSpec = {
   id: 'qwen3-0.6b-q4',
-  displayName: 'Qwen3 0.6B Nativo',
+  displayName: 'Qwen3 0.6B GGUF (inferência local opcional)',
   hfRepo: 'Qwen/Qwen3-0.6B-GGUF',
   ggufFile: 'qwen3-0.6b-q4_k_m.gguf',
   relPath: 'models/qwen/qwen3-0.6b-q4_k_m.gguf',
@@ -49,7 +49,7 @@ export interface MobileNeuralCapabilityReport {
   deviceMemoryGb: number;
   isMobileViewport: boolean;
   serverGgufInstalled: boolean;
-  recommendedRuntime: 'server-llama-cpp' | 'webgpu-native' | 'embedded-simpletool-rag';
+  recommendedRuntime: 'server-llama-cpp' | 'embedded-simpletool-rag';
   weightsLoadedInBrowser: boolean;
   capabilitySummary: string;
 }
@@ -73,19 +73,14 @@ export function probeMobileNeuralCapability(
   const isMobileViewport = (input.viewportWidthPx ?? winWidth) < 1024;
   const serverGgufInstalled = Boolean(input.serverGgufInstalled);
 
-  const recommendedRuntime: MobileNeuralCapabilityReport['recommendedRuntime'] =
-    serverGgufInstalled
-      ? 'server-llama-cpp'
-      : hasWebGpu && deviceMemoryGb >= 3
-        ? 'webgpu-native'
-        : 'embedded-simpletool-rag';
+  const recommendedRuntime: MobileNeuralCapabilityReport['recommendedRuntime'] = serverGgufInstalled
+    ? 'server-llama-cpp'
+    : 'embedded-simpletool-rag';
 
   const capabilitySummary =
     recommendedRuntime === 'server-llama-cpp'
-      ? `Qwen3 0.6B GGUF ativo no host (${cpuCores}c · RAM ${deviceMemoryGb}GB)`
-      : recommendedRuntime === 'webgpu-native'
-        ? `WebGPU detectado no aparelho (${cpuCores}c · ${deviceMemoryGb}GB); núcleo SimpleTool + Super-RAG operando sem download de pesos.`
-        : `Núcleo embarcado Qwen 0.6B SimpleTool + Super-RAG (${cpuCores}c · ${deviceMemoryGb}GB); pesos GGUF externos não carregados no navegador.`;
+      ? `Qwen3 0.6B GGUF detectado no host; inferência local via llama.cpp disponível (${cpuCores}c · RAM ${deviceMemoryGb}GB).`
+      : `Harness determinístico SimpleTool + Super-RAG (${cpuCores}c · ${deviceMemoryGb}GB); pesos Qwen GGUF não carregados. WebGPU detectado: ${hasWebGpu ? 'sim, mas sem backend de inferência WebGPU' : 'não'}.`;
 
   return {
     modelId: QWEN_06B_NATIVE_MODEL.id,
@@ -109,6 +104,8 @@ export interface NativeQwen06bAssistResult {
   approxPromptTokens: number;
   harnessResult: HarnessRunResult;
   groundingSummary: string;
+  executionMode: 'deterministic-harness';
+  llmInferenceExecuted: false;
   vucHash: string;
 }
 
@@ -138,7 +135,7 @@ export function executeNativeQwen06bAssist(params: {
   });
 
   const ragSourcesUsed = ragCtx.matchedEntries.map((entry) => entry.title);
-  const groundingSummary = `[Qwen3 0.6B Nativo · ${ragCtx.specialistProfile.title}] Contexto RAG: ${ragSourcesUsed.join(' · ')} (${ragCtx.approxPromptTokens} tok · ${capability.recommendedRuntime}).`;
+  const groundingSummary = `[Harness ParametrIX · ${ragCtx.specialistProfile.title}] RAG local: ${ragSourcesUsed.join(' · ')} (${ragCtx.approxPromptTokens} tok · ${capability.recommendedRuntime}); esta chamada não executou inferência neural Qwen.`;
   const vucHash = computeDeterministicVucHash('QWEN_06B_NATIVE_ASSIST', {
     modelId: QWEN_06B_NATIVE_MODEL.id,
     layer: params.layer,
@@ -156,6 +153,8 @@ export function executeNativeQwen06bAssist(params: {
     approxPromptTokens: ragCtx.approxPromptTokens,
     harnessResult,
     groundingSummary,
+    executionMode: 'deterministic-harness',
+    llmInferenceExecuted: false,
     vucHash,
   };
 }

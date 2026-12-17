@@ -58,7 +58,7 @@ describe('qwenNative06bEngine kernel', () => {
       deviceMemoryGb: 6,
       viewportWidthPx: 412,
     });
-    expect(webGpuMode.recommendedRuntime).toBe('webgpu-native');
+    expect(webGpuMode.recommendedRuntime).toBe('embedded-simpletool-rag');
     expect(webGpuMode.capabilitySummary).toContain('WebGPU');
 
     const embeddedMode = probeMobileNeuralCapability({
@@ -70,7 +70,8 @@ describe('qwenNative06bEngine kernel', () => {
     });
     expect(embeddedMode.recommendedRuntime).toBe('embedded-simpletool-rag');
     expect(embeddedMode.isMobileViewport).toBe(false);
-    expect(embeddedMode.capabilitySummary).toContain('Qwen 0.6B SimpleTool');
+    expect(embeddedMode.capabilitySummary).toContain('pesos Qwen GGUF não carregados');
+    expect(embeddedMode.capabilitySummary).toContain('WebGPU detectado: não');
 
     vi.stubGlobal('navigator', {
       gpu: {},
@@ -107,7 +108,9 @@ describe('qwenNative06bEngine kernel', () => {
     expect(res.ragSourcesUsed.length).toBe(3);
     expect(res.approxPromptTokens).toBeGreaterThan(20);
     expect(res.harnessResult.activeProject.id).toBe('preset-gear-m2-z24');
-    expect(res.groundingSummary).toContain('Qwen3 0.6B Nativo');
+    expect(res.groundingSummary).toContain('não executou inferência neural Qwen');
+    expect(res.executionMode).toBe('deterministic-harness');
+    expect(res.llmInferenceExecuted).toBe(false);
     expect(res.vucHash).toMatch(/^VUC-[0-9A-F]{64}$/);
   });
 });

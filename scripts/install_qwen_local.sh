@@ -88,6 +88,6 @@ cat > "$MODEL_DIR/manifest.json" <<EOF
 }
 EOF
 
-echo "[Qwen-0.5B] Binario: $CLI_BIN"
-echo "[Qwen-0.5B] Modelo: $MODEL_FILE (${MODEL_BYTES} bytes, sha256=${MODEL_SHA256})"
+echo "[${MODEL_ID}] Binario: $CLI_BIN"
+echo "[${MODEL_ID}] Modelo: $MODEL_FILE (${MODEL_BYTES} bytes, sha256=${MODEL_SHA256})"
 LD_LIBRARY_PATH="$BIN_DIR:${LD_LIBRARY_PATH:-}" "$CLI_BIN" --version 2>&1 | head -n 5 || true

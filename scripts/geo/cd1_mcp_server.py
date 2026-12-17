@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Local CD1 GeoPackage MCP server. No cloud account or QFieldCloud required."""
-import hashlib, json, os, pathlib, sys, uuid
+import hashlib, json, os, pathlib, sqlite3, sys, uuid
 from datetime import datetime, timezone
 from osgeo import ogr, osr
 
@@ -14,6 +14,11 @@ LAYERS = {
 }
 VALID_CLASSES = {"pillar","beam","rack","wifi_ap","cctv","evaporator","condenser","duct","pipe","cable_tray","door","aisle","room","other"}
 VALID_STATES = {"PASS","FAIL","UNVERIFIED"}
+EVIDENCE_SCHEMA_SQL = """CREATE TABLE IF NOT EXISTS evidence (
+  evidence_id TEXT PRIMARY KEY, asset_id TEXT, file_name TEXT NOT NULL,
+  relative_path TEXT NOT NULL, sha256 TEXT NOT NULL, captured_at TEXT,
+  source TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', imported_at TEXT NOT NULL
+)"""
 
 def now():
     return datetime.now(timezone.utc).isoformat()
@@ -44,13 +49,8 @@ def init_project(args):
             if field == "validation": fd.SetWidth(16)
             lyr.CreateField(fd)
     ds = None
-    import sqlite3
     con = sqlite3.connect(GPKG)
-    con.execute("""CREATE TABLE IF NOT EXISTS evidence (
-      evidence_id TEXT PRIMARY KEY, asset_id TEXT, file_name TEXT NOT NULL,
-      relative_path TEXT NOT NULL, sha256 TEXT NOT NULL, captured_at TEXT,
-      source TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', imported_at TEXT NOT NULL,
-      )""")
+    con.execute(EVIDENCE_SCHEMA_SQL)
     con.commit(); con.close()
     return {"path": str(GPKG), "created": True, "crs": args.get("crs", CRS_DEFAULT), "layers": list(LAYERS)}
 
@@ -101,6 +101,10 @@ def add_evidence(args):
         raise ValueError("Arquivo deve existir dentro do diretório local CD1.")
     digest = hashlib.sha256(file_path.read_bytes()).hexdigest()
     import sqlite3
+    if not GPKG.is_file():
+        raise ValueError("CD1.gpkg inexistente; execute cd1_init primeiro.")
+    if not args.get("asset_id"):
+        raise ValueError("asset_id é obrigatório para vincular a evidência à feição.")
     con = sqlite3.connect(GPKG)
     eid = str(uuid.uuid4())
     con.execute("INSERT INTO evidence VALUES (?,?,?,?,?,?,?,?,?)", (
@@ -110,23 +114,78 @@ def add_evidence(args):
     con.commit(); con.close()
     return {"evidence_id": eid, "sha256": digest, "file": file_path.name}
 
+def classify_validation_verdict(report):
+    if (report["missing_provenance"] > 0 or report["failed"] > 0 or report["invalid_geometry"] > 0
+            or report["missing_evidence"] > 0 or report["evidence_integrity_failures"] > 0
+            or report["missing_uncertainty"] > 0):
+        return "FAIL"
+    if report["total_features"] == 0 or report["unverified"] > 0:
+        return "UNVERIFIED"
+    return "PASS"
+
+
 def validate_project(_args):
-    ds = open_ds(); report = {"layers": {}, "unverified": 0, "missing_provenance": 0}
+    ds = open_ds()
+    report = {"layers": {}, "total_features": 0, "failed": 0, "unverified": 0,
+              "missing_provenance": 0, "invalid_geometry": 0, "missing_evidence": 0,
+              "evidence_integrity_failures": 0, "missing_uncertainty": 0}
     for name in LAYERS:
-        lyr = ds.GetLayerByName(name); report["layers"][name] = lyr.GetFeatureCount()
+        lyr = ds.GetLayerByName(name)
+        report["layers"][name] = lyr.GetFeatureCount()
         for feat in lyr:
-            if feat.GetField("validation") != "PASS": report["unverified"] += 1
-            if not feat.GetField("source_file") or not feat.GetField("method"): report["missing_provenance"] += 1
+            report["total_features"] += 1
+            state = feat.GetField("validation")
+            if state == "FAIL":
+                report["failed"] += 1
+            elif state != "PASS":
+                report["unverified"] += 1
+            if not feat.GetField("source_file") or not feat.GetField("method"):
+                report["missing_provenance"] += 1
+            geometry = feat.GetGeometryRef()
+            if geometry is None or geometry.IsEmpty():
+                report["invalid_geometry"] += 1
     ds = None
-    return {"verdict": "PASS" if report["missing_provenance"] == 0 else "FAIL", **report,
-            "note": "PASS aqui valida integridade/proveniência mínima, não precisão topográfica."}
+    con = sqlite3.connect(GPKG)
+    try:
+        evidence_rows = con.execute("SELECT asset_id, relative_path, sha256 FROM evidence").fetchall()
+    except sqlite3.OperationalError:
+        evidence_rows = []
+        report["evidence_integrity_failures"] += 1
+    finally:
+        con.close()
+    verified_evidence_assets = set()
+    root = ROOT.resolve()
+    for asset_id, relative_path, expected_hash in evidence_rows:
+        evidence_path = (root / relative_path).resolve()
+        if root not in evidence_path.parents or not evidence_path.is_file():
+            report["evidence_integrity_failures"] += 1
+            continue
+        actual_hash = hashlib.sha256(evidence_path.read_bytes()).hexdigest()
+        if actual_hash != expected_hash:
+            report["evidence_integrity_failures"] += 1
+            continue
+        if asset_id:
+            verified_evidence_assets.add(asset_id)
+    # A declared PASS without a linked, hash-valid evidence file is not accepted.
+    check_ds = ogr.Open(str(GPKG), 0)
+    for name in LAYERS:
+        lyr = check_ds.GetLayerByName(name)
+        for feat in lyr:
+            if feat.GetField("validation") == "PASS":
+                if feat.GetField("asset_id") not in verified_evidence_assets:
+                    report["missing_evidence"] += 1
+                if feat.GetField("uncertainty_m") is None:
+                    report["missing_uncertainty"] += 1
+    check_ds = None
+    return {"verdict": classify_validation_verdict(report), **report,
+            "note": "PASS exige geometria válida, proveniência, incerteza e evidência local vinculada com SHA-256 íntegro. Não certifica precisão topográfica."}
 
 TOOLS = [
  {"name":"cd1_init","description":"Cria CD1.gpkg local com camadas assets, routes, zones e tabela de evidências. Não sobrescreve sem autorização explícita.","inputSchema":{"type":"object","properties":{"crs":{"type":"string"},"overwrite":{"type":"boolean"}}}},
  {"name":"cd1_list_layers","description":"Lista camadas e quantidade de feições do GeoPackage CD1 local.","inputSchema":{"type":"object","properties":{}}},
- {"name":"cd1_add_feature","description":"Adiciona geometria GeoJSON a assets, routes ou zones. Exige classe, arquivo de origem e método; estado padrão UNVERIFIED.","inputSchema":{"type":"object","required":["layer","geometry","properties"],"properties":{"layer":{"type":"string","enum":["assets","routes","zones"]},"geometry":{"type":"object"},"properties":{"type":"object"}}}},
- {"name":"cd1_add_evidence","description":"Registra fotografia/arquivo local no catálogo de evidências com SHA-256; o arquivo deve estar dentro de CD1_DATA_DIR.","inputSchema":{"type":"object","required":["file_path"],"properties":{"file_path":{"type":"string"},"asset_id":{"type":"string"},"captured_at":{"type":"string"},"source":{"type":"string"},"notes":{"type":"string"}}}},
- {"name":"cd1_validate","description":"Verifica contagens e proveniência mínima. Não certifica precisão métrica.","inputSchema":{"type":"object","properties":{}}}
+ {"name":"cd1_add_feature","description":"Adiciona geometria GeoJSON a assets, routes ou zones. Exige classe, source_file e method; estado padrão UNVERIFIED.","inputSchema":{"type":"object","required":["layer","geometry","properties"],"properties":{"layer":{"type":"string","enum":["assets","routes","zones"]},"geometry":{"type":"object","description":"Geometria GeoJSON compatível com a camada selecionada."},"properties":{"type":"object","required":["class","source_file","method"],"properties":{"asset_id":{"type":"string"},"class":{"type":"string","enum":["pillar","beam","rack","wifi_ap","cctv","evaporator","condenser","duct","pipe","cable_tray","door","aisle","room","other"]},"label":{"type":"string"},"block":{"type":"string"},"floor":{"type":"string"},"source_file":{"type":"string"},"method":{"type":"string"},"uncertainty_m":{"type":"number","minimum":0},"validation":{"type":"string","enum":["PASS","FAIL","UNVERIFIED"],"default":"UNVERIFIED"}}}}}},
+ {"name":"cd1_add_evidence","description":"Registra fotografia/arquivo local no catálogo de evidências com SHA-256; o arquivo deve estar dentro de CD1_DATA_DIR.","inputSchema":{"type":"object","required":["file_path","asset_id"],"properties":{"file_path":{"type":"string"},"asset_id":{"type":"string"},"captured_at":{"type":"string"},"source":{"type":"string"},"notes":{"type":"string"}}}},
+ {"name":"cd1_validate","description":"Verifica geometrias, proveniência, incerteza e SHA-256 de evidências vinculadas. Não certifica precisão topográfica.","inputSchema":{"type":"object","properties":{}}}
 ]
 HANDLERS = {"cd1_init":init_project,"cd1_list_layers":list_layers,"cd1_add_feature":add_feature,"cd1_add_evidence":add_evidence,"cd1_validate":validate_project}
 
@@ -135,22 +194,49 @@ def send(obj):
 
 def main():
     for line in sys.stdin:
+        rid = None
         try:
-            msg = json.loads(line); method = msg.get("method"); rid = msg.get("id")
-            if method == "notifications/initialized": continue
+            msg = json.loads(line)
+        except json.JSONDecodeError:
+            send({"jsonrpc":"2.0","id":None,"error":{"code":-32700,"message":"Parse error"}})
+            continue
+        try:
+            if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0" or not isinstance(msg.get("method"), str):
+                rid = msg.get("id") if isinstance(msg, dict) else None
+                send({"jsonrpc":"2.0","id":rid,"error":{"code":-32600,"message":"Invalid Request"}})
+                continue
+            method = msg["method"]
+            has_id = "id" in msg
+            rid = msg.get("id")
+            if method == "notifications/initialized":
+                continue
             if method == "initialize":
-                send({"jsonrpc":"2.0","id":rid,"result":{"protocolVersion":"2024-11-05","capabilities":{"tools":{"listChanged":False}},"serverInfo":{"name":"parametrix-cd1-local","version":"0.1.0"}}})
-            elif method == "ping": send({"jsonrpc":"2.0","id":rid,"result":{}})
-            elif method == "tools/list": send({"jsonrpc":"2.0","id":rid,"result":{"tools":TOOLS}})
+                if has_id:
+                    send({"jsonrpc":"2.0","id":rid,"result":{"protocolVersion":"2024-11-05","capabilities":{"tools":{"listChanged":False}},"serverInfo":{"name":"parametrix-cd1-local","version":"0.1.0"}}})
+            elif method == "ping":
+                if has_id:
+                    send({"jsonrpc":"2.0","id":rid,"result":{}})
+            elif method == "tools/list":
+                if has_id:
+                    send({"jsonrpc":"2.0","id":rid,"result":{"tools":TOOLS}})
             elif method == "tools/call":
-                params=msg.get("params",{}); name=params.get("name")
-                if name not in HANDLERS: raise ValueError("Ferramenta desconhecida.")
-                result=HANDLERS[name](params.get("arguments") or {})
+                if not has_id:
+                    continue
+                params = msg.get("params") or {}
+                if not isinstance(params, dict):
+                    raise ValueError("Parâmetros de tools/call devem ser um objeto.")
+                name = params.get("name")
+                if name not in HANDLERS:
+                    raise ValueError("Ferramenta desconhecida.")
+                arguments = params.get("arguments") or {}
+                if not isinstance(arguments, dict):
+                    raise ValueError("arguments deve ser um objeto.")
+                result = HANDLERS[name](arguments)
                 send({"jsonrpc":"2.0","id":rid,"result":{"content":[{"type":"text","text":json.dumps(result,ensure_ascii=False)}]}})
-            elif rid is not None:
+            elif has_id:
                 send({"jsonrpc":"2.0","id":rid,"error":{"code":-32601,"message":"Method not found"}})
         except Exception as exc:
-            if 'rid' in locals() and rid is not None:
+            if "has_id" in locals() and has_id:
                 send({"jsonrpc":"2.0","id":rid,"error":{"code":-32000,"message":str(exc)}})
 
 if __name__ == "__main__": main()

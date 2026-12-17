@@ -565,7 +565,7 @@ export interface SessionDeliverable {
 
 export interface McpToolDefinition {
   name: string;
-  category: 'Geometria' | 'CAM' | 'FEA / Otimização' | 'Plugins' | 'Sessão';
+  category: 'Geometria' | 'CAM' | 'FEA / Otimização' | 'Plugins' | 'Sessão' | 'Servidor HTTP' | 'CD1 Geoespacial';
   segments?: ApplicationSegment[];
   description: string;
   inputSchema: Record<string, unknown>;
