@@ -76,6 +76,7 @@ import {
   getRegisteredRagDocs,
   syncQwenProjectRagDataset,
   getLocalQwenStatus,
+  probeLocalQwenHttpEndpoint,
   inspectLocalQwenDiagnostics,
   runLocalQwenInference,
 } from './src/server/localQwenRunner';
@@ -2819,18 +2820,21 @@ ${ragBlock}`;
   });
 
   // Local Qwen GGUF runtime + project RAG dataset endpoints (dataset generation does not fine-tune weights)
-  app.get('/api/local-llm/status', (_req, res) => {
-    return res.json(getLocalQwenStatus());
+  app.get('/api/local-llm/status', async (_req, res) => {
+    const status = getLocalQwenStatus();
+    const httpEndpoint = await probeLocalQwenHttpEndpoint();
+    return res.json({ ...status, httpEndpoint });
   });
 
-  app.get('/api/local-llm/diagnostics', (_req, res) => {
+  app.get('/api/local-llm/diagnostics', async (_req, res) => {
     const diagnostics = inspectLocalQwenDiagnostics();
+    const httpEndpoint = await probeLocalQwenHttpEndpoint();
     sqliteStore.recordVucProof(
       'QWEN_HOST_DIAGNOSTICS',
-      `Diagnóstico runtime Qwen GGUF: ${diagnostics.readiness} (${diagnostics.hostPlatform})`,
-      { readiness: diagnostics.readiness, vucId: diagnostics.vucCertificate.vuc_id }
+      `Diagnóstico runtime Qwen GGUF: ${diagnostics.readiness}; endpoint HTTP ${httpEndpoint.available ? 'disponível' : 'não verificado'} (${diagnostics.hostPlatform})`,
+      { readiness: diagnostics.readiness, httpEndpoint, vucId: diagnostics.vucCertificate.vuc_id }
     );
-    return res.json(diagnostics);
+    return res.json({ ...diagnostics, httpEndpoint });
   });
 
   app.post('/api/local-llm/finetune-rag', (req, res) => {
