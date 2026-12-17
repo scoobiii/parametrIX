@@ -1058,15 +1058,6 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
                                   >
                                     llama.cpp :11435
                                   </button>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      onChangeCustomBaseUrl(prov.id, 'http://127.0.0.1:11435/v1')
-                                    }
-                                    className="px-2 py-0.5 rounded border border-white/15 bg-[#070a0f] text-[10px] font-mono-tabular text-emerald-300 hover:border-emerald-400 cursor-pointer"
-                                  >
-                                    llama.cpp API
-                                  </button>
                                 </div>
                               </div>
                               <input
