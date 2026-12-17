@@ -3941,7 +3941,8 @@ ${ragBlock}`;
         const fallbackModels = safeBaseUrl.includes(':11434')
           ? [providerMeta.defaultModel, 'qwen3:0.6b', 'qwen2.5-coder:0.5b', 'qwen2.5:0.5b']
           : [providerMeta.defaultModel, 'qwen2.5-coder:0.5b', 'qwen3:0.6b'];
-        const candidateModels = [...new Set([...discoveredModels, ...fallbackModels])].slice(0, 4);
+        const qwenDiscoveredModels = discoveredModels.filter((model) => /qwen/i.test(model));
+        const candidateModels = [...new Set([...qwenDiscoveredModels, ...fallbackModels])].slice(0, 4);
         for (const modelCandidate of candidateModels) {
           try {
             const qwenResp = await fetch(`${safeBaseUrl}/chat/completions`, {
