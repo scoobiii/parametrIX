@@ -6172,6 +6172,8 @@ export default function App() {
         history={harnessHistoryByLayer[activeEngineeringArea]}
         activeProjectTitle={partProfile.partName || surface.name}
         serverQwenReady={Boolean(localQwenStatus?.installed)}
+        serverQwenEndpointAvailable={Boolean(localQwenStatus?.httpEndpoint?.available)}
+        serverQwenEndpointLabel={localQwenStatus?.httpEndpoint?.models?.[0] || localQwenStatus?.httpEndpoint?.url || null}
         googleUserEmail={activeGoogleEmail}
         googleAuthBusy={authBusy}
         onSignInGoogle={handleHarnessGoogleSignIn}
