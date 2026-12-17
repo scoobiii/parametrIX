@@ -36,6 +36,9 @@ async function runOnce(agentId: string, baseUrl: string, authToken?: string): Pr
   }
   console.log(`VUC_MISSION_HASH=${report.vucProof.vucHash}`);
   console.log(`TTS_PT_BR=${report.ttsSummaryPtBr}`);
+  if (report.overallStatus !== 'PASS') {
+    process.exitCode = 2;
+  }
 }
 
 async function main(): Promise<void> {

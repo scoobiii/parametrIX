@@ -88,7 +88,7 @@ describe('liveMcpAgents (100% coverage)', () => {
     expect(report.ttsSummaryPtBr).toContain('10 de 10');
   });
 
-  it('covers PASS, UNVERIFIED, FAIL, rejected Ed25519, empty data, and error branches', async () => {
+  it('covers PASS, UNVERIFIED, BLOCKED, FAIL, rejected Ed25519, empty data, and error branches', async () => {
     await expect(
       runLiveMcpAgent({
         agentId: 'invalid-id' as LiveMcpAgentId,
@@ -136,7 +136,7 @@ describe('liveMcpAgents (100% coverage)', () => {
       },
     };
     const camUnv = await runLiveMcpAgent({ agentId: 'agent-cam-plm-auditor', transport: unverifiedTransport });
-    expect(camUnv.overallStatus).toBe('UNVERIFIED');
+    expect(camUnv.overallStatus).toBe('BLOCKED');
     const cd1Unv = await runLiveMcpAgent({ agentId: 'agent-cd1-vision-qfield', transport: unverifiedTransport });
     expect(cd1Unv.overallStatus).toBe('UNVERIFIED');
     const libEmpty = await runLiveMcpAgent({ agentId: 'agent-library-curator', transport: unverifiedTransport });

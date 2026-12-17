@@ -27,6 +27,7 @@ import {
   type LibraryCatalogItem,
   type LibraryCategoryId,
 } from '../kernel/libraryCatalog';
+import { ASTRA_FABLE_DESIGN_BRIEF } from '../kernel/astraFableDoctrine';
 import {
   CERTIFIED_CAD_MODELS,
   loadCertifiedCadModel,
@@ -1631,6 +1632,22 @@ export const LibraryCatalogPanel: React.FC<LibraryCatalogPanelProps> = ({
             </div>
           )}
         </header>
+
+        <section className="rounded-xl border border-violet-400/35 bg-gradient-to-br from-violet-500/10 via-[#111620] to-sky-500/10 p-5 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+            <div>
+              <div className="text-[11px] uppercase tracking-[0.18em] text-violet-300">Novo playbook de projeto</div>
+              <h2 className="font-display text-lg font-bold text-slate-100 mt-1">{ASTRA_FABLE_DESIGN_BRIEF.name}</h2>
+              <p className="text-xs text-slate-300 mt-1 max-w-3xl">{ASTRA_FABLE_DESIGN_BRIEF.objective}</p>
+            </div>
+            <span className="shrink-0 rounded-full border border-amber-300/35 bg-amber-400/10 px-2.5 py-1 text-[10px] text-amber-200">Não é runtime proprietário</span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px] text-slate-300">
+            <div className="rounded-lg bg-black/20 border border-white/8 p-3"><strong className="text-violet-200">Explorar</strong><br />gera alternativas e trade-offs em vez de repetir o preset.</div>
+            <div className="rounded-lg bg-black/20 border border-white/8 p-3"><strong className="text-sky-200">Criticar</strong><br />procura colisões, tolerâncias, normas, custo e evidências ausentes.</div>
+            <div className="rounded-lg bg-black/20 border border-white/8 p-3"><strong className="text-emerald-200">Provar</strong><br />executa métricas e MCP reais; VUC mantém PASS, BLOCKED e UNVERIFIED honestos.</div>
+          </div>
+        </section>
 
         {/* Clean Product Showcase Grid (Tool Editor opens only upon selection) */}
         {filteredItems.length === 0 ? (

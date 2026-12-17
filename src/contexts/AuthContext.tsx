@@ -1,10 +1,14 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import {
+  createUserWithEmailAndPassword,
   GoogleAuthProvider,
   getRedirectResult,
   onAuthStateChanged,
+  sendPasswordResetEmail,
   signInWithPopup,
+  signInWithEmailAndPassword,
   signOut,
+  updateProfile,
   type User,
 } from 'firebase/auth';
 import { auth, googleDriveProvider, googleProvider } from '../firebase';
@@ -40,6 +44,9 @@ interface AuthContextValue {
   authError: string | null;
   authDiagnostic: GoogleAuthDiagnostic | null;
   signInWithGoogle: (role?: EcosystemRole) => Promise<User | null>;
+  signInWithEmail: (email: string, password: string, role?: EcosystemRole) => Promise<User | null>;
+  registerWithEmail: (email: string, password: string, displayName: string, role?: EcosystemRole) => Promise<User | null>;
+  resetEmailPassword: (email: string) => Promise<void>;
   switchGoogleAccount: (role?: EcosystemRole) => Promise<User | null>;
   reuseOrSignInGoogle: (role?: EcosystemRole) => Promise<{
     user: User | null;
@@ -372,6 +379,72 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const finishFirebaseEmailAuth = async (fbUser: User, role: EcosystemRole): Promise<User | null> => {
+    await authenticateFirebaseWithBackend(fbUser, role);
+    await ensureUserProfile(fbUser);
+    return fbUser;
+  };
+
+  const signInWithEmail = async (
+    email: string,
+    password: string,
+    role: EcosystemRole = 'client'
+  ): Promise<User | null> => {
+    setAuthBusy(true);
+    setAuthError(null);
+    setAuthDiagnostic(null);
+    try {
+      const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+      return await finishFirebaseEmailAuth(cred.user, role);
+    } catch (err) {
+      const diag = mapGoogleAuthDiagnostic('Email/senha', err);
+      setAuthDiagnostic(diag);
+      setAuthError(diag.userMessage);
+      throw new Error(diag.userMessage);
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const registerWithEmail = async (
+    email: string,
+    password: string,
+    displayName: string,
+    role: EcosystemRole = 'client'
+  ): Promise<User | null> => {
+    setAuthBusy(true);
+    setAuthError(null);
+    setAuthDiagnostic(null);
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+      const cleanName = displayName.trim();
+      if (cleanName) await updateProfile(cred.user, { displayName: cleanName });
+      return await finishFirebaseEmailAuth(cred.user, role);
+    } catch (err) {
+      const diag = mapGoogleAuthDiagnostic('Email/senha', err);
+      setAuthDiagnostic(diag);
+      setAuthError(diag.userMessage);
+      throw new Error(diag.userMessage);
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const resetEmailPassword = async (email: string): Promise<void> => {
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      await sendPasswordResetEmail(auth, email.trim());
+    } catch (err) {
+      const diag = mapGoogleAuthDiagnostic('Email/senha', err);
+      setAuthDiagnostic(diag);
+      setAuthError(diag.userMessage);
+      throw new Error(diag.userMessage);
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
   const switchGoogleAccount = async (role: EcosystemRole = 'client'): Promise<User | null> => {
     setAuthBusy(true);
     setAuthError(null);
@@ -486,6 +559,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         authError,
         authDiagnostic,
         signInWithGoogle,
+        signInWithEmail,
+        registerWithEmail,
+        resetEmailPassword,
         switchGoogleAccount,
         reuseOrSignInGoogle,
         connectGoogleDrive,
