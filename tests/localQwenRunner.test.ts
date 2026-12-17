@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
   inspectLocalQwenDiagnostics,
+  probeLocalQwenHttpEndpoint,
   resolveLocalQwenPaths,
 } from '../src/server/localQwenRunner';
 
@@ -14,6 +15,51 @@ const makeModel = (root: string, relativePath: string) => {
   fs.truncateSync(target, 100_000_001);
   return target;
 };
+
+describe('localQwenRunner HTTP endpoint discovery', () => {
+  it('discovers the model served by llama-server on the default 11435 port', async () => {
+    const fetcher = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ data: [{ id: 'qwen2.5-coder-0.5b' }] }),
+    }) as Response);
+    const status = await probeLocalQwenHttpEndpoint({
+      fetcher,
+      endpointCandidates: ['http://127.0.0.1:11435/v1'],
+    });
+    expect(status).toMatchObject({
+      available: true,
+      url: 'http://127.0.0.1:11435/v1',
+      models: ['qwen2.5-coder-0.5b'],
+    });
+    expect(fetcher).toHaveBeenCalledWith(
+      'http://127.0.0.1:11435/v1/models',
+      expect.objectContaining({ method: 'GET' }),
+    );
+  });
+
+  it('discovers Ollama models through api/tags when OpenAI models is unavailable', async () => {
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('/models')) return { ok: false, json: async () => ({}) } as Response;
+      return { ok: true, json: async () => ({ models: [{ name: 'qwen2.5-coder:0.5b' }] }) } as Response;
+    });
+    const status = await probeLocalQwenHttpEndpoint({
+      fetcher,
+      endpointCandidates: ['http://127.0.0.1:11434/v1'],
+    });
+    expect(status.available).toBe(true);
+    expect(status.models).toEqual(['qwen2.5-coder:0.5b']);
+  });
+
+  it('keeps an unreachable endpoint unavailable instead of inventing a model', async () => {
+    const status = await probeLocalQwenHttpEndpoint({
+      fetcher: vi.fn(async () => { throw new Error('connection refused'); }),
+      endpointCandidates: ['http://127.0.0.1:11435/v1'],
+    });
+    expect(status.available).toBe(false);
+    expect(status.models).toEqual([]);
+    expect(status.error).toContain('connection refused');
+  });
+});
 
 describe('localQwenRunner model selection and diagnostics', () => {
   let root = '';
