@@ -23,7 +23,7 @@ WebGPU detectado é apenas uma capacidade do navegador. Não significa que os pe
 
 ## Qwen GGUF no Debian/proot
 
-O endpoint local padrão do GUI é `http://127.0.0.1:11435/v1` (llama-server). `http://127.0.0.1:8080/v1` permanece como alternativa; Ollama usa `http://127.0.0.1:11434/v1`. O Harness consulta `/models` para descobrir o identificador servido e tenta esse modelo antes dos fallbacks. A descoberta não certifica inferência: somente uma resposta não vazia marca `upstreamUsed=true`.
+O endpoint local padrão do GUI é `http://127.0.0.1:11435/v1` (llama-server); `QWEN_BASE_URL` pode sobrescrever o padrão, e `QWEN_API_KEY` só é necessário para provedores remotos que exigem chave. `http://127.0.0.1:8080/v1` permanece como alternativa; Ollama usa `http://127.0.0.1:11434/v1`. O Harness consulta `/models` para descobrir o identificador servido e tenta esse modelo antes dos fallbacks. A descoberta não certifica inferência: somente uma resposta não vazia marca `upstreamUsed=true`.
 
 O runtime ParametrIX deve permanecer no Debian/proot, conforme a regra **Termux controla; Debian executa; Android compartilha arquivos**.
 
