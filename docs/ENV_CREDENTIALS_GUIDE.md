@@ -68,4 +68,4 @@ Por padrão, **nenhuma chave é obrigatória** para rodar o ParametrIX: o **Harn
 
 ## 4. Verificação do Runtime Local Qwen GGUF (Zero-Key)
 
-No painel **Ecossistema → Compute (20%)**, o **Diagnóstico Automático Qwen GGUF** inspeciona `GET /api/local-llm/diagnostics` em tempo real (arquitetura ARM64/x64, Node >=24.15.0, Debian/proot, binários `llama-completion`/`llama-cli`/`llama-server`/`ollama`, pesos `.gguf`, RAG JSONL + playbook `-ctk q8_0 -ctv q8_0 --flash-attn`) e gera os comandos exatos de instalação para o seu host.
+No painel **Ecossistema → Compute (20%)**, o **Diagnóstico Automático Qwen GGUF** inspeciona `GET /api/local-llm/diagnostics` em tempo real (arquitetura ARM64/x64, Node >=24.15.0, Debian/proot, binários `llama-completion`/`llama-cli`/`llama-server`/`ollama`, pesos `.gguf`, RAG JSONL + playbook `-ctk q8_0 -ctv q8_0 --flash-attn`) e testa também os endpoints locais `:11435`, `:8080` e Ollama `:11434`, exibindo os modelos anunciados. Endpoint/model listados significam disponibilidade HTTP, não inferência executada; a UI só confirma Qwen após uma resposta não vazia do backend.
