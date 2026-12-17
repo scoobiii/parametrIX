@@ -449,9 +449,13 @@ export function inspectLocalQwenDiagnostics(
   const activeModel = qwen06bPath || coderPath || instructPath || QWEN_3_06B_GGUF_REL_PATH;
   const commandPreview = llamaServer && activeBin === llamaServer
     ? `${activeBin} -m ${activeModel} --host 127.0.0.1 --port 11435 ${recommendedFlags.join(' ')}`
-    : `${activeBin} -m ${activeModel} ${recommendedFlags.join(' ')}`;
+    : hasLlamaBinary
+      ? `${activeBin} -m ${activeModel} ${recommendedFlags.join(' ')}`
+      : ollamaPath
+        ? `OLLAMA_HOST=127.0.0.1:11434 ${ollamaPath} serve`
+        : `${activeBin} -m ${activeModel} ${recommendedFlags.join(' ')}`;
 
-  const hasBin = hasLlamaBinary;
+  const hasBin = hasLlamaBinary || Boolean(ollamaPath);
   const hasWeights = Boolean(qwen06bPath || coderPath || instructPath);
   const readiness: LocalQwenDiagnosticsReport['readiness'] = !nodeValid
     ? 'unsupported-node'
@@ -467,10 +471,10 @@ export function inspectLocalQwenDiagnostics(
       : readiness === 'unsupported-node'
         ? `Node ${nodeVersion} abaixo do requisito do projeto (>=24.15.0). Use o runtime suportado dentro do Debian/proot.`
         : readiness === 'missing-binary'
-          ? ollamaPath
-            ? 'Ollama está instalado, mas endpoint/modelo não foram verificados. Inicie o servidor local e teste o backend Qwen pelo Harness.'
-            : 'Binário llama.cpp CLI/server não encontrado no host; use o script de instalação abaixo ou o Harness determinístico.'
-          : 'Binário detectado, porém pesos .gguf (>=100 MB) ainda não baixados no diretório models/qwen.';
+          ? 'Binário llama.cpp CLI/server e Ollama não encontrados no host; use o script de instalação abaixo ou o Harness determinístico.'
+          : ollamaPath && !hasLlamaBinary
+            ? 'Ollama CLI detectado; pesos GGUF do ParametrIX ausentes. A disponibilidade de um modelo Ollama é verificada separadamente pelo endpoint HTTP.'
+            : 'Binário detectado, porém pesos .gguf (>=100 MB) ainda não baixados no diretório models/qwen.';
 
   const setupInstructions = {
     termuxProotDebian:
