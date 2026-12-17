@@ -36,6 +36,74 @@ export interface LocalQwenRuntimeStatus {
   ragExamplesCount: number;
   ragDatasetSha256: string;
   ready: boolean;
+  httpEndpoint?: LocalQwenHttpEndpointStatus;
+}
+
+export interface LocalQwenHttpEndpointStatus {
+  available: boolean;
+  url: string | null;
+  models: string[];
+  checkedAt: string;
+  error?: string;
+}
+
+export async function probeLocalQwenHttpEndpoint(options: {
+  fetcher?: typeof fetch;
+  endpointCandidates?: string[];
+} = {}): Promise<LocalQwenHttpEndpointStatus> {
+  const fetcher = options.fetcher ?? fetch;
+  const configured = process.env.QWEN_BASE_URL?.trim();
+  const candidates = options.endpointCandidates ?? [
+    ...(configured ? [configured] : []),
+    'http://127.0.0.1:11435/v1',
+    'http://127.0.0.1:8080/v1',
+    'http://127.0.0.1:11434/v1',
+  ];
+  let lastError = 'Nenhum endpoint local publicou um modelo Qwen.';
+
+  for (const candidate of [...new Set(candidates)]) {
+    const baseUrl = candidate.replace(/\\/+$/, '').endsWith('/v1')
+      ? candidate.replace(/\\/+$/, '')
+      : `${candidate.replace(/\\/+$/, '')}/v1`;
+    try {
+      const response = await fetcher(`${baseUrl}/models`, {
+        method: 'GET',
+        signal: AbortSignal.timeout(1500),
+      });
+      if (response.ok) {
+        const payload = (await response.json()) as {
+          data?: { id?: string }[];
+          models?: { name?: string }[];
+        };
+        const models = [
+          ...(payload.data || []).map((model) => model.id || ''),
+          ...(payload.models || []).map((model) => model.name || ''),
+        ].map((model) => model.trim()).filter(Boolean);
+        if (models.length) {
+          return { available: true, url: baseUrl, models, checkedAt: new Date().toISOString() };
+        }
+      }
+
+      if (new URL(baseUrl).port === '11434') {
+        const tagsResponse = await fetcher(`${new URL(baseUrl).origin}/api/tags`, {
+          method: 'GET',
+          signal: AbortSignal.timeout(1500),
+        });
+        if (tagsResponse.ok) {
+          const tags = (await tagsResponse.json()) as { models?: { name?: string }[] };
+          const models = (tags.models || []).map((model) => model.name || '').filter(Boolean);
+          if (models.length) {
+            return { available: true, url: baseUrl, models, checkedAt: new Date().toISOString() };
+          }
+        }
+      }
+      lastError = `Endpoint ${baseUrl} não listou modelos.`;
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : String(error);
+    }
+  }
+
+  return { available: false, url: null, models: [], checkedAt: new Date().toISOString(), error: lastError };
 }
 
 export interface LocalQwenInferResult {
