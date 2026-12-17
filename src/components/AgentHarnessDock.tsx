@@ -975,7 +975,7 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
                                 >
                                   {localQwenStatus?.installed
                                     ? `GGUF CLI OK (${Math.round((localQwenStatus.modelSizeBytes || 0) / (1024 * 1024))} MB)`
-                                    : 'Localhost :8080/:11434'}
+                                    : 'llama.cpp :11435'}
                                 </span>
                               ) : (
                                 <span
@@ -1046,26 +1046,26 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
                             <div className="pt-1 space-y-2">
                               <div className="flex flex-wrap items-center justify-between gap-1.5">
                                 <label className="block text-[10px] text-slate-400">
-                                  Endpoint Localhost llama.cpp / Ollama
+                                  Endpoint local llama.cpp server
                                 </label>
                                 <div className="flex items-center gap-1">
                                   <button
                                     type="button"
                                     onClick={() =>
-                                      onChangeCustomBaseUrl(prov.id, 'http://127.0.0.1:8080/v1')
+                                      onChangeCustomBaseUrl(prov.id, 'http://127.0.0.1:11435/v1')
                                     }
                                     className="px-2 py-0.5 rounded border border-white/15 bg-[#070a0f] text-[10px] font-mono-tabular text-sky-300 hover:border-sky-400 cursor-pointer"
                                   >
-                                    llama.cpp :8080
+                                    llama.cpp :11435
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() =>
-                                      onChangeCustomBaseUrl(prov.id, 'http://127.0.0.1:11434/v1')
+                                      onChangeCustomBaseUrl(prov.id, 'http://127.0.0.1:11435/v1')
                                     }
                                     className="px-2 py-0.5 rounded border border-white/15 bg-[#070a0f] text-[10px] font-mono-tabular text-emerald-300 hover:border-emerald-400 cursor-pointer"
                                   >
-                                    Ollama :11434
+                                    llama.cpp API
                                   </button>
                                 </div>
                               </div>
