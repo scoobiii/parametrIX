@@ -9,7 +9,7 @@ const headers = { 'content-type': 'application/json' };
 let calls = 0;
 let errors = 0;
 
-function rpc(id: number, method: string, params?: unknown) {
+function rpc(id: number | undefined, method: string, params?: unknown) {
   return JSON.stringify({ jsonrpc: '2.0', id, method, ...(params === undefined ? {} : { params }) });
 }
 
@@ -32,7 +32,7 @@ function check(condition: unknown, message: string) {
   }
 }
 
-async function mcp(id: number, method: string, params?: unknown, extra = {}) {
+async function mcp(id: number | undefined, method: string, params?: unknown, extra = {}) {
   const result = await post('/api/mcp', rpc(id, method, params), extra);
   calls++;
   return result;
@@ -66,10 +66,10 @@ async function runRest() {
 async function runMcp() {
   const initialized = await mcp(1, 'initialize');
   check(initialized.response.status === 200 && initialized.json.result?.protocolVersion === '2024-11-05', 'initialize failed');
-  for (const [id, method] of [[2, 'ping'], [3, 'notifications/initialized']] as const) {
-    const result = await mcp(id, method);
-    check(result.response.status === 200 && result.json.result !== undefined, `${method} failed`);
-  }
+  const ping = await mcp(2, 'ping');
+  check(ping.response.status === 200 && ping.json.result !== undefined, 'ping failed');
+  const initializedNotification = await mcp(undefined, 'notifications/initialized');
+  check(initializedNotification.response.status === 202 && initializedNotification.text === '', 'notifications/initialized must be a 202 notification without a JSON-RPC response');
   const listed = await mcp(4, 'tools/list');
   const tools = listed.json.result?.tools;
   check(listed.response.status === 200 && Array.isArray(tools) && tools.length > 0, 'tools/list failed');
