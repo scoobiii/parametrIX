@@ -40,6 +40,8 @@ export interface MobileNeuralProbeInput {
   deviceMemoryGb?: number;
   viewportWidthPx?: number;
   serverGgufInstalled?: boolean;
+  serverHttpEndpointAvailable?: boolean;
+  serverHttpModel?: string | null;
 }
 
 export interface MobileNeuralCapabilityReport {
@@ -49,7 +51,8 @@ export interface MobileNeuralCapabilityReport {
   deviceMemoryGb: number;
   isMobileViewport: boolean;
   serverGgufInstalled: boolean;
-  recommendedRuntime: 'server-llama-cpp' | 'embedded-simpletool-rag';
+  serverHttpEndpointAvailable: boolean;
+  recommendedRuntime: 'server-llama-cpp' | 'server-http-qwen' | 'embedded-simpletool-rag';
   weightsLoadedInBrowser: boolean;
   capabilitySummary: string;
 }
@@ -72,15 +75,20 @@ export function probeMobileNeuralCapability(
   const deviceMemoryGb = Math.max(1, input.deviceMemoryGb ?? nav?.deviceMemory ?? 4);
   const isMobileViewport = (input.viewportWidthPx ?? winWidth) < 1024;
   const serverGgufInstalled = Boolean(input.serverGgufInstalled);
+  const serverHttpEndpointAvailable = Boolean(input.serverHttpEndpointAvailable);
 
   const recommendedRuntime: MobileNeuralCapabilityReport['recommendedRuntime'] = serverGgufInstalled
     ? 'server-llama-cpp'
-    : 'embedded-simpletool-rag';
+    : serverHttpEndpointAvailable
+      ? 'server-http-qwen'
+      : 'embedded-simpletool-rag';
 
   const capabilitySummary =
     recommendedRuntime === 'server-llama-cpp'
-      ? `Qwen3 0.6B GGUF detectado no host; inferência local via llama.cpp disponível (${cpuCores}c · RAM ${deviceMemoryGb}GB).`
-      : `Harness determinístico SimpleTool + Super-RAG (${cpuCores}c · ${deviceMemoryGb}GB); pesos Qwen GGUF não carregados. WebGPU detectado: ${hasWebGpu ? 'sim, mas sem backend de inferência WebGPU' : 'não'}.`;
+      ? `Qwen GGUF e llama.cpp CLI detectados no host (${cpuCores}c · RAM ${deviceMemoryGb}GB).`
+      : recommendedRuntime === 'server-http-qwen'
+        ? `Endpoint Qwen HTTP ativo; modelo anunciado: ${input.serverHttpModel || 'não informado'}. Inferência só é confirmada após resposta válida do modelo.`
+        : `Harness determinístico SimpleTool + Super-RAG (${cpuCores}c · ${deviceMemoryGb}GB); sem pesos/backend Qwen ativos. WebGPU detectado: ${hasWebGpu ? 'sim, mas sem backend de inferência WebGPU' : 'não'}.`;
 
   return {
     modelId: QWEN_06B_NATIVE_MODEL.id,
@@ -89,6 +97,7 @@ export function probeMobileNeuralCapability(
     deviceMemoryGb,
     isMobileViewport,
     serverGgufInstalled,
+    serverHttpEndpointAvailable,
     recommendedRuntime,
     weightsLoadedInBrowser: false,
     capabilitySummary,
