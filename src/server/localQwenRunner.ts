@@ -47,10 +47,16 @@ export interface LocalQwenHttpEndpointStatus {
   error?: string;
 }
 
+let cachedLocalQwenEndpoint: { expiresAt: number; status: LocalQwenHttpEndpointStatus } | null = null;
+
 export async function probeLocalQwenHttpEndpoint(options: {
   fetcher?: typeof fetch;
   endpointCandidates?: string[];
 } = {}): Promise<LocalQwenHttpEndpointStatus> {
+  const useCache = !options.fetcher && !options.endpointCandidates;
+  if (useCache && cachedLocalQwenEndpoint && cachedLocalQwenEndpoint.expiresAt > Date.now()) {
+    return cachedLocalQwenEndpoint.status;
+  }
   const fetcher = options.fetcher ?? fetch;
   const configured = process.env.QWEN_BASE_URL?.trim();
   const candidates = (options.endpointCandidates ?? [
@@ -91,7 +97,9 @@ export async function probeLocalQwenHttpEndpoint(options: {
           ...(payload.models || []).map((model) => model.name || ''),
         ].map((model) => model.trim()).filter(Boolean);
         if (models.length) {
-          return { available: true, url: baseUrl, models, checkedAt: new Date().toISOString() };
+          const status = { available: true, url: baseUrl, models, checkedAt: new Date().toISOString() };
+          if (useCache) cachedLocalQwenEndpoint = { expiresAt: Date.now() + 15_000, status };
+          return status;
         }
       }
 
@@ -105,7 +113,9 @@ export async function probeLocalQwenHttpEndpoint(options: {
           const tags = (await tagsResponse.json()) as { models?: { name?: string }[] };
           const models = (tags.models || []).map((model) => model.name || '').filter(Boolean);
           if (models.length) {
-            return { available: true, url: baseUrl, models, checkedAt: new Date().toISOString() };
+            const status = { available: true, url: baseUrl, models, checkedAt: new Date().toISOString() };
+            if (useCache) cachedLocalQwenEndpoint = { expiresAt: Date.now() + 15_000, status };
+            return status;
           }
         }
       }
@@ -115,7 +125,9 @@ export async function probeLocalQwenHttpEndpoint(options: {
     }
   }
 
-  return { available: false, url: null, models: [], checkedAt: new Date().toISOString(), error: lastError };
+  const status = { available: false, url: null, models: [], checkedAt: new Date().toISOString(), error: lastError };
+  if (useCache) cachedLocalQwenEndpoint = { expiresAt: Date.now() + 5_000, status };
+  return status;
 }
 
 export interface LocalQwenInferResult {
