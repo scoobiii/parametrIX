@@ -75,6 +75,7 @@ export interface AgentHarnessDockProps {
     ready: boolean;
     modelId?: string;
     modelSizeBytes?: number;
+    httpEndpoint?: { available: boolean; url: string | null; models: string[]; checkedAt: string; error?: string };
   } | null;
   onSyncQwenRag?: () => Promise<string>;
   // PersonaPlex Full-Duplex (Voice + Video + Text) + 3-Tier GPU Router
