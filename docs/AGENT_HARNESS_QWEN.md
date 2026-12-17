@@ -41,14 +41,14 @@ MODEL_VARIANT=coder npm run llm:install-qwen
 MODEL_VARIANT=instruct npm run llm:install-qwen
 ```
 
-O runner escolhe a variante solicitada pelo perfil especialista quando ela existe. Se não existir, pode usar um GGUF alternativo instalado; o campo `modelVariant`, o modelo no VUC e `modelUsed` devem identificar o arquivo realmente executado, não apenas a preferência do especialista.
+O script instala também `llama-server` e imprime o comando para iniciá-lo em `127.0.0.1:11435`; mantenha esse processo dentro do Debian/proot. O runner escolhe a variante solicitada pelo perfil especialista quando ela existe. Se não existir, pode usar um GGUF alternativo instalado; o campo `modelVariant`, o modelo no VUC e `modelUsed` devem identificar o arquivo realmente executado, não apenas a preferência do especialista.
 
 O endpoint Harness é `POST /api/harness/run`. O Harness monta a trajetória e o contexto primeiro; o Qwen local é invocado apenas quando o usuário seleciona o backend Qwen e o runtime local está disponível. Sem binário/pesos/endpoint, a UI deve mostrar configuração necessária ou falha e não declarar inferência neural executada.
 
 ## Contrato de evidência
 
 - `upstreamUsed=true` somente após resposta válida do backend Qwen.
-- `qwenLocalBackend` identifica `llama-cpp-cli`, `local-http` ou `setup-needed`.
+- `qwenLocalBackend` identifica `llama-cpp-cli`, `local-http`, `ollama-local-http` ou `setup-needed`.
 - A trajetória deve registrar inferência real, falha ou dependência ausente.
 - O modo embarcado declara `executionMode=deterministic-harness` e `llmInferenceExecuted=false`.
 - VUC deve identificar a variante GGUF realmente executada e a proveniência RAG.
@@ -59,7 +59,7 @@ O endpoint Harness é `POST /api/harness/run`. O Harness monta a trajetória e o
 A UI do AgentHarnessDock e do MobileCadAssistantSheet deve mostrar um estado explícito: Harness determinístico sem inferência neural; Qwen com inferência executada e modelo usado; ou Qwen não executado com motivo/erro. O painel MCP descobre o catálogo HTTP, diferencia ferramentas CD1 e executa chamadas remotas pelo gateway real.
 
 1. A UI distingue Harness determinístico, Qwen GGUF local e provedores remotos.
-2. O diagnóstico identifica Node >=24.15.0, binário llama.cpp, cada variante GGUF e RAG.
+2. O diagnóstico identifica Node >=24.15.0, binário llama.cpp, cada variante GGUF, RAG e endpoints HTTP locais em :11435/:8080/:11434.
 3. O runner respeita a variante solicitada e reporta o modelo efetivamente executado.
 4. Sem pesos ou backend, nenhuma inferência Qwen é anunciada como executada.
 5. Testes cobrem seleção de variante, fallback, diagnóstico e estados da interface.
