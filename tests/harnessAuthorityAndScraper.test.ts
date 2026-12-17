@@ -43,6 +43,12 @@ describe('Harness Authority Guard & Hallucination Audit Registry', () => {
     expect(gcIntent.wantsChooseBest).toBe(true);
     expect(gcIntent.searchQuery).toContain('rockshox');
 
+    const naturalLanguageIntent = detectExternalCadScrapeIntent(
+      'e baixe abra suspa rockshox site'
+    );
+    expect(naturalLanguageIntent.searchQuery).toBe('rockshox suspension fork');
+    expect(naturalLanguageIntent.searchQuery).not.toMatch(/baixe|abra|site|suspa/);
+
     const gcFallbackQuery = detectExternalCadScrapeIntent('grabcad');
     expect(gcFallbackQuery.wantsScrape).toBe(true);
     expect(gcFallbackQuery.searchQuery).toBe('rockshox suspension fork');
@@ -395,6 +401,51 @@ describe('External GrabCAD & DuckDuckGo CAD Scraper', () => {
     expect(trace.candidates).toHaveLength(2);
     expect(trace.chosenCandidate?.selected).toBe(true);
     expect(trace.blockedByRemoteAuth).toBe(false);
+  });
+
+  it('does not select unrelated SUSPA gas springs as a RockShox suspension fork', async () => {
+    const noopJson = async () => ({});
+    const trace = await scrapeExternalCadCatalog({
+      query: 'rockshox suspension fork',
+      maxCandidates: 2,
+      fetcher: async (url) => {
+        if (url.startsWith('https://grabcad.com/library?')) {
+          return { ok: false, status: 403, json: noopJson, text: async () => 'Cloudflare' };
+        }
+        return {
+          ok: true, status: 200, json: noopJson,
+          text: async () =>
+            '<a href="https://grabcad.com/library/lockable-gas-spring-suspa-1">Lockable Gas Spring Suspa</a>' +
+            '<a href="https://grabcad.com/library/suspa-suflexside-release-head-1">Suspa SuflexSide Release Head</a>',
+        };
+      },
+    });
+    expect(trace.provenance).toBe('live-duckduckgo-index');
+    expect(trace.candidates).toHaveLength(2);
+    expect(trace.chosenCandidate).toBeNull();
+    expect(trace.candidates.every((candidate) => !candidate.selected)).toBe(true);
+    expect(trace.diagnosticSummary).toContain('Nenhum candidato passou');
+  });
+
+  it('requires the requested RockShox BoXXer identity before selecting a GrabCAD candidate', async () => {
+    const noopJson = async () => ({});
+    const trace = await scrapeExternalCadCatalog({
+      query: 'rockshox boxxer suspension fork',
+      maxCandidates: 2,
+      fetcher: async (url) => {
+        if (url.startsWith('https://grabcad.com/library?')) {
+          return { ok: false, status: 403, json: noopJson, text: async () => 'Cloudflare' };
+        }
+        return {
+          ok: true, status: 200, json: noopJson,
+          text: async () =>
+            '<a href="https://grabcad.com/library/fox-40-downhill-fork-1">Fox 40 Downhill Fork</a>' +
+            '<a href="https://grabcad.com/library/rockshox-boxxer-ultimate-275-2">RockShox BoXXer Ultimate 27.5 Fork</a>',
+        };
+      },
+    });
+    expect(trace.chosenCandidate?.title).toContain('RockShox BoXXer');
+    expect(trace.candidates.filter((candidate) => candidate.selected)).toHaveLength(1);
   });
 
   it('cascades to DuckDuckGo HTML index when GrabCAD challenges with 403/Cloudflare, and handles explicit URLs + fallback', async () => {

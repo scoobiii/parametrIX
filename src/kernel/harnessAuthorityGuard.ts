@@ -202,13 +202,16 @@ export function detectExternalCadScrapeIntent(prompt: string): ExternalScrapeInt
   const stripped = norm
     .replace(/https?:\/\/[^\s"'<>]+/gi, ' ')
     .replace(
-      /\b(no|na|do|da|de|em|para|por|um|uma|o|a|os|as|que|com|grabcad|grab|cad|cada|liste|listar|escolha|melhor|top|referencia|importe|importar|entregue|entregar|raspe|raspar|busca|buscar|modelo|modelos)\b/g,
+      /\b(no|na|do|da|de|em|para|por|um|uma|o|a|os|as|que|com|e|grabcad|grab|cad|cada|liste|listar|escolha|melhor|top|referencia|importe|importar|entregue|entregar|raspe|raspar|busca|buscar|modelo|modelos|baixe|baixar|baixei|abra|abrir|site|suspa)\b/g,
       ' '
     )
     .replace(/\s+/g, ' ')
     .trim();
 
-  const searchQuery = stripped || (mentionsGrabcad ? 'rockshox suspension fork' : clean.slice(0, 80));
+  const normalizedQuery = stripped || (mentionsGrabcad ? 'rockshox suspension fork' : clean.slice(0, 80));
+  const searchQuery = /\brockshox\b/.test(normalizedQuery) && !/\b(fork|suspension|suspens|garfo)\b/.test(normalizedQuery)
+    ? normalizedQuery + ' suspension fork'
+    : normalizedQuery;
 
   return {
     wantsScrape,

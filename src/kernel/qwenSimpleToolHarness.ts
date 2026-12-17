@@ -215,14 +215,14 @@ export const HARNESS_OPTIONAL_API_PROVIDERS: {
 }[] = [
   {
     id: 'local-llm',
-    label: 'Qwen 0.6B Nativo + SimpleTool (App Offline)',
+    label: 'SimpleTool + Super-RAG Embarcado (offline; sem inferência GGUF)',
     envVarName: '',
     defaultBaseUrl: 'embedded://qwen3-0.6b-simpletool',
     defaultModel: 'qwen3-0.6b-simpletool-v1',
     kind: 'embedded',
     category: 'qwen-local',
     description:
-      'Motor nativo no app com Qwen 0.6B SimpleTool + Super-RAG local determinístico, troca dinâmica de projeto e prova formal VUC sem chave externa.',
+      'Fallback embarcado determinístico com SimpleTool + Super-RAG, troca dinâmica de projeto e hash VUC. Não carrega pesos Qwen nem executa inferência neural.',
   },
   {
     id: 'qwen',

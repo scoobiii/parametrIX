@@ -275,7 +275,7 @@ export const AgentHarnessDock: React.FC<AgentHarnessDockProps> = ({
           >
             <Cpu className="w-3 h-3 shrink-0" />
             {currentEngineMeta.id === 'local-llm'
-              ? 'Qwen 0.6B Nativo + VUC'
+              ? 'SimpleTool offline · sem inferência GGUF'
               : currentEngineMeta.id === 'qwen'
                 ? `Qwen Local${localQwenStatus?.installed ? ' (GGUF CLI)' : ' (:11435)'}`
                 : currentEngineMeta.id === 'gemini'
