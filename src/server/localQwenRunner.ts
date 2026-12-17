@@ -130,6 +130,99 @@ export async function probeLocalQwenHttpEndpoint(options: {
   return status;
 }
 
+export interface OpenAiCompatibleQwenInferenceResult {
+  reply: string;
+  modelUsed: string;
+  endpoint: string;
+  durationMs: number;
+}
+
+export async function runOpenAiCompatibleQwenInference(params: {
+  endpoint: string;
+  systemPrompt: string;
+  userPrompt: string;
+  modelCandidates?: string[];
+  apiKey?: string;
+  fetcher?: typeof fetch;
+  timeoutMs?: number;
+}): Promise<OpenAiCompatibleQwenInferenceResult> {
+  const startedAt = Date.now();
+  const fetcher = params.fetcher ?? fetch;
+  const baseUrl = params.endpoint.replace(/\\/+$/, '').endsWith('/v1')
+    ? params.endpoint.replace(/\\/+$/, '')
+    : `${params.endpoint.replace(/\\/+$/, '')}/v1`;
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (params.apiKey) headers.Authorization = `Bearer ${params.apiKey}`;
+
+  let discoveredModels: string[] = [];
+  try {
+    const modelsResponse = await fetcher(`${baseUrl}/models`, {
+      method: 'GET',
+      headers,
+      signal: AbortSignal.timeout(1500),
+    });
+    if (modelsResponse.ok) {
+      const payload = (await modelsResponse.json()) as { data?: { id?: string }[]; models?: { name?: string }[] };
+      discoveredModels = [
+        ...(payload.data || []).map((model) => model.id || ''),
+        ...(payload.models || []).map((model) => model.name || ''),
+      ].map((model) => model.trim()).filter(Boolean);
+    }
+  } catch {
+    // Some compatible servers omit /models; use configured model candidates.
+  }
+
+  const candidates = [...new Set([
+    ...discoveredModels,
+    ...(params.modelCandidates || []),
+    'qwen2.5-coder:0.5b',
+    'qwen3:0.6b',
+  ])].slice(0, 4);
+  let lastError = 'Nenhum modelo Qwen respondeu ao endpoint compatível com OpenAI.';
+
+  for (const model of candidates) {
+    try {
+      const response = await fetcher(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers,
+        signal: AbortSignal.timeout(params.timeoutMs ?? 8000),
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: 'system', content: params.systemPrompt },
+            { role: 'user', content: params.userPrompt },
+          ],
+          temperature: 0.2,
+          max_tokens: 768,
+        }),
+      });
+      if (!response.ok) {
+        lastError = `Qwen HTTP ${response.status} para o modelo ${model}.`;
+        continue;
+      }
+      const payload = (await response.json()) as {
+        model?: string;
+        choices?: { message?: { content?: string } }[];
+      };
+      const reply = payload.choices?.[0]?.message?.content?.trim();
+      if (!reply) {
+        lastError = `Modelo ${model} retornou conteúdo vazio.`;
+        continue;
+      }
+      return {
+        reply,
+        modelUsed: payload.model?.trim() || model,
+        endpoint: baseUrl,
+        durationMs: Math.max(1, Date.now() - startedAt),
+      };
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : String(error);
+    }
+  }
+
+  throw new Error(lastError);
+}
+
 export interface LocalQwenInferResult {
   reply: string;
   modelUsed: string;
