@@ -1304,7 +1304,7 @@ async function startServer() {
       {
         method: 'GET',
         path: '/api/harness/status',
-        purpose: 'Telemetria do motor Qwen 0.6B Nativo + SimpleTool Harness e provedores configurados.',
+        purpose: 'Telemetria do SimpleTool/RAG embarcado e dos provedores LLM; inferência Qwen GGUF é reportada separadamente quando ativa.',
       },
       {
         method: 'POST',
