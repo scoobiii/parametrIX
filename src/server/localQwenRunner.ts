@@ -96,8 +96,9 @@ export async function probeLocalQwenHttpEndpoint(options: {
           ...(payload.data || []).map((model) => model.id || ''),
           ...(payload.models || []).map((model) => model.name || ''),
         ].map((model) => model.trim()).filter(Boolean);
-        if (models.length) {
-          const status = { available: true, url: baseUrl, models, checkedAt: new Date().toISOString() };
+        const qwenModels = models.filter((model) => /qwen/i.test(model));
+        if (qwenModels.length) {
+          const status = { available: true, url: baseUrl, models: qwenModels, checkedAt: new Date().toISOString() };
           if (useCache) cachedLocalQwenEndpoint = { expiresAt: Date.now() + 15_000, status };
           return status;
         }
@@ -112,8 +113,9 @@ export async function probeLocalQwenHttpEndpoint(options: {
         if (tagsResponse.ok) {
           const tags = (await tagsResponse.json()) as { models?: { name?: string }[] };
           const models = (tags.models || []).map((model) => model.name || '').filter(Boolean);
-          if (models.length) {
-            const status = { available: true, url: baseUrl, models, checkedAt: new Date().toISOString() };
+          const qwenModels = models.filter((model) => /qwen/i.test(model));
+          if (qwenModels.length) {
+            const status = { available: true, url: baseUrl, models: qwenModels, checkedAt: new Date().toISOString() };
             if (useCache) cachedLocalQwenEndpoint = { expiresAt: Date.now() + 15_000, status };
             return status;
           }
@@ -172,9 +174,12 @@ export async function runOpenAiCompatibleQwenInference(params: {
     // Some compatible servers omit /models; use configured model candidates.
   }
 
+  const requestedModels = params.modelCandidates || [];
+  const relevantDiscoveredModels = discoveredModels.filter((model) => /qwen/i.test(model));
   const candidates = [...new Set([
-    ...discoveredModels,
-    ...(params.modelCandidates || []),
+    ...relevantDiscoveredModels.filter((model) => requestedModels.includes(model)),
+    ...requestedModels,
+    ...relevantDiscoveredModels,
     'qwen2.5-coder:0.5b',
     'qwen3:0.6b',
   ])].slice(0, 4);
