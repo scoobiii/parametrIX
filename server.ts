@@ -3028,7 +3028,7 @@ ${ragBlock}`;
             true
           );
           const ragContext = searchRes.hits.slice(0, 6)
-            .map((hit) => `[${hit.id}] ${hit.content.slice(0, 900)}`)
+            .map((hit) => `[${hit.id}] ${hit.snippet.slice(0, 900)}`)
             .join('\n\n');
           const httpInference = await runOpenAiCompatibleQwenInference({
             endpoint: qwenEndpoint,
