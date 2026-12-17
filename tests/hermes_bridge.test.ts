@@ -560,7 +560,7 @@ describe('Hermes Bridge + WebSocket MCP Relay + Search Engine + Public CAD URL +
     }
   });
 
-  it('probes host runtime across ready, Termux/proot-Debian, Ollama fallback, missing binary/weights, and Node < 22', () => {
+  it('probes host runtime across ready, Termux/proot-Debian, Ollama fallback, missing binary/weights, and Node < 24.15', () => {
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'parametrix-diag-'));
     try {
       const binDir = path.join(tmpRoot, 'models', 'llama-bin');
@@ -579,7 +579,7 @@ describe('Hermes Bridge + WebSocket MCP Relay + Search Engine + Public CAD URL +
       const readyDiag = inspectLocalQwenDiagnostics(tmpRoot, {
         platform: 'linux',
         arch: 'arm64',
-        nodeVersion: 'v22.14.0',
+        nodeVersion: 'v24.22.3',
         cpuCount: 8,
         totalMemBytes: 8 * 1024 ** 3,
         freeMemBytes: 3.5 * 1024 ** 3,
@@ -597,7 +597,7 @@ describe('Hermes Bridge + WebSocket MCP Relay + Search Engine + Public CAD URL +
       expect(verifyFormalVucCertificate(readyDiag.vucCertificate).valid).toBe(true);
 
       const oldNodeDiag = inspectLocalQwenDiagnostics(tmpRoot, {
-        nodeVersion: 'v20.11.0',
+        nodeVersion: 'v24.14.9',
         cpuCount: 2,
         freeMemBytes: 1.0 * 1024 ** 3,
       });
@@ -605,7 +605,7 @@ describe('Hermes Bridge + WebSocket MCP Relay + Search Engine + Public CAD URL +
       expect(oldNodeDiag.optimizationPlaybook.mlock).toBe(false);
 
       const missingBinDiag = inspectLocalQwenDiagnostics(tmpRoot, {
-        nodeVersion: 'v24.1.0',
+        nodeVersion: 'v24.22.3',
         existsSync: () => false,
         ollamaPath: null,
       });
