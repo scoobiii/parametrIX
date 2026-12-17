@@ -23,6 +23,7 @@ import {
 import {
   executeExternalCalculixDeck,
   probeExternalEngineeringToolchain,
+  readFrdMaxDisplacement,
 } from '../src/server/externalSolverBridge';
 import { evaluateCamCertification } from '../src/kernel/camCertification';
 import { CAM_TOOLS, generateCamToolpath } from '../src/kernel/camRobotics';
@@ -634,12 +635,49 @@ describe('PLM RBAC, Variantes, Gêmeo Virtual, Decks CalculiX/CAMotics & Toolcha
 
       // Place a tiny POSIX stub 'ccx' exiting 0 then exiting 2 in tmpBin to test real sandbox spawn branches
       const ccxStub = path.join(tmpBin, 'ccx');
-      fs.writeFileSync(ccxStub, '#!/bin/sh\necho "CALCULIX_OK"\nexit 0\n', { mode: 0o755 });
+      const frdWriter = [
+        '#!/bin/sh',
+        'printf " -4  DISP        4    1\\n" > job.frd',
+        'printf " -5  D1          1    2    1    0\\n" >> job.frd',
+        'printf " -1%10d%12.5E%12.5E%12.5E\\n" 1 1.0E-03 0.0 0.0 >> job.frd',
+        'printf " -1%10d%12.5E%12.5E%12.5E\\n" 2 0.0 -2.0E-03 0.0 >> job.frd',
+        'printf " -3\\n" >> job.frd',
+        'echo "CALCULIX_OK"',
+        'exit 0',
+        '',
+      ].join('\n');
+      fs.writeFileSync(ccxStub, frdWriter, { mode: 0o755 });
       const okProbe = probeExternalEngineeringToolchain();
       expect(okProbe.binaries.calculixCcx.installed).toBe(true);
       const okExec = executeExternalCalculixDeck(decks.calculixInp);
       expect(okExec.executed).toBe(true);
       expect(okExec.status).toBe('EXECUTED');
+      expect(okExec.maxDisplacementMm).toBeCloseTo(2e-3, 6);
+
+      // Exit 0 with an all-zero FRD is a degenerate run, not evidence
+      fs.writeFileSync(
+        ccxStub,
+        [
+          '#!/bin/sh',
+          'printf " -4  DISP        4    1\\n" > job.frd',
+          'printf " -1%10d%12.5E%12.5E%12.5E\\n" 1 0.0 0.0 0.0 >> job.frd',
+          'printf " -3\\n" >> job.frd',
+          'exit 0',
+          '',
+        ].join('\n'),
+        { mode: 0o755 }
+      );
+      const zeroExec = executeExternalCalculixDeck(decks.calculixInp);
+      expect(zeroExec.executed).toBe(false);
+      expect(zeroExec.status).toBe('EXECUTION_FAILED');
+      expect(zeroExec.maxDisplacementMm).toBe(0);
+      expect(zeroExec.stderr).toContain('degenerado');
+
+      // Exit 0 without any FRD must not be promoted to EXECUTED
+      fs.writeFileSync(ccxStub, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+      const noFrdExec = executeExternalCalculixDeck(decks.calculixInp);
+      expect(noFrdExec.executed).toBe(false);
+      expect(noFrdExec.maxDisplacementMm).toBeNull();
 
       fs.writeFileSync(ccxStub, '#!/bin/sh\necho "ERR_CCX" >&2\nexit 2\n', { mode: 0o755 });
       const failExec = executeExternalCalculixDeck(decks.calculixInp);
@@ -795,6 +833,168 @@ describe('PLM RBAC, Variantes, Gêmeo Virtual, Decks CalculiX/CAMotics & Toolcha
       expect(store.listAssemblyAnalyses(5)).toHaveLength(1);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('Prova CAE real: carga conectada e leitura do FRD do CalculiX', () => {
+  const feaSettings = {
+    loadNewtons: 1500,
+    supportMode: 'edge-clamped' as const,
+    loadPattern: 'uniform-pressure' as const,
+    targetSafetyFactor: 2.0,
+  };
+
+  it('ancora o nó de carga em um nó pertencente a elemento e apoia a borda de menor X', () => {
+    const surf = buildNurbsSurfaceFromParams(BASE_PARAMS);
+    const mesh = tessellateNurbsSurface(surf, 3, 3, 10);
+    const decks = generateSolverDecks({
+      partName: 'Load Path Audit',
+      meshData: mesh,
+      feaSettings,
+      materialFinish: 'titanium',
+      camSettings: BASE_CAM,
+      toolpath: generateCamToolpath(surf, mesh, BASE_CAM),
+    });
+    const lines = decks.calculixInp.split('\n');
+    const elementNodes = new Set<number>();
+    let inElements = false;
+    for (const line of lines) {
+      if (line.startsWith('*ELEMENT')) {
+        inElements = true;
+        continue;
+      }
+      if (line.startsWith('*')) {
+        inElements = false;
+      }
+      if (inElements) {
+        for (const id of line.split(',').slice(1)) {
+          elementNodes.add(Number.parseInt(id, 10));
+        }
+      }
+    }
+    const loadNode = Number.parseInt(lines[lines.indexOf('*CLOAD') + 1].split(',')[0], 10);
+    expect(elementNodes.has(loadNode)).toBe(true);
+
+    const boundaryLines: string[] = [];
+    for (const line of lines.slice(lines.indexOf('*BOUNDARY') + 1)) {
+      if (line.startsWith('*')) {
+        break;
+      }
+      boundaryLines.push(line);
+    }
+    expect(boundaryLines.length).toBeGreaterThan(1);
+    for (const line of boundaryLines) {
+      expect(elementNodes.has(Number.parseInt(line.split(',')[0], 10))).toBe(true);
+    }
+  });
+
+  it('mantém apoio padrão quando nenhum elemento é exportável', () => {
+    const surf = buildNurbsSurfaceFromParams(BASE_PARAMS);
+    const mesh = tessellateNurbsSurface(surf, 3, 3, 10);
+    const decks = generateSolverDecks({
+      partName: 'Empty Element Set',
+      meshData: {
+        ...mesh,
+        vertexCount: 3,
+        positions: new Float32Array([0, 0, 0, 10, 0, 0, 0, 10, 0]),
+        indices: new Uint32Array([0, 99, 98, 97, 96, 95]),
+      },
+      feaSettings,
+      materialFinish: 'aluminum',
+      camSettings: BASE_CAM,
+      toolpath: generateCamToolpath(surf, mesh, BASE_CAM),
+    });
+    expect(decks.calculixInp).toContain('*BOUNDARY\n1, 1, 6');
+  });
+
+  it('lê o deslocamento máximo do FRD e devolve null quando não há bloco DISP', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pmx-frd-'));
+    try {
+      expect(readFrdMaxDisplacement(path.join(tmpDir, 'missing.frd'))).toBeNull();
+
+      const noBlock = path.join(tmpDir, 'noblock.frd');
+      fs.writeFileSync(noBlock, ' -4  STRESS      6    1\n -3\n', 'utf8');
+      expect(readFrdMaxDisplacement(noBlock)).toBeNull();
+
+      const withBlock = path.join(tmpDir, 'disp.frd');
+      fs.writeFileSync(
+        withBlock,
+        [
+          ' -4  DISP        4    1',
+          ' -5  D1          1    2    1    0',
+          ' -1         1 1.00000E-03 0.00000E+00 0.00000E+00',
+          ' -1         2 0.00000E+00-2.00000E-03 0.00000E+00',
+          ' -1         3 0.00000E+00 0.00000E+00 0.00000E+00',
+          '',
+        ].join('\n'),
+        'utf8'
+      );
+      expect(readFrdMaxDisplacement(withBlock)).toBeCloseTo(2e-3, 6);
+
+      const malformed = path.join(tmpDir, 'malformed.frd');
+      fs.writeFileSync(
+        malformed,
+        [' -4  DISP        4    1', ' -1         1 xxxxxxxxxxxx 0.00000E+00 0.00000E+00', ' -3'].join('\n'),
+        'utf8'
+      );
+      expect(readFrdMaxDisplacement(malformed)).toBe(0);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('marca integridade do deck e recusa evidência de deck truncado', () => {
+    const surf = buildNurbsSurfaceFromParams(BASE_PARAMS);
+    const mesh = tessellateNurbsSurface(surf, 3, 3, 10);
+    const decks = generateSolverDecks({
+      partName: 'Integrity Audit',
+      meshData: mesh,
+      feaSettings,
+      materialFinish: 'aluminum',
+      camSettings: BASE_CAM,
+      toolpath: generateCamToolpath(surf, mesh, BASE_CAM),
+    });
+    expect(decks.calculixInp).toContain('PARAMETRIX_DECK_INTEGRITY=FULL');
+
+    const truncatedDecks = generateSolverDecks({
+      partName: 'Integrity Truncated',
+      meshData: { ...mesh, vertexCount: 90000 },
+      feaSettings,
+      materialFinish: 'aluminum',
+      camSettings: BASE_CAM,
+      toolpath: generateCamToolpath(surf, mesh, BASE_CAM),
+    });
+    expect(truncatedDecks.calculixInp).toContain('PARAMETRIX_DECK_INTEGRITY=TRUNCATED');
+
+    const oldPath = process.env.PATH || '';
+    const tmpBin = fs.mkdtempSync(path.join(os.tmpdir(), 'pmx-trunc-bin-'));
+    const whichBin = oldPath.split(path.delimiter).map((d) => path.join(d, 'which')).find((c) => fs.existsSync(c)) ?? '/usr/bin/which';
+    const sysBin = fs.mkdtempSync(path.join(os.tmpdir(), 'pmx-trunc-sys-'));
+    fs.symlinkSync(whichBin, path.join(sysBin, 'which'));
+    try {
+      fs.writeFileSync(
+        path.join(tmpBin, 'ccx'),
+        [
+          '#!/bin/sh',
+          'printf " -4  DISP        4    1\\n" > job.frd',
+          'printf " -1%10d%12.5E%12.5E%12.5E\\n" 1 1.0E-03 0.0 0.0 >> job.frd',
+          'printf " -3\\n" >> job.frd',
+          'exit 0',
+          '',
+        ].join('\n'),
+        { mode: 0o755 }
+      );
+      process.env.PATH = [tmpBin, sysBin].join(path.delimiter);
+      const truncatedRun = executeExternalCalculixDeck(truncatedDecks.calculixInp);
+      expect(truncatedRun.executed).toBe(false);
+      expect(truncatedRun.status).toBe('EXECUTION_FAILED');
+      expect(truncatedRun.stderr).toContain('Deck truncado');
+      expect(truncatedRun.maxDisplacementMm).toBeCloseTo(1e-3, 6);
+    } finally {
+      process.env.PATH = oldPath;
+      fs.rmSync(tmpBin, { recursive: true, force: true });
+      fs.rmSync(sysBin, { recursive: true, force: true });
     }
   });
 });
