@@ -62,9 +62,9 @@ export async function probeLocalQwenHttpEndpoint(options: {
   let lastError = 'Nenhum endpoint local publicou um modelo Qwen.';
 
   for (const candidate of [...new Set(candidates)]) {
-    const baseUrl = candidate.replace(/\\/+$/, '').endsWith('/v1')
-      ? candidate.replace(/\\/+$/, '')
-      : `${candidate.replace(/\\/+$/, '')}/v1`;
+    const baseUrl = candidate.replace(/\/+$/, '').endsWith('/v1')
+      ? candidate.replace(/\/+$/, '')
+      : `${candidate.replace(/\/+$/, '')}/v1`;
     try {
       const response = await fetcher(`${baseUrl}/models`, {
         method: 'GET',
