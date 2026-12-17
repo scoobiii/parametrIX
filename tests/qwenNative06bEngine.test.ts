@@ -60,6 +60,13 @@ describe('qwenNative06bEngine kernel', () => {
     expect(httpMode.recommendedRuntime).toBe('server-http-qwen');
     expect(httpMode.capabilitySummary).toContain('qwen2.5-coder-0.5b');
     expect(httpMode.capabilitySummary).toContain('Inferência só é confirmada');
+    const httpWithoutModel = probeMobileNeuralCapability({
+      serverGgufInstalled: false,
+      serverHttpEndpointAvailable: true,
+      serverHttpModel: null,
+      hasWebGpu: false,
+    });
+    expect(httpWithoutModel.capabilitySummary).toContain('modelo anunciado: não informado');
 
     const webGpuMode = probeMobileNeuralCapability({
       serverGgufInstalled: false,
