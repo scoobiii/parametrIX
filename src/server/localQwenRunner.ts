@@ -53,12 +53,22 @@ export async function probeLocalQwenHttpEndpoint(options: {
 } = {}): Promise<LocalQwenHttpEndpointStatus> {
   const fetcher = options.fetcher ?? fetch;
   const configured = process.env.QWEN_BASE_URL?.trim();
-  const candidates = options.endpointCandidates ?? [
+  const candidates = (options.endpointCandidates ?? [
     ...(configured ? [configured] : []),
     'http://127.0.0.1:11435/v1',
     'http://127.0.0.1:8080/v1',
     'http://127.0.0.1:11434/v1',
-  ];
+  ]).filter((candidate) => {
+    try {
+      const parsed = new URL(candidate);
+      return parsed.protocol === 'http:' && (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost');
+    } catch {
+      return false;
+    }
+  });
+  const headers = process.env.QWEN_API_KEY
+    ? { Authorization: `Bearer ${process.env.QWEN_API_KEY}` }
+    : undefined;
   let lastError = 'Nenhum endpoint local publicou um modelo Qwen.';
 
   for (const candidate of [...new Set(candidates)]) {
@@ -68,6 +78,7 @@ export async function probeLocalQwenHttpEndpoint(options: {
     try {
       const response = await fetcher(`${baseUrl}/models`, {
         method: 'GET',
+        headers,
         signal: AbortSignal.timeout(1500),
       });
       if (response.ok) {
@@ -87,6 +98,7 @@ export async function probeLocalQwenHttpEndpoint(options: {
       if (new URL(baseUrl).port === '11434') {
         const tagsResponse = await fetcher(`${new URL(baseUrl).origin}/api/tags`, {
           method: 'GET',
+          headers,
           signal: AbortSignal.timeout(1500),
         });
         if (tagsResponse.ok) {
