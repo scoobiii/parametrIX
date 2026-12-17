@@ -214,9 +214,14 @@ export async function runOpenAiCompatibleQwenInference(params: {
         lastError = `Modelo ${model} retornou conteúdo vazio.`;
         continue;
       }
+      const actualModel = payload.model?.trim() || model;
+      if (!/qwen/i.test(actualModel)) {
+        lastError = `Endpoint respondeu com modelo não-Qwen: ${actualModel}.`;
+        continue;
+      }
       return {
         reply,
-        modelUsed: payload.model?.trim() || model,
+        modelUsed: actualModel,
         endpoint: baseUrl,
         durationMs: Math.max(1, Date.now() - startedAt),
       };
