@@ -36,23 +36,24 @@ function detectFormatsFromText(text: string): string[] {
   return Array.from(hits);
 }
 
-function scoreCandidateRelevance(title: string, query: string): number {
-  const cleanTitle = title.toLowerCase();
-  const tokens = query
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((t) => t.length >= 2);
+function candidateSearchText(title: string, url: string): string {
+  return (title + ' ' + url).toLowerCase();
+}
+
+function scoreCandidateRelevance(candidateText: string, query: string): number {
+  const cleanText = candidateText.toLowerCase();
+  const tokens = query.toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length >= 2);
   let score = 0;
-  for (const tok of tokens) {
-    if (cleanTitle.includes(tok)) score += 3;
-  }
-  if (/rockshox|boxxer|fox|ohlins|marzocchi|suspension|fork|garfo/i.test(cleanTitle)) {
-    score += 2;
-  }
-  if (/step|stp|stl|iges|ipt/i.test(cleanTitle)) {
-    score += 1;
-  }
+  for (const tok of tokens) if (cleanText.includes(tok)) score += 3;
+  if (/rockshox|boxxer|fox|ohlins|marzocchi|suspension|fork|garfo/i.test(cleanText)) score += 2;
+  if (/step|stp|stl|iges|ipt/i.test(cleanText)) score += 1;
   return score;
+}
+
+function hasRequiredProductIdentity(candidateText: string, query: string): boolean {
+  const identityTokens = query.toLowerCase().split(/[^a-z0-9]+/)
+    .filter((token) => /^(rockshox|boxxer|fox|ohlins|marzocchi|domain|lyrik|pike|zeb|sid)$/.test(token));
+  return identityTokens.length === 0 || identityTokens.every((token) => candidateText.includes(token));
 }
 
 export function extractGrabCadHtmlLinks(html: string): { title: string; url: string; formats: string[] }[] {
@@ -298,8 +299,8 @@ export async function scrapeExternalCadCatalog(params: {
 
     const sortedRefs = [...GRABCAD_INDUSTRY_REFERENCES].sort(
       (a, b) =>
-        scoreCandidateRelevance(b.title, cleanQuery) -
-        scoreCandidateRelevance(a.title, cleanQuery)
+        scoreCandidateRelevance(candidateSearchText(b.title, b.url), cleanQuery) -
+        scoreCandidateRelevance(candidateSearchText(a.title, a.url), cleanQuery)
     );
     for (const ref of sortedRefs) {
       if (discovered.length >= maxCandidates) break;
@@ -312,33 +313,38 @@ export async function scrapeExternalCadCatalog(params: {
     }
   }
 
-  // Rank candidates by query relevance and mark top #1 as chosen
+  // Rank by relevance, but never nominate a winner that fails the requested product identity.
   const ranked = [...discovered]
     .sort((a, b) => {
+      const textA = candidateSearchText(a.title, a.url);
+      const textB = candidateSearchText(b.title, b.url);
+      const eligibleA = hasRequiredProductIdentity(textA, cleanQuery);
+      const eligibleB = hasRequiredProductIdentity(textB, cleanQuery);
+      if (eligibleA !== eligibleB) return eligibleB ? 1 : -1;
       const liveWeightA = a.source === 'grabcad-live' ? 5 : a.source === 'duckduckgo-index' ? 3 : 0;
       const liveWeightB = b.source === 'grabcad-live' ? 5 : b.source === 'duckduckgo-index' ? 3 : 0;
-      return (
-        liveWeightB +
-        scoreCandidateRelevance(b.title, cleanQuery) -
-        (liveWeightA + scoreCandidateRelevance(a.title, cleanQuery))
-      );
+      return liveWeightB + scoreCandidateRelevance(textB, cleanQuery) -
+        (liveWeightA + scoreCandidateRelevance(textA, cleanQuery));
     })
     .slice(0, maxCandidates)
-    .map((item, idx) => ({
-      ...item,
-      rank: idx + 1,
-      selected: idx === 0,
-    }));
+    .map((item, idx) => {
+      const text = candidateSearchText(item.title, item.url);
+      const eligible = hasRequiredProductIdentity(text, cleanQuery) &&
+        scoreCandidateRelevance(text, cleanQuery) >= 3;
+      return { ...item, rank: idx + 1, selected: idx === 0 && eligible };
+    });
 
-  const chosenCandidate: ExternalScrapeCandidate = ranked[0];
-  const diagnosticSummary =
-    provenance === 'live-grabcad-http'
-      ? directCadDownloaded
-        ? 'Raspagem HTTP ao vivo concluída com download direto do arquivo CAD verificado.'
-        : 'Raspagem HTTP ao vivo concluída; download binário ZIP do GrabCAD requer sessão no portal ou uso da referência CAD correspondente no viewport.'
-      : provenance === 'live-duckduckgo-index'
-        ? 'GrabCAD bloqueou scraping direto (bot/Cloudflare); índice DuckDuckGo entregou os links reais da GrabCAD Community Library.'
-        : 'GrabCAD bloqueou consulta anônima (HTTP 403/429 ou offline); catálogo GrabCAD/GAN controlado do ParametrIX entregue com honestidade sem inventar download.';
+  const chosenCandidate = ranked.find((item) => item.selected) ?? null;
+  const sourceSummary = provenance === 'live-grabcad-http'
+    ? directCadDownloaded
+      ? 'Consulta HTTP GrabCAD concluída; arquivo CAD direto identificado, mas a abertura no kernel ainda precisa ser comprovada.'
+      : 'Consulta HTTP GrabCAD concluída; os resultados são referências de catálogo, não arquivos CAD baixados.'
+    : provenance === 'live-duckduckgo-index'
+      ? 'GrabCAD bloqueou scraping direto (bot/Cloudflare); DuckDuckGo encontrou links da biblioteca GrabCAD, sem baixar arquivos CAD.'
+      : 'Consulta anônima bloqueada ou indisponível; referências de catálogo são metadados, sem download CAD.';
+  const diagnosticSummary = chosenCandidate
+    ? sourceSummary
+    : 'Nenhum candidato passou pelo gate de identidade/relevância para "' + cleanQuery + '". ' + sourceSummary;
 
   return {
     requested: true,
