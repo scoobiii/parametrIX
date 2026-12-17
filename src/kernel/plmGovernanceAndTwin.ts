@@ -233,8 +233,9 @@ export function generateSolverDecks(input: {
   const { partName, meshData, feaSettings, materialFinish, camSettings, toolpath } = input;
   const mat = MATERIAL_ELASTIC_SI[materialFinish];
 
-  // Export up to 600 nodes / 400 elements cleanly for bounded CalculiX .inp deck
-  const maxNodes = Math.min(meshData.vertexCount, Math.floor(meshData.positions.length / 3), 600);
+  // Export the whole mesh up to a generous bound: a truncated element set leaves
+  // unconstrained nodes and produces meaningless displacements.
+  const maxNodes = Math.min(meshData.vertexCount, Math.floor(meshData.positions.length / 3), 50000);
   const nodeLines: string[] = [];
   for (let i = 0; i < maxNodes; i++) {
     const x = meshData.positions[i * 3].toFixed(4);
@@ -244,20 +245,37 @@ export function generateSolverDecks(input: {
   }
 
   const elemLines: string[] = [];
-  const maxTris = Math.min(Math.floor(meshData.indices.length / 3), 400);
+  const usedNodeIds: number[] = [];
+  const maxTris = Math.min(Math.floor(meshData.indices.length / 3), 50000);
   for (let t = 0; t < maxTris; t++) {
     const n1 = meshData.indices[t * 3] + 1;
     const n2 = meshData.indices[t * 3 + 1] + 1;
     const n3 = meshData.indices[t * 3 + 2] + 1;
     if (n1 <= maxNodes && n2 <= maxNodes && n3 <= maxNodes) {
       elemLines.push(`${t + 1}, ${n1}, ${n2}, ${n3}`);
+      usedNodeIds.push(n1, n2, n3);
     }
   }
 
-  const loadNode = Math.max(1, maxNodes);
+  // Only nodes referenced by an exported element carry stiffness in CalculiX.
+  // Loading an orphan node yields a converged job with all-zero displacement.
+  const connectedNodes = Array.from(new Set(usedNodeIds)).sort((a, b) => a - b);
+  const nodeX = (id: number) => meshData.positions[(id - 1) * 3];
+  const loadNode = connectedNodes.length > 0
+    ? connectedNodes.reduce((best, id) => (nodeX(id) > nodeX(best) ? id : best), connectedNodes[0])
+    : Math.max(1, maxNodes);
+  const supportEdgeX = connectedNodes.length > 0
+    ? Math.min(...connectedNodes.map(nodeX))
+    : 0;
+  const supportNodes = connectedNodes.filter((id) => Math.abs(nodeX(id) - supportEdgeX) <= 1e-6);
+  const boundaryLines = supportNodes.length > 0
+    ? supportNodes.map((id) => `${id}, 1, 6`)
+    : ['1, 1, 6'];
+  const deckTruncated = maxNodes < meshData.vertexCount || maxTris < meshData.triangleCount;
   const calculixInp = [
     `*HEADING`,
     `ParametrIX CalculiX 3D Shell Deck - ${partName}`,
+    `** PARAMETRIX_DECK_INTEGRITY=${deckTruncated ? 'TRUNCATED' : 'FULL'}`,
     `*NODE, NSET=NALL`,
     ...nodeLines,
     `*ELEMENT, TYPE=S3, ELSET=EALL`,
@@ -270,7 +288,7 @@ export function generateSolverDecks(input: {
     `*SHELL SECTION, ELSET=EALL, MATERIAL=${materialFinish.toUpperCase()}`,
     `3.0`,
     `*BOUNDARY`,
-    `1, 1, 6`,
+    ...boundaryLines,
     `*STEP`,
     `*STATIC`,
     `*CLOAD`,
