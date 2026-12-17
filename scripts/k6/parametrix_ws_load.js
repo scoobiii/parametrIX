@@ -35,7 +35,7 @@ function rpc(id, method, params) {
   return JSON.stringify({ jsonrpc: '2.0', id, method, ...(params === undefined ? {} : { params }) });
 }
 
-function mcp(id, method, params, extraHeaders = {}) {
+function mcp(id, method, params, extraHeaders = {}, expectedStatuses = [200]) {
   const started = Date.now();
   const response = http.post(MCP_URL, rpc(id, method, params), {
     headers: { ...jsonHeaders.headers, ...extraHeaders },
@@ -66,7 +66,11 @@ function runMcpContract() {
   assertRpc(mcp(1, 'initialize'), 'initialize', (b) =>
     b.result?.protocolVersion === '2024-11-05' && Boolean(b.result?.capabilities?.tools));
   assertRpc(mcp(2, 'ping'), 'ping', (b) => b.result && Object.keys(b.result).length === 0);
-  assertRpc(mcp(3, 'notifications/initialized'), 'notifications/initialized', (b) => b.result !== undefined);
+  const initializedNotification = mcp(3, 'notifications/initialized', undefined, {}, [202]);
+  check(initializedNotification, {
+    'notifications/initialized: HTTP 202 Accepted': (r) => r.status === 202,
+    'notifications/initialized: empty response body': (r) => !String(r.body || '').trim(),
+  });
 
   const list = assertRpc(mcp(4, 'tools/list'), 'tools/list', (b) => Array.isArray(b.result?.tools));
   const tools = list.result?.tools || [];
