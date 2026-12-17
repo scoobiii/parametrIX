@@ -3027,8 +3027,9 @@ ${ragBlock}`;
             process.env.QWEN_BASE_URL || 'http://127.0.0.1:11435/v1',
             true
           );
-          const ragContext = searchRes.hits.slice(0, 6)
-            .map((hit) => `[${hit.id}] ${hit.snippet.slice(0, 900)}`)
+          const ragContextHits = searchRes.hits.slice(0, 3);
+          const ragContext = ragContextHits
+            .map((hit) => `[${hit.id}] ${hit.snippet.slice(0, 300)}`)
             .join('\n\n');
           const httpInference = await runOpenAiCompatibleQwenInference({
             endpoint: qwenEndpoint,
@@ -3042,7 +3043,7 @@ ${ragBlock}`;
             specialistId: specialistProfile.id,
             endpoint: httpInference.endpoint,
             modelUsed: httpInference.modelUsed,
-            ragSourceIds: searchRes.hits.map((hit) => hit.id),
+            ragSourceIds: ragContextHits.map((hit) => hit.id),
             userMessage,
           };
           const proof = sqliteStore.recordVucProof(
@@ -3067,7 +3068,7 @@ ${ragBlock}`;
             reply: httpInference.reply,
             vucHash: proof.vucHash,
             formalVuc: formalCert,
-            ragSourcesUsed: searchRes.hits.length,
+            ragSourcesUsed: ragContextHits.length,
             durationMs: httpInference.durationMs,
             runtimeDetails: {
               mode: 'qwen-local',
