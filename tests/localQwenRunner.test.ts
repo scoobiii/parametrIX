@@ -70,7 +70,7 @@ describe('localQwenRunner model selection and diagnostics', () => {
     });
     expect(report.readiness).toBe('ready');
     expect(report.binaries.llamaServer).toBe('models/llama-bin/llama-server');
-    expect(report.optimizationPlaybook.commandPreview).toContain('--host 127.0.0.1 --port 8080');
+    expect(report.optimizationPlaybook.commandPreview).toContain('--host 127.0.0.1 --port 11435');
   });
 
   it('diagnostics recognize Qwen3 0.6B weights and enforce the package Node engine', () => {
