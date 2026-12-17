@@ -241,7 +241,7 @@ O aceite mínimo é `HTTP/1.1 200 OK`. Não rode `npm install` durante o boot, n
 
 ### LLM local offline: estado verificável
 
-O projeto separa o **Harness local determinístico** (SimpleTool + RAG, sem inferência neural) do provedor **Qwen GGUF** opcional. Ao selecionar Qwen, o endpoint padrão é `http://127.0.0.1:11435/v1` (llama-server já usado no ambiente); `:8080` é alternativo e Ollama pode usar `:11434/v1`. O gateway consulta `/models` para descobrir o modelo carregado e só marca `upstreamUsed=true` após receber conteúdo de inferência válido.
+O projeto separa o **Harness local determinístico** (SimpleTool + RAG, sem inferência neural) do provedor **Qwen GGUF** opcional. Ao selecionar Qwen, o endpoint padrão é `http://127.0.0.1:11435/v1` (llama-server já usado no ambiente); `QWEN_BASE_URL` permite sobrescrever, `:8080` é alternativo e Ollama pode usar `:11434/v1`. O gateway consulta `/models` para descobrir o modelo carregado e só marca `upstreamUsed=true` após receber conteúdo de inferência válido.
 
 A instalação/diagnóstico não inicia o servidor automaticamente nem trata a descoberta de `/models` como prova de inferência. Qwen só é considerado executado após uma resposta não vazia do endpoint compatível com OpenAI ou do llama.cpp CLI; sem isso, o Harness determinístico permanece disponível e a UI informa que não houve inferência neural.
 
