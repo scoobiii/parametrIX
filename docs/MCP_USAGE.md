@@ -35,7 +35,7 @@ curl -sS http://127.0.0.1:3000/api/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"parametrix-client","version":"1.0"}}}'
 ```
 
-Confirme a inicialização com a notificação MCP (sem `id`, portanto sem resposta JSON-RPC):
+Confirme a inicialização com a notificação MCP (sem `id`, portanto sem resposta JSON-RPC). O servidor responde **HTTP 202 Accepted** com corpo vazio; não tente interpretar um payload JSON nessa etapa:
 
 ```bash
 curl -i -sS http://127.0.0.1:3000/api/mcp \
