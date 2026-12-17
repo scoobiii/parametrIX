@@ -5,6 +5,7 @@ import path from 'node:path';
 import {
   inspectLocalQwenDiagnostics,
   probeLocalQwenHttpEndpoint,
+  runOpenAiCompatibleQwenInference,
   resolveLocalQwenPaths,
 } from '../src/server/localQwenRunner';
 
@@ -15,6 +16,59 @@ const makeModel = (root: string, relativePath: string) => {
   fs.truncateSync(target, 100_000_001);
   return target;
 };
+
+describe('OpenAI-compatible Qwen HTTP inference', () => {
+  it('discovers and executes the actual Qwen model returned by llama-server', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ data: [{ id: 'qwen2.5-coder:0.5b' }] }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          model: 'qwen2.5-coder:0.5b',
+          choices: [{ message: { content: 'Resposta Qwen validada.' } }],
+        }),
+      } as Response);
+    const result = await runOpenAiCompatibleQwenInference({
+      endpoint: 'http://127.0.0.1:11435/v1',
+      systemPrompt: 'Você é o Harness.',
+      userPrompt: 'Responda.',
+      modelCandidates: ['qwen3-0.6b-q4'],
+      fetcher,
+    });
+    expect(result).toMatchObject({
+      reply: 'Resposta Qwen validada.',
+      modelUsed: 'qwen2.5-coder:0.5b',
+      endpoint: 'http://127.0.0.1:11435/v1',
+    });
+    expect(fetcher).toHaveBeenNthCalledWith(
+      2,
+      'http://127.0.0.1:11435/v1/chat/completions',
+      expect.objectContaining({ method: 'POST' }),
+    );
+  });
+
+  it('rejects a response whose actual model is not Qwen', async () => {
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('/models')) {
+        return { ok: true, json: async () => ({ data: [{ id: 'llama3.1:8b' }] }) } as Response;
+      }
+      return {
+        ok: true,
+        json: async () => ({ model: 'llama3.1:8b', choices: [{ message: { content: 'wrong model' } }] }),
+      } as Response;
+    });
+    await expect(runOpenAiCompatibleQwenInference({
+      endpoint: 'http://127.0.0.1:11435/v1',
+      systemPrompt: 'Harness',
+      userPrompt: 'Test',
+      modelCandidates: ['qwen2.5-coder:0.5b'],
+      fetcher,
+    })).rejects.toThrow('modelo não-Qwen');
+  });
+});
 
 describe('localQwenRunner HTTP endpoint discovery', () => {
   it('discovers the model served by llama-server on the default 11435 port', async () => {
