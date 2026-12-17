@@ -7,6 +7,7 @@ const BASE_URL = (__ENV.PARAMETRIX_URL || 'http://127.0.0.1:3000').replace(/\/$/
 const WS_URL = BASE_URL.replace(/^http/i, 'ws') + '/ws';
 const MCP_URL = `${BASE_URL}/api/mcp`;
 const MCP_TOKEN = __ENV.MCP_TOKEN || '';
+const CD1_DATA_DIR = __ENV.CD1_DATA_DIR || '';
 const EXPECT_429 = __ENV.EXPECT_429 === '1';
 const jsonHeaders = { headers: { 'Content-Type': 'application/json' } };
 
@@ -89,6 +90,22 @@ function runMcpContract() {
     cad_get_scoobiii_vuc_proof: {},
     cad_optimize_surface_curvature: {},
     cad_generate_optimized_geometry: {},
+    cd1_init: { crs: 'EPSG:31983' },
+    cd1_list_layers: {},
+    cd1_add_feature: {
+      layer: 'assets',
+      geometry: { type: 'Point', coordinates: [330000, 7390000] },
+      properties: {
+        asset_id: 'k6-cd1-fixture', class: 'pillar', label: 'K6 synthetic fixture',
+        block: 'k6', source_file: 'k6-synthetic-fixture.geojson',
+        method: 'synthetic-k6-contract', uncertainty_m: 0.25, validation: 'UNVERIFIED',
+      },
+    },
+    cd1_add_evidence: CD1_DATA_DIR ? {
+      file_path: `${CD1_DATA_DIR}/k6-evidence.txt`, asset_id: 'k6-cd1-fixture',
+      source: 'k6-contract', notes: 'Synthetic CI fixture; not survey evidence.',
+    } : {},
+    cd1_validate: {},
   };
 
   // Every advertised tool is dispatched. Browser-only tools must return a typed MCP error
@@ -103,6 +120,11 @@ function runMcpContract() {
       return b.error?.code === -32001 || b.error?.code === -32602 || b.result !== undefined;
     });
     toolCalls.add(1, { tool: tool.name });
+    if (tool.name === 'cd1_validate') {
+      check(body.result?.structuredContent?.verdict === 'UNVERIFIED', {
+        'cd1_validate keeps synthetic feature UNVERIFIED': (value) => value === true,
+      });
+    }
     check(body, {
       [`${tool.name}: no protocol 5xx masquerade`]: (value) => value.error?.code !== 500,
     });
