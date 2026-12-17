@@ -48,6 +48,7 @@ describe('OpenAI-compatible Qwen HTTP inference', () => {
       'http://127.0.0.1:11435/v1/chat/completions',
       expect.objectContaining({ method: 'POST' }),
     );
+    expect(String(fetcher.mock.calls[1][1]?.body)).toContain('qwen2.5-coder:0.5b');
   });
 
   it('rejects a response whose actual model is not Qwen', async () => {
