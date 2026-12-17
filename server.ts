@@ -4217,12 +4217,12 @@ ${ragBlock}`;
         featureOps: presetObj.initialFeatures ?? [],
       });
       const massGrams = Number((fea.totalMassKg * 1000).toFixed(1));
-      const summary = `MCP ${toolName} (${presetObj.id}): ${mesh.triangleCount} triângulos · SF=${fea.safetyFactor} · massa=${massGrams}g · VUC=${vucProof.certificateId}`;
+      const summary = `MCP ${toolName} (preset ParametrIX ${presetObj.id}; não é arquivo externo importado): ${mesh.triangleCount} triângulos · SF=${fea.safetyFactor} · massa=${massGrams}g · VUC=${vucProof.certificateId}`;
       harnessResult.trajectory.push({
         stepIndex: harnessResult.trajectory.length + 1,
         phase: 'VUC_NOTARIO',
         toolName: `cad_mcp_${toolName}`,
-        args: { presetId: presetObj.id, triangles: mesh.triangleCount, safetyFactor: fea.safetyFactor },
+        args: { presetId: presetObj.id, source: 'parametrix-preset', importedExternalCad: false, triangles: mesh.triangleCount, safetyFactor: fea.safetyFactor },
         resultSummary: summary,
         durationMs: Math.max(1, Date.now() - startedAt),
         status: 'ok',
@@ -4273,7 +4273,23 @@ ${ragBlock}`;
         }
       }
 
-      runCadMcpDispatch(harnessResult.activeProject.id, 'cad_evaluate_nurbs_metrics');
+      harnessResult.trajectory.push({
+        stepIndex: harnessResult.trajectory.length + 1,
+        phase: 'KERNEL',
+        toolName: 'cad_import_pending_kernel_open',
+        args: {
+          candidateUrl: scrapeTrace.chosenCandidate?.url ?? null,
+          directCadDownloaded: scrapeTrace.directCadDownloaded,
+          selectedCandidate: scrapeTrace.chosenCandidate?.title ?? null,
+        },
+        resultSummary: scrapeTrace.chosenCandidate
+          ? scrapeTrace.directCadDownloaded
+            ? 'Referência CAD identificada; ainda não há prova de importação/abertura no kernel. Métricas geométricas do arquivo externo não foram calculadas.'
+            : 'Somente link de biblioteca identificado; nenhum binário CAD foi baixado ou aberto. Métricas do preset não serão atribuídas à referência externa.'
+          : 'Nenhum candidato passou pelo gate de identidade/relevância. Importação, abertura e avaliação geométrica bloqueadas.',
+        durationMs: Math.max(1, Date.now() - startedAt),
+        status: 'info',
+      });
     }
 
     if (harnessResult.activeProject?.id) {
@@ -4625,7 +4641,24 @@ ${ragBlock}`;
                   typeof fnArgs.toolName === 'string' && fnArgs.toolName.trim()
                     ? fnArgs.toolName.trim()
                     : 'cad_evaluate_nurbs_metrics';
-                fnOutput = runCadMcpDispatch(targetPreset, mcpTool);
+                if (scrapeIntent.wantsScrape) {
+                  fnOutput = {
+                    ok: false,
+                    status: 'UNVERIFIED',
+                    reason: 'A busca externa produziu apenas uma referência; não existe artefato CAD externo comprovadamente importado/aberto. A avaliação do preset não pode ser apresentada como avaliação do arquivo GrabCAD.',
+                  };
+                  harnessResult.trajectory.push({
+                    stepIndex: harnessResult.trajectory.length + 1,
+                    phase: 'KERNEL',
+                    toolName: 'cad_mcp_dispatch_blocked_no_imported_artifact',
+                    args: { targetPreset, requestedTool: mcpTool },
+                    resultSummary: 'Avaliação CAD externa bloqueada: nenhum arquivo externo foi comprovadamente importado e aberto no kernel.',
+                    durationMs: Math.max(1, Date.now() - startedAt),
+                    status: 'info',
+                  });
+                } else {
+                  fnOutput = runCadMcpDispatch(targetPreset, mcpTool);
+                }
               } else if (fnName === 'deliver_to_user_account') {
                 const deliveredKey =
                   accountDelivery.deliveredRecordKey ||
