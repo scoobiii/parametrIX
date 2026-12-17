@@ -612,7 +612,7 @@ describe('Hermes Bridge + WebSocket MCP Relay + Search Engine + Public CAD URL +
       expect(missingBinDiag.readiness).toBe('missing-binary');
 
       const missingWeightsDiag = inspectLocalQwenDiagnostics(tmpRoot, {
-        nodeVersion: 'v24.1.0',
+        nodeVersion: 'v24.22.3',
         existsSync: () => false,
         ollamaPath: '/usr/local/bin/ollama',
       });
