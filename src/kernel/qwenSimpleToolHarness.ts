@@ -226,14 +226,14 @@ export const HARNESS_OPTIONAL_API_PROVIDERS: {
   },
   {
     id: 'qwen',
-    label: 'Qwen Local GGUF / llama.cpp / Ollama (:8080 · :11434)',
+    label: 'Qwen Local GGUF / llama.cpp server (:11435)',
     envVarName: 'QWEN_API_KEY',
-    defaultBaseUrl: 'http://127.0.0.1:8080/v1',
-    defaultModel: 'qwen3-0.6b-q4',
+    defaultBaseUrl: 'http://127.0.0.1:11435/v1',
+    defaultModel: 'qwen-local',
     kind: 'local-endpoint',
     category: 'qwen-local',
     description:
-      'Executa Qwen Local via binário llama.cpp + pesos .gguf no host ou endpoint localhost (:8080 llama-server / :11434 Ollama).',
+      'Executa Qwen Local GGUF por endpoint OpenAI-compatible do llama-server em localhost:11435/v1; o SimpleTool Harness mantém a autoridade das ações e da validação VUC.',
   },
   {
     id: 'gemini',
