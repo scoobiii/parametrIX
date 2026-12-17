@@ -91,8 +91,10 @@ export const MobileCadAssistantSheet: React.FC<MobileCadAssistantSheetProps> = (
     () =>
       probeMobileNeuralCapability({
         serverGgufInstalled: serverQwenReady,
+        serverHttpEndpointAvailable: serverQwenEndpointAvailable,
+        serverHttpModel: serverQwenEndpointLabel,
       }),
-    [serverQwenReady]
+    [serverQwenReady, serverQwenEndpointAvailable, serverQwenEndpointLabel]
   );
 
   const selectedProvider =
