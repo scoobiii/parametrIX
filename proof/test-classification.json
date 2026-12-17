@@ -1,6 +1,6 @@
 {
   "schema": "parametrix.test-classification.v1",
-  "files": 51,
+  "files": 53,
   "rows": [
     {
       "file": "tests/agentProvenanceHeader.test.ts",
@@ -163,6 +163,14 @@
       "productionMockRisk": false
     },
     {
+      "file": "tests/liveMcpAgents.test.ts",
+      "classification": [
+        "fixture-determinística",
+        "integração-real"
+      ],
+      "productionMockRisk": false
+    },
+    {
       "file": "tests/magicPenToolsCatalog.test.ts",
       "classification": [
         "unitário-determinístico"
@@ -244,6 +252,13 @@
       "file": "tests/personaplexEngine.test.ts",
       "classification": [
         "unitário-determinístico"
+      ],
+      "productionMockRisk": false
+    },
+    {
+      "file": "tests/platformOnboard.test.ts",
+      "classification": [
+        "integração-real"
       ],
       "productionMockRisk": false
     },

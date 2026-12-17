@@ -68,4 +68,4 @@ bubblewrap init --manifest https://SEU_DOMINIO/manifest.webmanifest
 bubblewrap build
 ```
 
-Consulte também [`docs/ENV_CREDENTIALS_GUIDE.md`](./ENV_CREDENTIALS_GUIDE.md) para configurar OAuth e provedores opcionais.
+Consulte também [`docs/ONBOARD_PLATFORMS.md`](./ONBOARD_PLATFORMS.md) (autodetecção Mobile/Desktop/VM/Container/Servidor) e [`docs/ENV_CREDENTIALS_GUIDE.md`](./ENV_CREDENTIALS_GUIDE.md) para configurar OAuth e provedores opcionais.

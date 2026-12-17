@@ -1,0 +1,492 @@
+root@localhost:~/parametrIX-cd1# cd ~/parametrIX-cd1
+                                         git fetch origin
+git switch main                          git pull --ff-only origin main
+                                         echo "=== ESTADO FINAL ==="
+git status --short                       git log -5 --oneline --decorate
+remote: Enumerating objects: 113, done.  remote: Counting objects: 100% (113/113), done.
+remote: Compressing objects: 100% (75/75), done.
+Unpacking objects:                       remote: Total 77 (delta 42), reused 0 (delta 0), pack-reused 0 (from 0)             100% (77/77), 761.20 KiB | 841.00 KiB/s, done.                                  From https://github.com/scoobiii/parametrIX                                          c7fad44..881a8fc  feat/cd1-geospatial-bootstrap -> origin/feat/cd1-geospatial-bootstrap
+ * [new branch]      feat/cd1-local-geopackage-mcp -> origin/feat/cd1-local-geopackage-mcp
+   0df6221..3f82c6e  main       -> origin/main
+branch 'main' set up to track 'origin/main'.
+Switched to a new branch 'main'
+From https://github.com/scoobiii/parametrIX
+ * branch            main       -> FETCH_HEAD
+Already up to date.
+=== ESTADO FINAL ===
+3f82c6e (HEAD -> main, origin/main, origin/HEAD) feat(optical): add SVG artifacts for MZI layout and transfer curves
+f960ea5 feat: add boot script and update node engine requirements
+0df6221 CD1: bootstrap geospatial FOSS runtime on Debian (#38)
+0e63afc docs: define evidence gates for ParametrIX productization (#37)
+69a7ab1 [P0][CI] Reconciliar regress<C3>
+<A3>o do package-lock.json ap<C3><B3>s merge de #27 (#36)
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1# echo "=== CD1 VISION ==="
+grep -Rni "cd1_vision_export_artifacts" \
+  server.ts src tests scripts 2>/dev/null
+
+echo "=== MCP ==="
+npm run
+=== CD1 VISION ===
+server.ts:1117:      name: 'cd1_vision_export_artifacts',
+server.ts:2055:        if (toolName === 'cd1_vision_export_artifacts') {
+src/components/Cd1VisionSubPanel.tsx:1639:              <code className="text-sky-300">cd1_vision_export_artifacts</code>.
+src/components/Cd1VisionSubPanel.tsx:1662:  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"cd1_vision_export_artifacts","arguments":{"format":"qfield-geojson"}}}'`}</pre>
+src/kernel/libraryCatalog.ts:542:            'cd1_vision_export_artifacts',
+tests/mcp/integration.test.ts:137:      params: { name: 'cd1_vision_export_artifacts', arguments: { format: 'qfield-geojson' } },
+=== MCP ===
+Lifecycle scripts included in @scoobiii/parametrix@1.0.0:
+  start
+    tsx server.ts
+  test
+    vitest run
+available via `npm run`:
+  dev
+    tsx server.ts
+  build
+    vite build
+  preview
+    vite preview
+  clean
+    rm -rf dist server.js
+  lint
+    tsc --noEmit
+  test:coverage
+    vitest run --coverage
+  test:k6
+    bash scripts/k6/run_k6_suite.sh
+  audit:cad
+    tsx scripts/cad_engine_audit.ts
+  cad:gear
+    tsx scripts/cad/export_spur_gear_geometry.ts && QT_QPA_PLATFORM=offscreen freecadcmd scripts/cad/build_spur_gear_step.py && MPLCONFIGDIR=.cache/matplotlib python3 scripts/cad/render_spur_gear_views.py && QT_QPA_PLATFORM=offscreen MPLCONFIGDIR=.cache/matplotlib freecadcmd scripts/cad/verify_spur_gear_delivery.py && tsx scripts/cad/finalize_spur_gear_delivery.ts
+  cad:turbine-ugee
+    tsx src/orchestrator/turbine.ts
+  ci
+    npm run lint && npm run test:coverage && npm run audit:cad && npm run build && npm run vuc:proof
+  dev:vite
+    vite --host 0.0.0.0 --port 5173
+  dev:all
+    tsx server.ts
+  onboard
+    bash scripts/onboard_anticagada.sh
+  llm:install-qwen
+    bash scripts/install_qwen_local.sh
+  hermes:setup
+    bash scripts/hermes/setup_parametrix_hermes.sh
+  claw:setup
+    bash scripts/hermes/setup_parametrix_claw.sh
+  vuc:proof
+    tsx scripts/generate_vuc_proof.ts
+  ugee:validate
+    node scripts/validate_ugee1000br.mjs
+  ugee:kernel-gate
+    tsx scripts/ugee1000br_kernel_gate.ts
+  docker:build
+    docker build -t parametrix-cad-studio:latest .
+  pack:check
+    npm pack --dry-run
+  pack:npm
+    npm run build && npm pack
+  termux:qwen-vuc
+    bash scripts/termux_qwen_vuc_native.sh
+  diagnose:env
+    node scripts/diagnose-environment.mjs
+  classify:tests
+    node scripts/classify-tests.mjs
+  package:check
+    npm pack --dry-run
+  ci:contract
+    npm run diagnose:env -- --ci && npm run classify:tests
+  quality:static
+    node scripts/quality-suite.mjs --checks=inventory,scrum,gui,ux,a11y,load-balance --strict
+  quality:runtime
+    node scripts/quality-suite.mjs --checks=performance,stress,load-balance --strict
+  quality:strict
+    node scripts/quality-suite.mjs --strict
+  git:hooks
+    bash scripts/install_pr_only_hooks.sh
+  git:pr
+    bash scripts/push_via_pr.sh
+  git:protect-main
+    bash scripts/apply_main_branch_protection.sh
+  test:optical-coverage
+    vitest run --config vitest.optical.config.ts
+  optical:render
+    tsx scripts/generate_optical_graphics.ts
+  app:mobile
+    tsx scripts/generate_mobile_twa.mjs
+  geo:install
+    bash scripts/geo/install_debian.sh
+  geo:doctor
+    bash scripts/geo/doctor.sh
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1#
+root@localhost:~/parametrIX-cd1# cd ..
+root@localhost:~# ls
+hermes-agent
+package-lock.af9097c4.original.json
+package-lock.json
+parametrIX
+parametrIX-cd1
+vuc
+vuc-hvac
+root@localhost:~# cd parametrIX
+root@localhost:~/parametrIX# ls
+DRAFT_firestore.rules
+Dockerfile
+LICENSE
+README.md
+SYSTEM_INSTRUCTION.md
+UGEE1000BR_PREPARACAO.md
+architecture
+bin
+cad
+coverage
+data
+deliverables
+dist
+docker
+docker-compose.yml
+docs
+eslint.config.js
+firebase-applet-config.json
+firebase-blueprint.json
+firestore.rules
+firestore.rules.test.ts
+index.html
+library
+metadata.json
+models
+node_modules
+package-lock.json
+package.json
+packages
+plugins
+projects
+proof
+public
+schemas
+scripts
+security_spec.md
+server.ts
+serverCadParser.ts
+src
+tests
+tsconfig.json
+vite.config.ts
+vitest.config.ts
+vitest.mcp.config.ts
+vitest.optical.config.ts
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX#
+root@localhost:~/parametrIX# export PATH=/usr/local/node22/bin:/usr/bin:/usr/local/bin:$PATH
+npm run lint && npm test -- --run --coverage --coverage.thresholds.lines=100 --coverage.thresholds.functions=100 --coverage.thresholds.branches=100 --coverage.thresholds.statements=100 && npm run audit:cad && npm run build && npm run vuc:proof && npm run agents:live
+
+> @scoobiii/parametrix@1.0.0 lint
+> tsc --noEmit
+
+
+> @scoobiii/parametrix@1.0.0 test
+> vitest run --run --coverage --coverage.thresholds.lines=100 --coverage.thresholds.functions=100 --coverage.thresholds.branches=100 --coverage.thresholds.statements=100
+
+
+ RUN  v5.1.2 /root/parametrIX
+      Coverage enabled with v8
+
+ ✓ tests/nurbs_curvature_scoobiii.test.ts (7 tests) 7325ms                           ✓ curvatureOptimizer kernel (3)
+     ✓ samples differential geometry and finds weight-saving optimal candidate preserving integrity 1353ms                      ✓ handles low-curvature flat surface, zero ribs, importedModel baseline, and fallback relief when integrity cannot pass 2665ms                                      ✓ interpolates live NURBS curvature compensation factor (0.0 -> 1.0, clamped/NaN) cleanly 1011ms                         ✓ scoobiiiVuc kernel (2)
+     ✓ generates passing and failing SCOOBIII/VUC proofs and formats Markdown certificates 1944ms
+ ✓ tests/workspacePresets.test.ts (3 tests) 7013ms
+   ✓ workspacePresets kernel (3)
+     ✓ validates all 12 workspace presets and their optional imported models 1960ms
+     ✓ audits actual geometry for every preset and never upgrades demo meshes to B-Rep evidence 4590ms
+     ✓ dispatches uploaded files across STL, OBJ, DXF, 3DM, STEP/STP/IFC, IPT, SVG, raster images, and rejects unsupported 453ms
+ ✓ tests/scoobiiiProofTelemetry.test.ts (4 tests) 12949ms
+   ✓ SCOOBIII/VUC Multi-Domain Proof Telemetry & D3 Correlation Kernel (4)             ✓ estimates unit manufacturing financials deterministically for CNC 5-axis, LPBF, and 3-axis 736ms                         ✓ caches and evaluates all 10 CAD/CAE/CAM presets across SCOOBIII, GD&T, CAM, and CO2 5483ms                               ✓ builds 100% CAD/CAE/CAM/Financial/VUC telemetry for custom U×V (34×34) and sweep grid U×V (32×32) 6641ms
+ ✓ tests/certifiedCadModels.test.ts (3 tests) 15187ms
+   ✓ certifiedCadModels kernel (CAx-IF & OpenCASCADE B-Rep) (3)
+     ✓ exposes 4 certified STEP models with valid SHA-256 digests and real OCCT B-Rep signed volumes 14063ms                    ✓ computes exact closed-mesh volume and loads certified models via custom fetcher + OCCT endpoint 919ms                ✓ tests/oauthAuthHandler.test.ts (12 tests) 5887ms                                  ✓ verifyFirebaseIdToken RS256 (2)
+     ✓ valida assinatura RS256 real, utiliza cache de chaves e rejeita tokens inválidos 362ms
+   ✓ OAuthCallbackManager multi-provider flows (5)
+     ✓ executa callback Microsoft (Graph / id_token fallback / erros) 933ms
+     ✓ executa callback Zoho, Oracle, Google e Apple (incluindo form_post userJson e falhas) 1956ms
+     ✓ cobre todos os fallbacks de claims opcionais, defaults process.env e erros sem descrição 1599ms
+     ✓ aplica defaults do perfil ao registrar usuário sem telefone ou endereço 837ms
+ ✓ tests/ecosystem_frostbite_cam_voice.test.ts (10 tests) 8508ms                     ✓ llmBootstrap & voiceCommandParser kernels (3)                                     ✓ builds CAM system instructions, grounded agent replies, and formal SHA-256 + Ed25519 VUC certificates 2762ms
+   ✓ ecosystemErpLogistics & ParametrixSqliteStore (2)                                 ✓ persists SQLite auth (proprietary + all offline providers), projects, ERP, chat, GPS, compute share, remote machines & VUC ledger 5044ms
+ ✓ tests/rhino_process_workspace_ramdisk.test.ts (10 tests) 6712ms                   ✓ voiceCommandParser, mcpServer & scoobiiiVuc Rhino + Reset extensions (3)          ✓ executes cad_magic_pen_feature, cad_rhino_command, and cad_reset_part_baseline in MCP server 822ms
+   ✓ sqliteStore CAM baseline reset (1)
+     ✓ clears all CAM service jobs and records CAM_BASELINE_RESET VUC proof 499ms
+   ✓ projectWorkspaceManager per-login isolation & path confinement (1)
+     ✓ creates isolated per-login folders, enforces path confinement, lists, writes, and deletes files 306ms
+   ✓ ramdiskMcpAccelerator ephemeral worker & Colab/GCloud bridge (1)
+     ✓ inspects shm status, starts/queries/stops local tmpfs worker, handles failures, and generates Colab script 4458ms
+ ✓ tests/structuralFea_classifier_cam_mcp.test.ts (9 tests) 5282ms                   ✓ componentClassifier kernel (2)
+     ✓ resolves part engineering profiles across RockShox, FOX/Ohlins/Marzocchi, Flange, Impeller, STEP headers, and presets 389ms
+   ✓ structuralFea kernel (3)
+     ✓ computes preliminary analytical estimates across support modes, load patterns, isolation scopes, and imported meshes 2326ms
+   ✓ camRobotics kernel (2)
+     ✓ generates draft toolpaths across strategies, machine types, and post formats; unknown tools are rejected 1987ms
+   ✓ mcpServer kernel (2)
+     ✓ executes every cataloged MCP tool, fallback arguments, and error handlers 446ms
+ ✓ tests/cae_cam_cert_plm_standards.test.ts (8 tests) 2819ms                         ✓ Multiphysics CAE Kernel (100% branch coverage) (3)                                ✓ avalia caso PASS em ar/água com modelo paramétrico sem importedModel e partProfile opcional 598ms
+   ✓ Certified CAM Kernel (100% branch coverage) (2)                                   ✓ valida PRE_VERIFIED_AWAITING_SHOPFLOOR, CERTIFIED_RELEASE e BLOCKED_FAIL em CNC e formatos KRL/ABB/Manual 468ms
+   ✓ PLM & Engineering Standards Kernel (100% branch coverage) (1)
+     ✓ cobre catálogo, BOM com e sem componentes, SHA CAD, matriz normativa multi-segmento, revisões e ECOs 443ms
+   ✓ SQLitePersistence & MCP Tools for CAE / CAM Cert / PLM (2)
+     ✓ persiste e consulta execuções multiphysics, cam certifications, revisões PLM e ECOs no SQLite 426ms
+     ✓ executa as ferramentas MCP cae_run_multiphysics, cam_certify_release e plm_audit_standards 420ms
+ ✓ tests/ganConformityEngine.test.ts (3 tests) 27216ms                               ✓ ganConformityEngine (100% Deterministic GAN Solver) (3)                           ✓ converges RockShox BoXXer Ultimate 27.5" preset from initial non-conformities to 7/7 CONFORME and FEA seguro 7657ms
+     ✓ handles parametric parts, default optional parameters, empty specs, and epochCount clamping 11172ms
+     ✓ converges IAE UGEE1000BR Ethanol Turbine preset to 7/7 CONFORME with real importedModel geometry 8367ms
+ ✓ tests/spurGear.test.ts (11 tests) 1580ms                                          ✓ spurGear kernel — malha sólida e modelo CAD (5)
+     ✓ gera malha fechada, com volume positivo e normais unitárias 889ms           ✓ tests/industrial_standards_assembly_twin_rbac.test.ts (12 tests) 3912ms           ✓ PLM RBAC, Variantes, Gêmeo Virtual, Decks CalculiX/CAMotics & Toolchain Bridge (5)                                         ✓ gera decks CalculiX/FreeCAD/CAMotics e sonda/executa toolchain externa sem falhar sem binários 2618ms
+     ✓ executa novas ferramentas MCP e persiste RBAC, Gêmeo Virtual e Montagens no SQLite 548ms
+ ✓ tests/hermes_bridge.test.ts (8 tests) 8265ms                                      ✓ Hermes Bridge + WebSocket MCP Relay + Search Engine + Public CAD URL + VUC (100% Coverage) (8)
+     ✓ blocks SSRF internal hosts and inspects public CAD URLs accurately 2709ms
+     ✓ executes compact RAG + public CAD URL / DuckDuckGo search with VUC Ed25519 verification 2612ms
+     ✓ builds verifiable Hermes configuration bundle (defaults & custom options) 489ms
+     ✓ builds verifiable OpenClaw, NanoClaw, and PicoClaw bundles with valid JSON/YAML & VUC 1442ms
+     ✓ probes host runtime across ready, Termux/proot-Debian, Ollama fallback, missing binary/weights, and Node < 22 728ms
+ ✓ tests/imageToCad.test.ts (2 tests) 823ms                                          ✓ imageToCad kernel (2)
+     ✓ converts small transparent PNG and large dark-background JPEG into faithful CAD models and handles canvas/image/fetch errors 762ms
+ ✓ tests/openErpEngine.test.ts (5 tests) 1828ms                                      ✓ openErpEngine (5)
+     ✓ computes real-time BOM, routing, logistics, taxes, market price and CRM leads for industrial presets 655ms
+     ✓ handles simples and real tax regimes, additive consumables and imported CAD models 313ms
+     ✓ covers all segment lead catalogs cleanly 498ms
+ ✓ tests/ragEngine.test.ts (3 tests) 879ms                                           ✓ ragEngine kernel (3)                     ✓ builds CAD + RAG documents for STL, 3DM, IPT, OBJ, DXF, STEP, IFC, SVG, preBuiltCad, and binary fallback 700ms      [BLOQUEADO] Push direto em branch protegida (refs/heads/main) nao e permitido.    Politica ativa: Push soh via PR.
+Crie uma branch de trabalho e abra um Pull Request no origin:                       npm run git:pr
+Ou manualmente:
+  git checkout -b feat/sua-alteracao && git push -u origin HEAD
+ ✓ tests/gitPrOnlyGuard.test.ts (3 tests) 1395ms                                     ✓ git_pr_only_guard (Push soh via PR) (3)
+     ✓ executa CLI pre-push guard retornando erro em push para main e 0 em branch de PR 1356ms
+ ✓ tests/harnessAuthorityAndScraper.test.ts (9 tests) 1804ms                         ✓ External GrabCAD & DuckDuckGo CAD Scraper (3)
+     ✓ cascades to DuckDuckGo HTML index when GrabCAD challenges with 403/Cloudflare, and handles explicit URLs + fallback 1512ms
+ ✓ tests/layerTolerances.test.ts (2 tests) 373ms
+   ✓ layerTolerances kernel (2)
+     ✓ evaluates conforme, atencao, and nao-conforme statuses including rib/bore multipliers and empty certifications fallback 325ms
+ ✓ tests/qwenSimpleToolHarness.test.ts (9 tests) 568ms                             ✓ tests/vucToastNotifier.test.ts (4 tests) 430ms                                    ✓ vucToastNotifier kernel (4)              ✓ valida certificado no endpoint /api/vuc/formal-verify antes de emitir toast e trata erros honestamente 314ms         ✓ tests/mediaStudioEngine.test.ts (6 tests) 484ms                                 ✓ tests/turbomachinery_catalog.test.ts (2 tests) 449ms                              ✓ turbomachineryCatalog kernel (2)
+     ✓ builds deterministic 7-module Brayton natural gas turbine OBJ mesh cleanly 411ms                                     ✓ tests/openSourceEnginesAndGrabCad.test.ts (5 tests) 478ms                         ✓ open source engine adapters (3)          ✓ keeps external execution evidence distinct from local fixtures 385ms
+ ✓ tests/carbonFootprint.test.ts (1 test) 254ms                                    ✓ tests/publicChatSignaling.test.ts (4 tests) 239ms                               ✓ tests/qwenProjectRagFinetune.test.ts (3 tests) 125ms                            ✓ tests/fatigueAnalysis.test.ts (4 tests) 81ms                                    ✓ tests/qwenNative06bEngine.test.ts (3 tests) 138ms                               ✓ tests/mcp/unit.test.ts (8 tests) 166ms ✓ tests/personaplexEngine.test.ts (4 tests) 81ms                                  ✓ tests/prevaylerRingBufferQueue.test.ts (3 tests) 107ms                          ✓ tests/opticalPhotonics.test.ts (8 tests) 143ms                                  ✓ tests/mobileConnectors.test.ts (7 tests) 145ms                                  ✓ tests/meshIntegrity.test.ts (9 tests) 54ms                                      ✓ tests/agentProvenanceHeader.test.ts (2 tests) 82ms                              ✓ tests/libraryCatalog.test.ts (5 tests) 37ms                                     ✓ tests/plugins.test.ts (3 tests) 103ms
+ ✓ tests/sessionPointerRecorder.test.ts (2 tests) 54ms                             ✓ tests/magicPenToolsCatalog.test.ts (2 tests) 54ms                              stdout | tests/freecad_step_bridge_turbine.test.ts > STEP -> Three.js bridge via occt-import-js > tessellates real Engrenagem M2 Z24 FreeCAD STEP file into positions/indices/normals                        **** ERR StepFile : Undefined Parsing: Line 2: Incorrect syntax: unexpected TYPE, expecting STEP    ****                   
+ ❯ tests/freecad_step_bridge_turbine.test.ts (3 tests | 1 failed) 50922ms            ✓ FreeCADEngine + GeometryEngine contract (1)
+     ✓ generates and validates STEP + metadata SHA-256 and handles all failure modes cleanly 234ms
+   ❯ STEP -> Three.js bridge via occt-import-js (1)
+     × tessellates real Engrenagem M2 Z24 FreeCAD STEP file into positions/indices/normals 50241ms
+   ✓ Prevayler UGEE1000BR turbine orchestrator (1)
+     ✓ commits each module in JSONL journal and resumes from exact failed stage without skipping work 436ms
+ ✓ tests/ringBuffer.test.ts (3 tests) 77ms                                         ✓ tests/googleAuthDiagnostics.test.ts (2 tests) 35ms                              ✓ tests/graphEngine.test.ts (3 tests) 36ms                                        ✓ tests/mcp/integration.test.ts (14 tests) 52589ms                                  ✓ integracao MCP (5)
+     ✓ tools/list local 671ms                 ✓ nurbs_metrics com params padrao 465ms
+   ✓ seguranca (via tunel simulado) (7)
+     ✓ payload gigante nao derruba o servidor 14081ms
+   ✓ stress / performance (2)
+     ✓ limite de concorrencia gera 429 sem erro 5xx inesperado 6081ms
+     ✓ tools/list: p95 < 50 ms em 200 chamadas sequenciais 3550ms
+ ✓ tests/realMachineConnector.test.ts (2 tests) 124ms                              ✓ tests/cameraTransitions.test.ts (3 tests) 55ms                                  ✓ tests/githubActionsStatus.test.ts (3 tests) 30ms
+ ✓ tests/googleDriveProjects.test.ts (3 tests) 24ms                               
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/freecad_step_bridge_turbine.test.ts > STEP -> Three.js bridge via occt-import-js > tessellates real Engrenagem M2 Z24 FreeCAD STEP file into positions/indices/normals
+TestTimeoutError: Test timed out in 30000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/freecad_step_bridge_turbine.test.ts:164:3
+    162|
+    163| describe('STEP -> Three.js brid…
+    164|   it('tessellates real Engrenag…
+       |   ^
+    165|     const realStepPath = path.r…
+    166|       process.cwd(),
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 48 passed (49)
+      Tests  1 failed | 253 passed (254)
+   Start at  21:27:12
+   Duration  60.19s (tests 81%, import 10%, worker 4%, transform 4%)
+
+    Isolate  49 workers spawned · ~1.82s startup each (spawn + environment, per file)
+             at least ~10.92s faster with isolate: false — reuses workers across files instead of one per file
+
+root@localhost:~/parametrIX# export PATH=/usr/local/node22/bin:/usr/bin:/usr/local/bin:$PATH
+npm run lint && npm test -- --run --coverage --coverage.thresholds.lines=100 --coverage.thresholds.functions=100 --coverage.thresholds.branches=100 --coverage.thresholds.statements=100 && npm run audit:cad && npm run build && npm run vuc:proof && npm run agents:live
+
+> @scoobiii/parametrix@1.0.0 lint
+> tsc --noEmit
+
+
+> @scoobiii/parametrix@1.0.0 test
+> vitest run --run --coverage --coverage.thresholds.lines=100 --coverage.thresholds.functions=100 --coverage.thresholds.branches=100 --coverage.thresholds.statements=100
+
+
+ RUN  v5.1.2 /root/parametrIX
+      Coverage enabled with v8
+
+ ✓ tests/ecosystem_frostbite_cam_voice.test.ts (10 tests) 6605ms                     ✓ llmBootstrap & voiceCommandParser kernels (3)                                     ✓ selects optimal local LLM across all 4 hardware/user load tiers and creates MCP Eye events 303ms                         ✓ builds CAM system instructions, grounded agent replies, and formal SHA-256 + Ed25519 VUC certificates 1839ms
+   ✓ ecosystemErpLogistics & ParametrixSqliteStore (2)                                 ✓ persists SQLite auth (proprietary + all offline providers), projects, ERP, chat, GPS, compute share, remote machines & VUC ledger 4192ms
+ ✓ tests/hermes_bridge.test.ts (8 tests) 8562ms
+   ✓ Hermes Bridge + WebSocket MCP Relay + Search Engine + Public CAD URL + VUC (100% Coverage) (8)                             ✓ blocks SSRF internal hosts and inspects public CAD URLs accurately 3801ms
+     ✓ executes compact RAG + public CAD URL / DuckDuckGo search with VUC Ed25519 verification 2488ms                           ✓ builds verifiable Hermes configuration bundle (defaults & custom options) 339ms
+     ✓ builds verifiable OpenClaw, NanoClaw, and PicoClaw bundles with valid JSON/YAML & VUC 770ms
+     ✓ probes host runtime across ready, Termux/proot-Debian, Ollama fallback, missing binary/weights, and Node < 22 917ms
+ ✓ tests/mcp/integration.test.ts (14 tests) 11479ms
+   ✓ seguranca (via tunel simulado) (7)       ✓ payload gigante nao derruba o servidor 2222ms
+   ✓ stress / performance (2)
+     ✓ limite de concorrencia gera 429 sem erro 5xx inesperado 5536ms                  ✓ tools/list: p95 < 50 ms em 200 chamadas sequenciais 2832ms                  ✓ tests/certifiedCadModels.test.ts (3 tests) 11560ms
+   ✓ certifiedCadModels kernel (CAx-IF & OpenCASCADE B-Rep) (3)
+     ✓ exposes 4 certified STEP models with valid SHA-256 digests and real OCCT B-Rep signed volumes 10057ms                    ✓ computes exact closed-mesh volume and loads certified models via custom fetcher + OCCT endpoint 1261ms               ✓ tests/scoobiiiProofTelemetry.test.ts (4 tests) 11055ms
+   ✓ SCOOBIII/VUC Multi-Domain Proof Telemetry & D3 Correlation Kernel (4)
+     ✓ estimates unit manufacturing financials deterministically for CNC 5-axis, LPBF, and 3-axis 365ms
+     ✓ caches and evaluates all 10 CAD/CAE/CAM presets across SCOOBIII, GD&T, CAM, and CO2 4008ms
+     ✓ builds 100% CAD/CAE/CAM/Financial/VUC telemetry for custom U×V (34×34) and sweep grid U×V (32×32) 6643ms
+ ✓ tests/nurbs_curvature_scoobiii.test.ts (7 tests) 5482ms                           ✓ nurbs kernel (2)                         ✓ builds all presets and tessellates both thick and thin shells + ribCount=1/0 + curvature spectrum 590ms                ✓ curvatureOptimizer kernel (3)            ✓ samples differential geometry and finds weight-saving optimal candidate preserving integrity 1365ms                      ✓ handles low-curvature flat surface, zero ribs, importedModel baseline, and fallback relief when integrity cannot pass 1864ms
+   ✓ scoobiiiVuc kernel (2)
+     ✓ generates passing and failing SCOOBIII/VUC proofs and formats Markdown certificates 1339ms
+ ✓ tests/structuralFea_classifier_cam_mcp.test.ts (9 tests) 3606ms                   ✓ structuralFea kernel (3)
+     ✓ computes preliminary analytical estimates across support modes, load patterns, isolation scopes, and imported meshes 1479ms
+   ✓ camRobotics kernel (2)                   ✓ generates draft toolpaths across strategies, machine types, and post formats; unknown tools are rejected 1619ms
+   ✓ mcpServer kernel (2)
+     ✓ executes every cataloged MCP tool, fallback arguments, and error handlers 308ms
+ ✓ tests/rhino_process_workspace_ramdisk.test.ts (10 tests) 3915ms                   ✓ voiceCommandParser, mcpServer & scoobiiiVuc Rhino + Reset extensions (3)
+     ✓ executes cad_magic_pen_feature, cad_rhino_command, and cad_reset_part_baseline in MCP server 430ms
+   ✓ ramdiskMcpAccelerator ephemeral worker & Colab/GCloud bridge (1)
+     ✓ inspects shm status, starts/queries/stops local tmpfs worker, handles failures, and generates Colab script 2693ms
+ ✓ tests/workspacePresets.test.ts (3 tests) 5226ms                                   ✓ workspacePresets kernel (3)
+     ✓ validates all 12 workspace presets and their optional imported models 1802ms
+     ✓ audits actual geometry for every preset and never upgrades demo meshes to B-Rep evidence 3261ms
+ ✓ tests/oauthAuthHandler.test.ts (12 tests) 4602ms                                  ✓ OAuthCallbackManager multi-provider flows (5)                                     ✓ executa callback Microsoft (Graph / id_token fallback / erros) 693ms
+     ✓ executa callback Zoho, Oracle, Google e Apple (incluindo form_post userJson e falhas) 1063ms
+     ✓ cobre todos os fallbacks de claims opcionais, defaults process.env e erros sem descrição 2008ms
+     ✓ aplica defaults do perfil ao registrar usuário sem telefone ou endereço 453ms
+ ✓ tests/industrial_standards_assembly_twin_rbac.test.ts (12 tests) 2215ms           ✓ PLM RBAC, Variantes, Gêmeo Virtual, Decks CalculiX/CAMotics & Toolchain Bridge (5)                                         ✓ gera decks CalculiX/FreeCAD/CAMotics e sonda/executa toolchain externa sem falhar sem binários 1132ms
+     ✓ executa novas ferramentas MCP e persiste RBAC, Gêmeo Virtual e Montagens no SQLite 645ms
+ ✓ tests/ganConformityEngine.test.ts (3 tests) 19128ms                               ✓ ganConformityEngine (100% Deterministic GAN Solver) (3)                           ✓ converges RockShox BoXXer Ultimate 27.5" preset from initial non-conformities to 7/7 CONFORME and FEA seguro 5777ms      ✓ handles parametric parts, default optional parameters, empty specs, and epochCount clamping 7217ms
+     ✓ converges IAE UGEE1000BR Ethanol Turbine preset to 7/7 CONFORME with real importedModel geometry 6116ms
+ ✓ tests/openErpEngine.test.ts (5 tests) 1324ms                                      ✓ openErpEngine (5)                        ✓ computes real-time BOM, routing, logistics, taxes, market price and CRM leads for industrial presets 384ms
+     ✓ covers all segment lead catalogs cleanly 489ms                              ✓ tests/harnessAuthorityAndScraper.test.ts (9 tests) 1284ms                         ✓ External GrabCAD & DuckDuckGo CAD Scraper (3)                                     ✓ cascades to DuckDuckGo HTML index when GrabCAD challenges with 403/Cloudflare, and handles explicit URLs + fallback 921ms
+[BLOQUEADO] Push direto em branch protegida (refs/heads/main) nao e permitido.    Politica ativa: Push soh via PR.
+Crie uma branch de trabalho e abra um Pull Request no origin:
+  npm run git:pr
+Ou manualmente:                            git checkout -b feat/sua-alteracao && git push -u origin HEAD
+ ✓ tests/spurGear.test.ts (11 tests) 1512ms                                          ✓ spurGear kernel — malha sólida e modelo CAD (5)                                   ✓ gera malha fechada, com volume positivo e normais unitárias 970ms
+ ✓ tests/gitPrOnlyGuard.test.ts (3 tests) 877ms
+   ✓ git_pr_only_guard (Push soh via PR) (3)
+     ✓ executa CLI pre-push guard retornando erro em push para main e 0 em branch de PR 807ms
+ ✓ tests/cae_cam_cert_plm_standards.test.ts (8 tests) 3032ms                         ✓ Multiphysics CAE Kernel (100% branch coverage) (3)                                ✓ avalia caso PASS em ar/água com modelo paramétrico sem importedModel e partProfile opcional 381ms                      ✓ Certified CAM Kernel (100% branch coverage) (2)
+     ✓ valida PRE_VERIFIED_AWAITING_SHOPFLOOR, CERTIFIED_RELEASE e BLOCKED_FAIL em CNC e formatos KRL/ABB/Manual 604ms
+     ✓ cobre pontos vazios, fora de envelope, colisão G00 e manufatura aditiva LPBF/SLA com/sem potência de laser 353ms
+   ✓ PLM & Engineering Standards Kernel (100% branch coverage) (1)
+     ✓ cobre catálogo, BOM com e sem componentes, SHA CAD, matriz normativa multi-segmento, revisões e ECOs 644ms
+   ✓ SQLitePersistence & MCP Tools for CAE / CAM Cert / PLM (2)
+     ✓ persiste e consulta execuções multiphysics, cam certifications, revisões PLM e ECOs no SQLite 676ms
+ ✓ tests/ragEngine.test.ts (3 tests) 707ms
+   ✓ ragEngine kernel (3)
+     ✓ builds CAD + RAG documents for STL, 3DM, IPT, OBJ, DXF, STEP, IFC, SVG, preBuiltCad, and binary fallback 435ms
+ ✓ tests/imageToCad.test.ts (2 tests) 663ms                                          ✓ imageToCad kernel (2)
+     ✓ converts small transparent PNG and large dark-background JPEG into faithful CAD models and handles canvas/image/fetch errors 633ms
+ ✓ tests/mediaStudioEngine.test.ts (6 tests) 241ms                                 ✓ tests/qwenSimpleToolHarness.test.ts (9 tests) 264ms                             ✓ tests/vucToastNotifier.test.ts (4 tests) 261ms                                  ✓ tests/turbomachinery_catalog.test.ts (2 tests) 247ms                            ✓ tests/openSourceEnginesAndGrabCad.test.ts (5 tests) 266ms                       ✓ tests/layerTolerances.test.ts (2 tests) 239ms                                   ✓ tests/mobileConnectors.test.ts (7 tests) 62ms                                   ✓ tests/publicChatSignaling.test.ts (4 tests) 114ms                               ✓ tests/opticalPhotonics.test.ts (8 tests) 57ms                                   ✓ tests/carbonFootprint.test.ts (1 test) 77ms                                     ✓ tests/mcp/unit.test.ts (8 tests) 83ms  ✓ tests/prevaylerRingBufferQueue.test.ts (3 tests) 62ms                           ✓ tests/qwenNative06bEngine.test.ts (3 tests) 74ms                                ✓ tests/realMachineConnector.test.ts (2 tests) 49ms                               ✓ tests/plugins.test.ts (3 tests) 64ms   ✓ tests/qwenProjectRagFinetune.test.ts (3 tests) 77ms                             ✓ tests/agentProvenanceHeader.test.ts (2 tests) 73ms                              ✓ tests/ringBuffer.test.ts (3 tests) 45ms                                         ✓ tests/personaplexEngine.test.ts (4 tests) 65ms                                  ✓ tests/fatigueAnalysis.test.ts (4 tests) 79ms                                    ✓ tests/cameraTransitions.test.ts (3 tests) 34ms
+ ✓ tests/magicPenToolsCatalog.test.ts (2 tests) 37ms                               ✓ tests/sessionPointerRecorder.test.ts (2 tests) 64ms                            stdout | tests/freecad_step_bridge_turbine.test.ts > STEP -> Three.js bridge via occt-import-js > tessellates real Engrenagem M2 Z24 FreeCAD STEP file into positions/indices/normals                        **** ERR StepFile : Undefined Parsing: Line 2: Incorrect syntax: unexpected TYPE, expecting STEP    ****
+
+ ✓ tests/graphEngine.test.ts (3 tests) 43ms                                        ✓ tests/meshIntegrity.test.ts (9 tests) 43ms                                      ❯ tests/freecad_step_bridge_turbine.test.ts (3 tests | 1 failed) 31692ms            ✓ FreeCADEngine + GeometryEngine contract (1)
+     ✓ generates and validates STEP + metadata SHA-256 and handles all failure modes cleanly 201ms
+   ❯ STEP -> Three.js bridge via occt-import-js (1)
+     × tessellates real Engrenagem M2 Z24 FreeCAD STEP file into positions/indices/normals 31296ms
+   ✓ Prevayler UGEE1000BR turbine orchestrator (1)
+     ✓ commits each module in JSONL journal and resumes from exact failed stage without skipping work 178ms
+ ✓ tests/githubActionsStatus.test.ts (3 tests) 27ms
+ ✓ tests/googleAuthDiagnostics.test.ts (2 tests) 47ms                              ✓ tests/libraryCatalog.test.ts (5 tests) 33ms
+ ✓ tests/googleDriveProjects.test.ts (3 tests) 20ms                               
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/freecad_step_bridge_turbine.test.ts > STEP -> Three.js bridge via occt-import-js > tessellates real Engrenagem M2 Z24 FreeCAD STEP file into positions/indices/normals
+TestTimeoutError: Test timed out in 30000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/freecad_step_bridge_turbine.test.ts:164:3
+    162|
+    163| describe('STEP -> Three.js brid…
+    164|   it('tessellates real Engrenag…
+       |   ^
+    165|     const realStepPath = path.r…
+    166|       process.cwd(),
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 48 passed (49)
+      Tests  1 failed | 253 passed (254)
+   Start at  22:17:25
+   Duration  35.97s (tests 81%, import 10%, worker 5%, transform 4%)
+
+    Isolate  49 workers spawned · ~1.14s startup each (spawn + environment, per file)
+             at least ~6.85s faster with isolate: false — reuses workers across files instead of one per file
+
+root@localhost:~/parametrIX#

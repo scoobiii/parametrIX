@@ -205,6 +205,43 @@ describe('integracao MCP', () => {
     expect(mcpAgent.result?.structuredContent?.mission?.stepsSucceeded).toBe(1);
     expect(mcpAgent.result?.structuredContent?.certificate?.vuc_id).toMatch(/^VUC-ED25519-/);
   });
+
+  it('100% Docs (/llms.txt + onboarding) e 100% Conectores (20/20 + Ed25519)', async () => {
+    const toolsResp: any = await (await rpc(list)).json();
+    const toolNames: string[] = (toolsResp.result?.tools ?? []).map((t: any) => t.name);
+    expect(toolNames.length).toBeGreaterThanOrEqual(38);
+
+    const llmsTxt = await (await fetch(`${URL}/llms.txt`)).text();
+    const missingInLlms = toolNames.filter((name) => !llmsTxt.includes(name));
+    expect(missingInLlms).toEqual([]);
+
+    const onboarding: any = await (await fetch(`${URL}/api/agent/onboarding`)).json();
+    expect(onboarding.liveAgentsIntegration?.agentsCount).toBe(6);
+    expect(onboarding.connectorsIntegration?.connectorsCount).toBe(20);
+    expect(onboarding.harnessIntegration?.runEndpoint).toContain('/api/harness/run');
+
+    const auditAll: any = await (await fetch(`${URL}/api/connectors/audit-all`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ context: { source: 'integration-test' } }),
+    })).json();
+    expect(auditAll.ok).toBe(true);
+    expect(auditAll.passed).toBe(20);
+    expect(auditAll.total).toBe(20);
+    expect(auditAll.vucCertificate?.vuc_id).toMatch(/^VUC-ED25519-/);
+
+    const verifyResp: any = await (await fetch(`${URL}/api/vuc/formal-verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ certificate: auditAll.vucCertificate }),
+    })).json();
+    expect(verifyResp.valid).toBe(true);
+
+    const onboardResp: any = await (await fetch(`${URL}/api/system/onboard-profile`)).json();
+    expect(onboardResp.profile?.schema).toBe('parametrix.platform-onboard.v3');
+    expect(onboardResp.profile?.supported).toBe(true);
+    expect(onboardResp.certificate?.vuc_id).toMatch(/^VUC-ED25519-/);
+  });
 });
 
 describe('seguranca (via tunel simulado)', () => {

@@ -107,6 +107,7 @@ import {
   runLiveMcpAgent,
   type LiveMcpAgentId,
 } from './src/kernel/liveMcpAgents';
+import { detectPlatformOnboardProfile } from './src/kernel/platformOnboard';
 import {
   setRegisteredRagDocs,
   getRegisteredRagDocs,
@@ -1275,6 +1276,46 @@ async function startServer() {
         path: '/api/plm/state',
         purpose: 'Lista revisões PLM, ECOs e matriz normativa ISO/ASME/ABNT/ASTM/SAE/NASA.',
       },
+      {
+        method: 'GET',
+        path: '/api/library/unified',
+        purpose: 'Catálogo unificado ParametrIX (presets, projetos salvos SQLite e planta CD1 GPA Osasco).',
+      },
+      {
+        method: 'GET',
+        path: '/api/live-agents',
+        purpose: 'Catálogo dos 6 agentes autônomos MCP ao vivo (modo Astra/Fable).',
+      },
+      {
+        method: 'POST',
+        path: '/api/live-agents/run',
+        purpose: 'Executa missão real MCP JSON-RPC 2.0 + verificação formal Ed25519 para qualquer um dos 6 agentes ao vivo.',
+      },
+      {
+        method: 'GET',
+        path: '/api/connectors/catalog',
+        purpose: 'Catálogo dos 20 conectores do ecossistema industrial, logística, jurídico e engenharia.',
+      },
+      {
+        method: 'POST',
+        path: '/api/connectors/execute',
+        purpose: 'Executa qualquer um dos 20 conectores com payload determinístico e certificado VUC Ed25519.',
+      },
+      {
+        method: 'GET',
+        path: '/api/harness/status',
+        purpose: 'Telemetria do motor Qwen 0.6B Nativo + SimpleTool Harness e provedores configurados.',
+      },
+      {
+        method: 'POST',
+        path: '/api/harness/run',
+        purpose: 'Executa comando em linguagem natural no Qwen SimpleTool Harness (CAD/CAE/CAM/ERP/Studio) com selo VUC.',
+      },
+      {
+        method: 'GET',
+        path: '/api/system/onboard-profile',
+        purpose: 'Autodetecta plataforma do host (Android/Termux, Desktop Linux/macOS/Windows/WSL2, VM KVM/VMware/VirtualBox/Hyper-V/Xen, Container ou Servidor Bare-Metal) com recomendações de heap/timeout e prova VUC Ed25519.',
+      },
     ],
     statelessServerTools: SERVER_MCP_TOOLS.map((t) => t.name).concat([
       'cad_run_structural_fea',
@@ -1286,6 +1327,23 @@ async function startServer() {
       'cam_certify_release',
       'plm_audit_standards',
     ]),
+    liveAgentsIntegration: {
+      catalogEndpoint: `${baseUrl}/api/live-agents`,
+      runEndpoint: `${baseUrl}/api/live-agents/run`,
+      cliCommand: 'npm run agents:live -- --agent=agent-astra-fable-orchestrator',
+      agentsCount: LIVE_MCP_AGENTS_CATALOG.length,
+    },
+    connectorsIntegration: {
+      catalogEndpoint: `${baseUrl}/api/connectors/catalog`,
+      bundleEndpoint: `${baseUrl}/api/connectors/bundle`,
+      executeEndpoint: `${baseUrl}/api/connectors/execute`,
+      connectorsCount: ECOSYSTEM_20_CONNECTORS.length,
+    },
+    harnessIntegration: {
+      statusEndpoint: `${baseUrl}/api/harness/status`,
+      projectsEndpoint: `${baseUrl}/api/harness/projects`,
+      runEndpoint: `${baseUrl}/api/harness/run`,
+    },
     hermesIntegration: {
       statusEndpoint: `${baseUrl}/api/hermes/status`,
       bundleEndpoint: `${baseUrl}/api/hermes/bundle`,
@@ -1308,15 +1366,23 @@ async function startServer() {
       inspectIptOrStep: `curl -X POST ${baseUrl}/api/cad/llm-briefing -H "Content-Type: application/json" -d '{"filename":"peca.stp","base64Data":"<BASE64>"}'`,
       mcpListTools: `curl -X POST ${baseUrl}/api/mcp -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'`,
       mcpCallBriefing: `curl -X POST ${baseUrl}/api/mcp -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"cad_inspect_ipt_step_briefing","arguments":{"filename":"peca.ipt","base64Data":"<BASE64>"}}}'`,
+      liveAgentRun: `curl -X POST ${baseUrl}/api/live-agents/run -H "Content-Type: application/json" -d '{"agentId":"agent-astra-fable-orchestrator"}'`,
+      unifiedLibrary: `curl ${baseUrl}/api/library/unified`,
       hermesSearch: `curl -X POST ${baseUrl}/api/hermes/search -H "Content-Type: application/json" -d '{"query":"engrenagem M2 Z24","includeWeb":false}'`,
     },
   });
 
   app.get('/llms.txt', (req, res) => {
     const baseUrl = `${req.protocol}://${req.get('host') || `localhost:${PORT}`}`;
+    const allServerToolsMd = SERVER_MCP_TOOLS.map(
+      (t) => `    - \`${t.name}\` — ${t.description}`
+    ).join('\n');
+    const allBrowserToolsMd = MCP_TOOLS_CATALOG.map(
+      (t) => `    - \`${t.name}\` [${t.category}] — ${t.description}`
+    ).join('\n');
     const llmsMd = `# Parametrix CAD Studio — Agent & LLM Onboarding (/llms.txt)
 
-> Engineering CAD/NURBS/FEA/CAM/SCOOBIII Platform with Server-Side .IPT & .STEP Translator for LLMs.
+> Engineering CAD/NURBS/FEA/CAM/PLM/CD1/SCOOBIII Platform with Server-Side .IPT & .STEP Translator, Qwen 0.6B SimpleTool Harness, 20 Ecosystem Connectors and 6 Live Autonomous MCP Agents.
 
 ## Por que usar este endpoint ao receber arquivos .IPT ou .STEP/.STP?
 LLMs não conseguem ler binários proprietários do Autodesk Inventor (\`.ipt\` OLE2/ShapeManager) nem malhas Float32 gigantes ou B-Rep ISO-10303-21 crus (\`.step\`/\`.stp\`) sem alucinar dimensões ou estourar a janela de contexto.
@@ -1326,17 +1392,17 @@ LLMs não conseguem ler binários proprietários do Autodesk Inventor (\`.ipt\` 
   - Body JSON: \`{ "filename": "modelo.stp", "base64Data": "<BASE64>" }\` (ou \`{ "url": "https://..." }\`)
   - Retorna: Briefing compacto (< 600 tokens em \`llmSummaryText\` + JSON estruturado) com bounding box em **mm**, lista de componentes, papéis mecânicos inferidos, segmento industrial, normas aplicáveis e próximo fluxo MCP. Zero arrays gigantes de vértices.
 - **MCP HTTP JSON-RPC 2.0:** \`POST ${baseUrl}/api/mcp\`
-  - \`tools/list\` lista ${SERVER_MCP_TOOLS.length + MCP_TOOLS_CATALOG.length} ferramentas.
-  - \`tools/call\` executa diretamente no servidor (e faz relay automático via WebSocket \`/ws\` para ferramentas de cena 3D quando há aba aberta):
-    - \`cad_inspect_ipt_step_briefing\` (Traduz \`.ipt\`/\`.stp\`/\`.step\` para LLM)
-    - \`cad_get_bbox\` (Bounding box em mm + VUC compacto <250 tokens)
-    - \`hermes_search\` (Busca RAG + Web DuckDuckGo com prova VUC <600 tokens)
-    - \`cad_get_agent_onboarding\` (Retorna manifesto JSON completo)
-    - \`cad_run_structural_fea\` (Von Mises MPa, deflexão mm, fator de segurança)
-    - \`cad_evaluate_nurbs_metrics\` (Área, volume, curvatura NURBS)
-    - \`cad_optimize_surface_curvature\` / \`cad_generate_optimized_geometry\` (Análise |H| / Willmore e redução de massa)
-    - \`cad_get_scoobiii_vuc_proof\` (Prova matemática determinística Cox-de Boor / Euler-Bernoulli / ISO)
-- **Hermes + Qwen 0.5B Integration:** \`GET ${baseUrl}/api/hermes/status\`, \`GET ${baseUrl}/api/hermes/bundle\` (config.yaml + SKILL.md + bridge stdio) e \`POST ${baseUrl}/api/hermes/search\`.
+  - \`tools/list\` lista **${SERVER_MCP_TOOLS.length + MCP_TOOLS_CATALOG.length} ferramentas** (100% sincronizadas abaixo).
+  - **Ferramentas Server-Side (${SERVER_MCP_TOOLS.length}):**
+${allServerToolsMd}
+  - **Ferramentas Interativas / Kernel CAD-CAE-CAM-PLM (${MCP_TOOLS_CATALOG.length}):**
+${allBrowserToolsMd}
+- **Agentes Autônomos Ao Vivo (Modo Astra/Fable · 6 agentes):** \`GET ${baseUrl}/api/live-agents\`, \`POST ${baseUrl}/api/live-agents/run\` e CLI \`npm run agents:live\`.
+- **Biblioteca Unificada ParametrIX + CD1:** \`GET ${baseUrl}/api/library/unified\` (todos os presets, projetos salvos SQLite e planta CD1 GPA Osasco).
+- **20 Conectores do Ecossistema (com VUC Ed25519):** \`GET ${baseUrl}/api/connectors/catalog\`, \`GET ${baseUrl}/api/connectors/bundle\` e \`POST ${baseUrl}/api/connectors/execute\`.
+- **Qwen 0.6B SimpleTool Harness (CAD/CAE/CAM/ERP/Studio):** \`GET ${baseUrl}/api/harness/status\`, \`GET ${baseUrl}/api/harness/projects\` e \`POST ${baseUrl}/api/harness/run\`.
+- **Onboard Multiplataforma (Mobile/Desktop/VM/Container/Servidor):** \`GET ${baseUrl}/api/system/onboard-profile\` e CLI \`npm run onboard\` (documentado em \`docs/ONBOARD_PLATFORMS.md\`).
+- **Hermes + Qwen Integration:** \`GET ${baseUrl}/api/hermes/status\`, \`GET ${baseUrl}/api/hermes/bundle\` (config.yaml + SKILL.md + bridge stdio) e \`POST ${baseUrl}/api/hermes/search\`.
 - **OpenClaw / NanoClaw / PicoClaw (Baixa Renda) Integration:** \`GET ${baseUrl}/api/claw/status\`, \`GET ${baseUrl}/api/claw/bundle\` (\`~/.openclaw/openclaw.json\`, \`~/.nanoclaw/config.yaml\`, \`~/.picoclaw/config.json\` + SKILL.md + bridge STDIO compartilhada + VUC) e setup \`npm run claw:setup\`.
 - **Manifesto JSON completo:** \`GET ${baseUrl}/api/agent/onboarding\` e \`GET ${baseUrl}/.well-known/agent.json\`
 - **Swagger & OpenAPI 3.0.3 (Serviços CAM via Upload, URL ou API):** \`GET ${baseUrl}/swagger\` e \`GET ${baseUrl}/api/openapi.json\`
@@ -3419,6 +3485,66 @@ ${ragBlock}`;
       localQwenStatus,
       wsClients: wss.clients.size,
       ringBufferStats,
+    });
+  });
+
+  // Multi-Platform Onboard Auto-Detector (Mobile/Desktop/VM/Container/Bare-Metal Server) + VUC Ed25519
+  app.get('/api/system/onboard-profile', (_req, res) => {
+    const startedAt = Date.now();
+    const readSafe = (p: string): string => {
+      try {
+        return fs.existsSync(p) ? fs.readFileSync(p, 'utf8').trim() : '';
+      } catch {
+        return '';
+      }
+    };
+    const osRelease = readSafe('/etc/os-release');
+    const distro =
+      osRelease.match(/^PRETTY_NAME=(.*)$/m)?.[1]?.replace(/^"|"$/g, '') ??
+      `${os.platform()} ${os.release()}`;
+    const probedGpu = probeLinuxHardwareGpu();
+    const isProot =
+      Boolean(process.env.PROOT_TMP_DIR) ||
+      readSafe('/proc/self/maps').includes('proot') ||
+      (fs.existsSync('/system/build.prop') && fs.existsSync('/etc/debian_version'));
+
+    const profile = detectPlatformOnboardProfile({
+      platform: process.platform,
+      arch: process.arch,
+      distro,
+      nodeVersion: process.versions.node,
+      nodeExecPath: process.execPath,
+      cpuCount: os.cpus().length || 1,
+      totalMemoryMiB: Math.round(os.totalmem() / 1024 / 1024),
+      freeMemoryMiB: Math.round(os.freemem() / 1024 / 1024),
+      prefixEnv: process.env.PREFIX ?? '',
+      androidRootPresent: fs.existsSync('/system/build.prop') || Boolean(process.env.ANDROID_ROOT),
+      isProot,
+      procVersion: readSafe('/proc/version'),
+      cpuInfo: readSafe('/proc/cpuinfo').slice(0, 4096),
+      dmiVendor: readSafe('/sys/class/dmi/id/sys_vendor'),
+      dmiProduct: readSafe('/sys/class/dmi/id/product_name'),
+      hasDockerEnv: fs.existsSync('/.dockerenv'),
+      hasContainerEnv: fs.existsSync('/run/.containerenv'),
+      cgroupContent: readSafe('/proc/1/cgroup'),
+      hasDesktopDisplay: Boolean(
+        process.env.DISPLAY || process.env.WAYLAND_DISPLAY || process.env.XDG_CURRENT_DESKTOP
+      ),
+      isCiEnv: Boolean(process.env.CI || process.env.GITHUB_ACTIONS || process.env.K_SERVICE),
+      hasGpuDevice: !/cpu|none|unknown/i.test(probedGpu.name),
+    });
+
+    const certificate = createFormalVucCertificate({
+      domain: 'SYSTEM_PLATFORM_ONBOARD',
+      status: profile.supported && profile.nodeSupported && !profile.termuxNodeConflict ? 'PASS' : 'FAIL',
+      inputPayload: { platform: process.platform, arch: process.arch, node: process.versions.node },
+      outputPayload: profile,
+      durationMs: Math.max(1, Date.now() - startedAt),
+    });
+
+    return res.json({
+      profile,
+      certificate,
     });
   });
 
@@ -6698,6 +6824,57 @@ print(json.dumps(res))
     } catch (err) {
       return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
     }
+  });
+
+  app.post('/api/connectors/audit-all', (req, res) => {
+    const startedAt = Date.now();
+    const baseUrl = resolveAppBaseUrl(req.headers, req.protocol);
+    const liveContext =
+      req.body && typeof req.body === 'object' && req.body.context && typeof req.body.context === 'object'
+        ? req.body.context
+        : {};
+    const mcpNames = new Set([
+      ...SERVER_MCP_TOOLS.map((t) => t.name),
+      ...MCP_TOOLS_CATALOG.map((t) => t.name),
+    ]);
+
+    const results = ECOSYSTEM_20_CONNECTORS.map((spec) => {
+      const payload = buildEcosystemConnectorPayload(spec.id as EcosystemConnectorId, {
+        ...liveContext,
+        baseUrl,
+      });
+      const mcpToolAvailable = mcpNames.has(spec.mcpTool);
+      return {
+        id: spec.id,
+        name: spec.name,
+        category: spec.category,
+        transport: spec.transport,
+        mcpTool: spec.mcpTool,
+        mcpToolAvailable,
+        ok: Boolean(payload && mcpToolAvailable),
+      };
+    });
+
+    const passed = results.filter((r) => r.ok).length;
+    const status = passed === results.length ? 'PASS' : 'FAIL';
+    const vucCertificate = createFormalVucCertificate({
+      domain: 'CONNECTORS_AUDIT_ALL_20',
+      status,
+      inputPayload: { totalConnectors: ECOSYSTEM_20_CONNECTORS.length, baseUrl },
+      outputPayload: { passed, total: results.length, connectorIds: results.map((r) => r.id) },
+      durationMs: Math.max(1, Date.now() - startedAt),
+    });
+
+    return res.json({
+      ok: status === 'PASS',
+      status,
+      passed,
+      total: results.length,
+      durationMs: Math.max(1, Date.now() - startedAt),
+      results,
+      vucCertificate,
+      executedAt: new Date().toISOString(),
+    });
   });
 
   app.get('/.well-known/ai-plugin.json', (req, res) => {

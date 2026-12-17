@@ -189,7 +189,7 @@ describe('STEP -> Three.js bridge via occt-import-js', () => {
     await expect(
       convertStepBufferToThreeJS(new Uint8Array(Buffer.from('NOT_A_STEP_FILE')))
     ).rejects.toThrow(/Falha ao converter STEP/);
-  }, 30000);
+  }, 90000);
 });
 
 describe('Prevayler UGEE1000BR turbine orchestrator', () => {

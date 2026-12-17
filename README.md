@@ -198,8 +198,8 @@ e o que mais o pipeline pode produzir.
 
 | Conteúdo | Arquivo |
 | :--- | :--- |
-| Vídeo completo | [`parametrix_engrenagem_m2_z24_walkthrough.mp4`](deliverables/video/parametrix_engrenagem_m2_z24_walkthrough.mp4) |
-| Capítulos, respostas rápidas e transcrição | [`LEIA-ME.md`](deliverables/video/LEIA-ME.md) |
+| Vídeo walkthrough UI real (versionado no repo) | [`parametrix_ugee1000br_ui_walkthrough.mp4`](deliverables/video/parametrix_ugee1000br_ui_walkthrough.mp4) · [`manifest`](deliverables/video/parametrix_ugee1000br_ui_walkthrough.manifest.json) |
+| Capítulos, respostas rápidas e transcrição (Engrenagem M2 Z24) | [`LEIA-ME.md`](deliverables/video/LEIA-ME.md) |
 | Poster | [`poster.jpg`](deliverables/video/poster.jpg) |
 
 Capítulos: `00:18` peça no viewer · `01:08` API do kernel · `02:03` STEP e validação · `02:58` CAM ·
@@ -217,9 +217,9 @@ artefatos, limitações e histórico de commits — está em
 - **Backend (`server.ts`, porta `3000`)**: Express + WebSocket (`/ws`) + Vite middleware, `node:sqlite` (`ParametrixSqliteStore`), `occt-import-js` (OpenCASCADE WASM), `cfb` + `zlib` (OLE2 `.ipt`), `@google/genai` + hub multi-agente (`/api/agent/multi-chat`), telemetria OS (`/api/system/resources`), despacho remoto (`/api/remote-machine/dispatch`), ledger VUC (`/api/vuc/verify`), Onboarding & MCP JSON-RPC (`/llms.txt`, `/api/agent/onboarding`, `/api/cad/llm-briefing`, `/api/mcp`), rotas estáticas `/gitpage` e `/docs`.
 - **Banco & Autenticação**: Modo proprietário local SQLite + login offline (`Google`, `Microsoft`, `Oracle`, `Zoho`, `Apple`, e-mail genérico) e integração opcional Firebase Authentication / Cloud Firestore com isolamento por `uid`.
 
-## Perfil MOBILE_LITE — Android/Termux/Proot de baixa infraestrutura
+## Onboard Multiplataforma (Mobile Lite, Desktop, VM, Container e Servidor)
 
-O perfil Lite validado para o Parametrix usa uma única instância sem `--watch`, Node **24.12.0** Linux ARM64 e heap limitado a 384 MB. O diagnóstico somente leitura está em [`scripts/onboard_anticagada.sh`](scripts/onboard_anticagada.sh); ele não instala dependências, não troca o Node e não encerra processos.
+O diagnóstico somente leitura em [`scripts/onboard_anticagada.sh`](scripts/onboard_anticagada.sh) (`npm run onboard`) e `GET /api/system/onboard-profile` **autodetecta automaticamente** Android Termux/proot (`mobile-lite`, Node Linux ARM64 >= 22, heap `384 MB`), Desktop (`linux-desktop`, `windows-desktop`, `wsl2-desktop`, `macos-desktop`), Máquinas Virtuais (`linux-vm`: KVM/QEMU, VMware, VirtualBox, Hyper-V, Xen), Containers (`container-runtime`: Docker/Podman/LXC) e Servidores Bare-Metal (`server-baremetal`, ex.: IBM System x3550 M2). Ele não instala dependências, não troca o Node e não encerra processos. Consulte o guia completo em [`docs/ONBOARD_PLATFORMS.md`](docs/ONBOARD_PLATFORMS.md).
 
 ```bash
 # No Termux, antes de entrar no Debian

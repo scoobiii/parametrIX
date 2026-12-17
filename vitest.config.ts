@@ -86,6 +86,7 @@ export default defineConfig({
         'src/kernel/cd1GpaHvacSurvey.ts',
         'src/kernel/cd1VisionPipeline.ts',
         'src/kernel/liveMcpAgents.ts',
+        'src/kernel/platformOnboard.ts',
       ],
       thresholds: {
         lines: 100,
