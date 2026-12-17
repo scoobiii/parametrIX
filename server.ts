@@ -2891,7 +2891,7 @@ ${ragBlock}`;
   });
 
   // Real-time Resource Telemetry + Auto Local LLM Bootstrap Selector + Qwen GGUF Runtime Status
-  app.get('/api/system/resources', (req, res) => {
+  app.get('/api/system/resources', async (req, res) => {
     const cpus = os.cpus();
     const totalRamGb = Number((os.totalmem() / (1024 ** 3)).toFixed(2));
     const freeRamGb = Number((os.freemem() / (1024 ** 3)).toFixed(2));
@@ -2923,7 +2923,8 @@ ${ragBlock}`;
       loggedInUsers: Math.max(1, sqliteStore.getUserCount(), wss.clients.size),
     };
     const recommendation = selectOptimalLocalLlm(snapshot);
-    const localQwenStatus = getLocalQwenStatus();
+    const httpEndpoint = await probeLocalQwenHttpEndpoint();
+    const localQwenStatus = { ...getLocalQwenStatus(), httpEndpoint };
     const ringBufferStats = {
       telemetryCapacity: TELEMETRY_RING_CAPACITY,
       telemetryBytes:
