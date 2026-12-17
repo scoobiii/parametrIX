@@ -3019,7 +3019,7 @@ ${ragBlock}`;
         }
       }
 
-      const qwenEndpointRaw = externalEndpoint || process.env.QWEN_BASE_URL || 'http://127.0.0.1:11435/v1';
+      const qwenEndpointRaw = (agentId === 'qwen' ? externalEndpoint : undefined) || process.env.QWEN_BASE_URL || 'http://127.0.0.1:11435/v1';
       if (agentId !== 'local-llm' && qwenEndpointRaw) {
         try {
           const qwenEndpoint = sanitizeHarnessBaseUrl(
