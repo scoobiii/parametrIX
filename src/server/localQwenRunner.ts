@@ -178,8 +178,8 @@ export async function runOpenAiCompatibleQwenInference(params: {
   const relevantDiscoveredModels = discoveredModels.filter((model) => /qwen/i.test(model));
   const candidates = [...new Set([
     ...relevantDiscoveredModels.filter((model) => requestedModels.includes(model)),
-    ...requestedModels,
     ...relevantDiscoveredModels,
+    ...requestedModels,
     'qwen2.5-coder:0.5b',
     'qwen3:0.6b',
   ])].slice(0, 4);
