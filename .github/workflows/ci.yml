@@ -124,6 +124,9 @@ jobs:
           CD1_PYTHON_BIN: /usr/bin/python3
           CD1_DATA_DIR: ${{ runner.temp }}/parametrix-cd1
         run: |
+          mkdir -p "$CD1_DATA_DIR"
+          printf 'synthetic k6 evidence fixture\\n' > "$CD1_DATA_DIR/k6-evidence.txt"
+          printf 'synthetic Node evidence fixture\\n' > "$CD1_DATA_DIR/node-k6-evidence.txt"
           nohup npm run dev > /tmp/parametrix-k6.log 2>&1 &
           for attempt in {1..60}; do
             if curl --fail --silent http://127.0.0.1:3000/api/claw/status >/dev/null; then
@@ -138,6 +141,7 @@ jobs:
           PARAMETRIX_URL: http://127.0.0.1:3000
           REQUIRE_K6: '1'
           K6_SMOKE: '1'
+          CD1_DATA_DIR: ${{ runner.temp }}/parametrix-cd1
         run: npm run test:k6
 
       - name: Upload k6 backend log
