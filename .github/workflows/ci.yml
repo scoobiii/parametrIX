@@ -2,7 +2,7 @@ name: Mandatory CI Gate (Onboard + 100% Coverage + CAD Audit + Build + VUC Proof
 
 on:
   push:
-    branches: [main, master, feat/cd1-geospatial-bootstrap]
+    branches: [main, master, feat/cd1-geospatial-bootstrap, fix/harness-mcp-docs-qwen-cd1]
   pull_request:
     branches: [main, master, feat/cd1-geospatial-bootstrap]
 
