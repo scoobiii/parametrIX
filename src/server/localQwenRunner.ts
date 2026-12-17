@@ -198,7 +198,7 @@ export async function runOpenAiCompatibleQwenInference(params: {
             { role: 'user', content: params.userPrompt },
           ],
           temperature: 0.2,
-          max_tokens: 768,
+          max_tokens: 384,
         }),
       });
       if (!response.ok) {
