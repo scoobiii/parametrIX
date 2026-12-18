@@ -2,18 +2,11 @@
 set -euo pipefail
 
 REPO="${GITHUB_REPOSITORY:-scoobiii/parametrIX}"
+command -v gh >/dev/null 2>&1 || { echo "FAIL: GitHub CLI (gh) nao encontrado." >&2; exit 1; }
+gh auth status >/dev/null 2>&1 || { echo "FAIL: autentique com gh auth login." >&2; exit 1; }
 
-if ! command -v gh >/dev/null 2>&1; then
-  echo "INFO: gh CLI nao encontrado. Configure manualmente em Settings -> Rules -> Rulesets (docs/governance/MAIN_BRANCH_PROTECTION.md)."
-elif ! gh auth status >/dev/null 2>&1; then
-  echo "INFO: Autentique antes com: gh auth login"
-else
-  echo "INFO: Aplicando ruleset protect-main (Push soh via PR + ci-gate obrigatorio) em $REPO..."
-  gh api \
-    --method POST \
-    -H "Accept: application/vnd.github+json" \
-    "/repos/${REPO}/rulesets" \
-    --input - <<'JSON'
+RULESET_ID="$(gh api "/repos/${REPO}/rulesets" --jq '.[] | select(.name == "protect-main") | .id' | head -n 1)"
+PAYLOAD="$(cat <<'JSON'
 {
   "name": "protect-main",
   "target": "branch",
@@ -31,10 +24,10 @@ else
     {
       "type": "pull_request",
       "parameters": {
-        "required_approving_review_count": 0,
+        "required_approving_review_count": 1,
         "dismiss_stale_reviews_on_push": true,
         "require_code_owner_review": false,
-        "require_last_push_approval": false,
+        "require_last_push_approval": true,
         "required_review_thread_resolution": true
       }
     },
@@ -43,12 +36,32 @@ else
       "parameters": {
         "strict_required_status_checks_policy": true,
         "required_status_checks": [
-          { "context": "ci-gate" }
+          { "context": "ci-gate" },
+          { "context": "MCP / REST / WebSocket k6 Contract" },
+          { "context": "Bend + HVM2 + Lean4 + Z3 optical proof toolchain" },
+          { "context": "dependency-audit" },
+          { "context": "codeql-analysis" },
+          { "context": "architecture-contract" },
+          { "context": "static-quality" }
         ]
+      }
+    },
+    {
+      "type": "copilot_code_review",
+      "parameters": {
+        "review_on_push": true,
+        "review_draft_pull_requests": true
       }
     }
   ]
 }
 JSON
-  echo "PASS: Ruleset protect-main aplicado em ${REPO}."
+)"
+
+if [[ -n "${RULESET_ID}" ]]; then
+  gh api --method PUT "/repos/${REPO}/rulesets/${RULESET_ID}" --input - <<<"${PAYLOAD}" >/dev/null
+else
+  gh api --method POST "/repos/${REPO}/rulesets" --input - <<<"${PAYLOAD}" >/dev/null
 fi
+
+echo "PASS: protect-main atualizado em ${REPO}; checks CI + k6 + segurança + qualidade exigidos."
