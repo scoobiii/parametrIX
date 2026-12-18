@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync, statSync } from 'node:fs';
 
 const objective = process.env.AAR_OBJECTIVE?.trim();
 const base = process.env.AAR_BASE_REF?.trim() || 'main';
-if (!/^[A-Za-z0-9._/-]+$/.test(base) || base.includes('..') || base.startsWith('/') || base.endsWith('/')) throw new Error('AAR_BASE_REF_INVALID');
+if (base !== 'main') throw new Error('AAR_BASE_REF_MUST_BE_MAIN');
 const apiBase = process.env.AAR_BASE_URL?.replace(/\/$/, '');
 const model = process.env.AAR_MODEL?.trim();
 const apiKey = process.env.AAR_API_KEY;
@@ -107,6 +107,19 @@ async function main() {
   const url = execFileSync('gh', ['pr', 'create', '--base', base, '--head', branch,
     '--title', 'feat(aar): evolução automatizada do ParametrIX', '--body', body], { encoding: 'utf8' }).trim();
   execFileSync('gh', ['pr', 'checks', url, '--watch', '--fail-fast'], { stdio: 'inherit' });
+  const checks = JSON.parse(execFileSync('gh', ['pr', 'checks', url, '--json', 'name,state'], { encoding: 'utf8' }));
+  const requiredChecks = [
+    'ci-gate',
+    'MCP / REST / WebSocket k6 Contract',
+    'Bend + HVM2 + Lean4 + Z3 optical proof toolchain',
+    'dependency-audit',
+    'codeql-analysis',
+    'architecture-contract',
+    'static-quality'
+  ];
+  const checkStates = new Map(checks.map((check) => [check.name, check.state]));
+  const missing = requiredChecks.filter((name) => checkStates.get(name) !== 'SUCCESS');
+  if (missing.length) throw new Error('AAR_REQUIRED_CHECKS_NOT_GREEN: ' + missing.join(', '));
   execFileSync('gh', ['pr', 'merge', url, '--auto', '--squash'], { stdio: 'inherit' });
   console.log(JSON.stringify({ status: 'PR_CREATED_AUTOMERGE_ENABLED', base, baseline, branch, changed, pullRequest: url }));
 }
