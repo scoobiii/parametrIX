@@ -7,7 +7,7 @@ import {
 const baseline = {
   generation: 1,
   revision: 'abc123',
-  metrics: { task_success: 70, geometry_validity: 90, test_coverage: 80 },
+  metrics: { task_success: 70, geometry_validity: 90, test_coverage: 80, latency: 250 },
 };
 
 function adapters(overrides: Partial<RecursiveImprovementAdapters> = {}): RecursiveImprovementAdapters {
@@ -30,7 +30,7 @@ function adapters(overrides: Partial<RecursiveImprovementAdapters> = {}): Recurs
       { name: 'typecheck', passed: true, critical: true, evidenceRef: 'ci://types' },
     ]),
     benchmark: vi.fn(async () => ({
-      metrics: { task_success: 75, geometry_validity: 90, test_coverage: 82 },
+      metrics: { task_success: 75, geometry_validity: 90, test_coverage: 82, latency: 200 },
       evidenceRef: 'bench://run-001',
     })),
     persist: vi.fn(async () => undefined),
@@ -58,7 +58,7 @@ describe('recursive self-improvement cycle', () => {
   it('rejects a candidate that regresses a baseline metric', async () => {
     const ports = adapters({
       benchmark: vi.fn(async () => ({
-        metrics: { task_success: 75, geometry_validity: 84, test_coverage: 82 },
+        metrics: { task_success: 75, geometry_validity: 84, test_coverage: 82, latency: 200 },
         evidenceRef: 'bench://regression',
       })),
     });
@@ -124,4 +124,108 @@ describe('recursive self-improvement cycle', () => {
     expect(result.decision).toBe('NO_MEASURABLE_IMPROVEMENT');
     expect(result.reasons).toContain('NO_METRIC_IMPROVED');
   });
+
+  it('rejects invalid baseline, missing revision and missing objective', async () => {
+    const ports = adapters();
+    await expect(runRecursiveImprovementCycle({ baseline: { ...baseline, generation: 0 }, objective: 'x' }, ports))
+      .rejects.toThrow('BASELINE_GENERATION_INVALID');
+    await expect(runRecursiveImprovementCycle({ baseline: { ...baseline, revision: ' ' }, objective: 'x' }, ports))
+      .rejects.toThrow('BASELINE_REVISION_MISSING');
+    await expect(runRecursiveImprovementCycle({ baseline, objective: ' ' }, ports))
+      .rejects.toThrow('IMPROVEMENT_OBJECTIVE_MISSING');
+  });
+
+  it('rejects an isolated workspace without a candidate revision', async () => {
+    const ports = adapters({
+      applyInIsolatedWorkspace: vi.fn(async () => ({ candidateRevision: '', workspaceRef: '/tmp/candidate' })),
+    });
+    const result = await runRecursiveImprovementCycle({ baseline, objective: 'Improve CAD reliability' }, ports);
+    expect(result.reasons).toContain('ISOLATED_WORKSPACE_NOT_PROVEN');
+    expect(ports.runChecks).not.toHaveBeenCalled();
+  });
+
+  it('rejects empty gate results and gates without evidence references', async () => {
+    const empty = adapters({ runChecks: vi.fn(async () => []) });
+    const emptyResult = await runRecursiveImprovementCycle({ baseline, objective: 'Improve CAD reliability' }, empty);
+    expect(emptyResult.reasons).toContain('VALIDATION_EVIDENCE_MISSING');
+
+    const missingEvidence = adapters({
+      runChecks: vi.fn(async () => [{ name: 'unit', passed: true, critical: true }]),
+    });
+    const evidenceResult = await runRecursiveImprovementCycle({ baseline, objective: 'Improve CAD reliability' }, missingEvidence);
+    expect(evidenceResult.reasons).toContain('GATE_EVIDENCE_MISSING');
+    expect(missingEvidence.benchmark).not.toHaveBeenCalled();
+  });
+
+  it('rejects non-critical gate failures without running benchmark', async () => {
+    const ports = adapters({
+      runChecks: vi.fn(async () => [{ name: 'style', passed: false, critical: false, evidenceRef: 'ci://style' }]),
+    });
+    const result = await runRecursiveImprovementCycle({ baseline, objective: 'Improve CAD reliability' }, ports);
+    expect(result.reasons).toContain('ONE_OR_MORE_GATES_FAILED');
+    expect(result.reasons).not.toContain('CRITICAL_GATE_FAILED');
+    expect(ports.benchmark).not.toHaveBeenCalled();
+  });
+
+  it('treats lower latency as improvement and higher latency as regression', async () => {
+    const improved = adapters({
+      benchmark: vi.fn(async () => ({
+        metrics: { task_success: 70, geometry_validity: 90, test_coverage: 80, latency: 180 },
+        evidenceRef: 'bench://latency-improved',
+      })),
+    });
+    const improvedResult = await runRecursiveImprovementCycle({ baseline, objective: 'Reduce latency' }, improved);
+    expect(improvedResult.decision).toBe('AWAITING_HUMAN_APPROVAL');
+
+    const regressed = adapters({
+      benchmark: vi.fn(async () => ({
+        metrics: { task_success: 70, geometry_validity: 90, test_coverage: 80, latency: 300 },
+        evidenceRef: 'bench://latency-regressed',
+      })),
+    });
+    const regressedResult = await runRecursiveImprovementCycle({ baseline, objective: 'Reduce latency' }, regressed);
+    expect(regressedResult.reasons).toContain('REGRESSION:latency:250->300');
+  });
+
+  it('rejects missing and negative candidate metrics', async () => {
+    const missing = adapters({
+      benchmark: vi.fn(async () => ({
+        metrics: { task_success: 75, geometry_validity: 90, test_coverage: 82 },
+        evidenceRef: 'bench://missing-latency',
+      })),
+    });
+    const missingResult = await runRecursiveImprovementCycle({ baseline, objective: 'Improve CAD reliability' }, missing);
+    expect(missingResult.reasons).toContain('METRIC_MISSING_OR_INVALID:latency');
+
+    const invalid = adapters({
+      benchmark: vi.fn(async () => ({
+        metrics: { task_success: 75, geometry_validity: 90, test_coverage: 82, latency: -1 },
+        evidenceRef: 'bench://negative',
+      })),
+    });
+    const invalidResult = await runRecursiveImprovementCycle({ baseline, objective: 'Improve CAD reliability' }, invalid);
+    expect(invalidResult.reasons).toContain('METRIC_MISSING_OR_INVALID:latency');
+    expect(invalidResult.reasons).toContain('METRIC_INVALID:latency');
+  });
+
+  it('rejects missing benchmark evidence and empty baseline metrics', async () => {
+    const noEvidence = adapters({
+      benchmark: vi.fn(async () => ({
+        metrics: { task_success: 75, geometry_validity: 90, test_coverage: 82, latency: 200 },
+        evidenceRef: '',
+      })),
+    });
+    const noEvidenceResult = await runRecursiveImprovementCycle({ baseline, objective: 'Improve CAD reliability' }, noEvidence);
+    expect(noEvidenceResult.reasons).toContain('BENCHMARK_EVIDENCE_MISSING');
+
+    const noBaselineMetrics = adapters({
+      benchmark: vi.fn(async () => ({ metrics: {}, evidenceRef: 'bench://empty' })),
+    });
+    const emptyResult = await runRecursiveImprovementCycle(
+      { baseline: { ...baseline, metrics: {} }, objective: 'Improve CAD reliability' },
+      noBaselineMetrics
+    );
+    expect(emptyResult.reasons).toContain('BASELINE_METRICS_MISSING');
+  });
+
 });
