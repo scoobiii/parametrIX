@@ -5,6 +5,7 @@ O AAR é executado em runner hospedado do GitHub Actions. O runner recebe o obje
 ## Configuração do repositório
 
 - Secret AAR_API_KEY: chave do endpoint de inferência.
+- Secret AAR_GH_TOKEN: fine-grained PAT ou token de GitHub App com Contents: read/write, Pull requests: read/write e Checks: read; é usado no checkout, push e criação do PR para que os workflows de CI sejam disparados. O GITHUB_TOKEN padrão não é usado para essa finalidade porque eventos originados por ele não iniciam novos workflows.
 - Variable AAR_BASE_URL: base HTTPS OpenAI-compatible, sem /chat/completions.
 - Variable AAR_MODEL: identificador exato do modelo.
 - Checkout, validação do diff, branch, commit, PR e CI são executados no runner GitHub.
@@ -28,6 +29,6 @@ O CI existente executa lint/typecheck, Vitest com thresholds de 100% configurado
 ## Limites
 
 - O modelo de inferência é configurável e externo ao runner; execução de engenharia/CI e criação do PR ocorrem no runner GitHub.
-- Sem AAR_API_KEY, AAR_BASE_URL ou AAR_MODEL, o workflow falha fechado.
+- Sem AAR_API_KEY, AAR_BASE_URL, AAR_MODEL ou AAR_GH_TOKEN, o workflow falha fechado.
 - A primeira versão cria um candidato por dispatch para impedir ciclos ilimitados e gastos descontrolados.
 - Cobertura de 100% é uma condição de gate, não prova suficiente de correção. Testes de propriedade, integração, contratos, segurança, k6 e revisão de engenharia continuam necessários.
