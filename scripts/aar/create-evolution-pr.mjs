@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync, statSync } from 'node:fs';
 
 const objective = process.env.AAR_OBJECTIVE?.trim();
 const base = process.env.AAR_BASE_REF?.trim() || 'main';
+if (!/^[A-Za-z0-9._/-]+$/.test(base) || base.includes('..') || base.startsWith('/') || base.endsWith('/')) throw new Error('AAR_BASE_REF_INVALID');
 const apiBase = process.env.AAR_BASE_URL?.replace(/\/$/, '');
 const model = process.env.AAR_MODEL?.trim();
 const apiKey = process.env.AAR_API_KEY;
@@ -105,6 +106,7 @@ async function main() {
   ].join('\n');
   const url = execFileSync('gh', ['pr', 'create', '--base', base, '--head', branch,
     '--title', 'feat(aar): evolução automatizada do ParametrIX', '--body', body], { encoding: 'utf8' }).trim();
+  execFileSync('gh', ['pr', 'checks', url, '--watch', '--fail-fast'], { stdio: 'inherit' });
   execFileSync('gh', ['pr', 'merge', url, '--auto', '--squash'], { stdio: 'inherit' });
   console.log(JSON.stringify({ status: 'PR_CREATED_AUTOMERGE_ENABLED', base, baseline, branch, changed, pullRequest: url }));
 }
