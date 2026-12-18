@@ -33,6 +33,7 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+          token: ${{ secrets.AAR_GH_TOKEN }}
           persist-credentials: true
       - name: Preserve trusted runner and checkout requested baseline
         env:
@@ -52,5 +53,5 @@ jobs:
           AAR_BASE_URL: ${{ vars.AAR_BASE_URL }}
           AAR_MODEL: ${{ vars.AAR_MODEL }}
           AAR_API_KEY: ${{ secrets.AAR_API_KEY }}
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.AAR_GH_TOKEN }}
         run: node /tmp/parametrix-aar-runner.mjs
