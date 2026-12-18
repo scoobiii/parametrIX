@@ -18,7 +18,8 @@ O AAR é executado em runner hospedado do GitHub Actions. O runner recebe o obje
 - O job de geração não executa código candidato com token privilegiado.
 - O PR recebe CI separado; o runner aguarda todos os checks com gh pr checks --watch --fail-fast e só então solicita automerge. Branch protection e regras do repositório continuam prevalecendo.
 - Não inserir segredos em prompt, contexto, patch ou logs.
-- Configurar proteção de branches com checks obrigatórios e bloquear force-push.
+- O script scripts/apply_main_branch_protection.sh atualiza o ruleset protect-main sem criar duplicatas; exige 1 aprovação, resolução de threads, histórico linear e os sete checks: ci-gate, k6, toolchain óptica, dependency-audit, CodeQL, architecture-contract e static-quality.
+- O runner aceita exclusivamente main como destino e falha fechado se qualquer check obrigatório estiver ausente ou não estiver SUCCESS. Isso evita merge em branch sem proteção ou PR sem CI associado.
 
 ## Gates de promoção
 
