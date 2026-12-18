@@ -16,7 +16,7 @@ O AAR é executado em runner hospedado do GitHub Actions. O runner recebe o obje
 - A IA só pode propor alterações em src/, tests/, packages/ e docs/.
 - Bloqueados: workflows, package manifests, lockfiles, segredos, credenciais, binários e artefatos gerados.
 - O job de geração não executa código candidato com token privilegiado.
-- O PR recebe CI separado; somente checks obrigatórios e branch protection podem liberar automerge.
+- O PR recebe CI separado; o runner aguarda todos os checks com gh pr checks --watch --fail-fast e só então solicita automerge. Branch protection e regras do repositório continuam prevalecendo.
 - Não inserir segredos em prompt, contexto, patch ou logs.
 - Configurar proteção de branches com checks obrigatórios e bloquear force-push.
 
