@@ -1,55 +1,32 @@
-# AAR-001 — Autoaperfeiçoamento Recursivo do ParametrIX
+# AAR — execução e governança no GitHub Actions
 
-**Status:** implementação inicial do orquestrador  
-**Versão do contrato:** `parametrix.recursive-improvement.v1`
+O AAR é executado em runner hospedado do GitHub Actions. O runner recebe o objetivo, chama um endpoint OpenAI-compatible configurado pelo repositório, valida o diff, cria branch evolution/aar-*, publica um PR e solicita automerge.
 
-## Objetivo
+## Configuração do repositório
 
-Permitir que uma IA proponha e produza a próxima geração do ParametrIX, usando a geração atual como baseline e um ciclo verificável de proposta, implementação isolada, testes, benchmark e decisão.
+- Secret AAR_API_KEY: chave do endpoint de inferência.
+- Variable AAR_BASE_URL: base HTTPS OpenAI-compatible, sem /chat/completions.
+- Variable AAR_MODEL: identificador exato do modelo.
+- Checkout, validação do diff, branch, commit, PR e CI são executados no runner GitHub.
 
-## Ciclo de vida
+## Segurança
 
-1. **Baseline imutável:** registrar geração, revisão Git e métricas de referência.
-2. **Proposta por IA:** registrar provedor, modelo, objetivo, justificativa, riscos, arquivos e referência do patch.
-3. **Workspace isolado:** aplicar a proposta em branch/worktree descartável; nunca escrever em `main`.
-4. **Quality gates:** executar testes, typecheck, segurança, contratos CAD/CAE/CAM e evidências VUC.
-5. **Benchmark A/B:** executar a mesma suíte na geração atual e candidata; comparar sucesso de tarefas, validade geométrica, simulação, cobertura, latência, custo e reprodutibilidade.
-6. **Decisão:** rejeitar regressões; se houver ganho mensurável sem falhas, marcar `AWAITING_HUMAN_APPROVAL`.
-7. **Promoção:** exige revisão humana e CI verde. O orquestrador não faz merge nem deploy.
+- Disparo manual inicial: não há loop ilimitado após merge.
+- Token com permissões mínimas contents:write e pull-requests:write, restrito ao job de publicação.
+- A IA só pode propor alterações em src/, tests/, packages/ e docs/.
+- Bloqueados: workflows, package manifests, lockfiles, segredos, credenciais, binários e artefatos gerados.
+- O job de geração não executa código candidato com token privilegiado.
+- O PR recebe CI separado; somente checks obrigatórios e branch protection podem liberar automerge.
+- Não inserir segredos em prompt, contexto, patch ou logs.
+- Configurar proteção de branches com checks obrigatórios e bloquear force-push.
 
-## Invariantes de segurança e qualidade
+## Gates de promoção
 
-- Nenhuma escrita automática em `main`, release, produção, credenciais ou dados de usuário.
-- Toda geração tem pai, revisão candidata, branch, proveniência do modelo e hash SHA-256 do registro.
-- Falha crítica bloqueia benchmark e promoção.
-- Métricas ausentes, evidência ausente ou regressão resultam em rejeição.
-- Um modelo não pode declarar o próprio resultado como prova: os gates e benchmarks são executados por adaptadores independentes.
-- Uma geração só é "melhor" quando melhora ao menos uma métrica e não regride as demais dentro da tolerância definida.
-- A decisão de aprovação é externa ao agente que produziu o patch.
+O CI existente executa lint/typecheck, Vitest com thresholds de 100% configurados, auditoria CAD, build, VUC e k6 real (sem fallback no CI). Quality Matrix e Security Gate ampliam a validação. O merge depende de todos os checks exigidos pela proteção de branch.
 
-## Contrato de integração
+## Limites
 
-`src/kernel/recursiveSelfImprovement.ts` expõe `runRecursiveImprovementCycle`. O chamador injeta adaptadores reais para:
-- `propose`: modelo de IA que cria a proposta/patch;
-- `applyInIsolatedWorkspace`: executor de branch/worktree isolado;
-- `runChecks`: CI e validações independentes;
-- `benchmark`: benchmark A/B idêntico para baseline e candidata;
-- `persist`: persistência auditável do registro.
-
-O módulo implementa o fluxo de decisão e a trilha de evidências. Ele não finge possuir um provedor de IA, sandbox ou runner CI quando esses adaptadores não foram conectados.
-
-## Critério para declarar superioridade a Astra/Fable
-
-Não usar afirmações subjetivas ou comparação por quantidade de ferramentas. Criar um benchmark versionado, com prompts e artefatos fixos, avaliadores independentes e repetição. Comparar:
-- taxa de conclusão correta em tarefas CAD/CAE/CAM reais;
-- validade geométrica e conformidade de engenharia;
-- correção dos resultados de simulação contra casos de referência;
-- autonomia (intervenções humanas por tarefa);
-- reprodutibilidade e taxa de regressão;
-- latência, custo por tarefa e uso de recursos.
-
-Só declarar superioridade em um domínio quando ParametrIX vencer de forma estatisticamente sustentada nesse domínio, sem falhar em critérios críticos. "Melhor que Astra/Fable" não é um estado global sem benchmark comum.
-
-## Limite desta entrega
-
-Esta primeira versão implementa o orquestrador e seus contratos. A conexão dos adaptadores com o provedor LLM escolhido, worktree isolado, CI e armazenamento persistente é etapa de integração; não declarar autoaperfeiçoamento autônomo operacional antes de provar essa integração ponta a ponta.
+- O modelo de inferência é configurável e externo ao runner; execução de engenharia/CI e criação do PR ocorrem no runner GitHub.
+- Sem AAR_API_KEY, AAR_BASE_URL ou AAR_MODEL, o workflow falha fechado.
+- A primeira versão cria um candidato por dispatch para impedir ciclos ilimitados e gastos descontrolados.
+- Cobertura de 100% é uma condição de gate, não prova suficiente de correção. Testes de propriedade, integração, contratos, segurança, k6 e revisão de engenharia continuam necessários.
