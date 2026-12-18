@@ -55,6 +55,7 @@ export default defineConfig({
         'src/kernel/magicPenToolsCatalog.ts',
         'src/kernel/mediaStudioEngine.ts',
         'src/kernel/qwenSimpleToolHarness.ts',
+        'src/kernel/recursiveSelfImprovement.ts',
         'src/kernel/personaplexEngine.ts',
         'src/kernel/prevaylerRingBufferQueue.ts',
         'src/kernel/githubActionsStatus.ts',

@@ -2,7 +2,7 @@ name: Architecture Contract Gate
 
 on:
   pull_request:
-    branches: [main, master]
+    branches: ['**']
   push:
     branches: [main, master]
   workflow_dispatch:
