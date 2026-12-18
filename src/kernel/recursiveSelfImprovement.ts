@@ -124,21 +124,36 @@ function compareMetrics(
   const reasons: string[] = [];
   let improved = false;
   const keys = Object.keys(baseline.metrics) as ImprovementMetric[];
+  const higherIsBetter = new Set<ImprovementMetric>([
+    'task_success',
+    'geometry_validity',
+    'simulation_validity',
+    'test_coverage',
+    'cost_efficiency',
+    'reproducibility',
+  ]);
 
   if (keys.length === 0) reasons.push('BASELINE_METRICS_MISSING');
   for (const key of keys) {
     const before = baseline.metrics[key];
     const after = candidate.metrics[key];
-    if (before === undefined || after === undefined || !Number.isFinite(after)) {
+    if (before === undefined || !Number.isFinite(before) || before < 0) {
+      reasons.push(`BASELINE_METRIC_INVALID:${key}`);
+      continue;
+    }
+    if (after === undefined || !Number.isFinite(after) || after < 0) {
       reasons.push(`METRIC_MISSING_OR_INVALID:${key}`);
       continue;
     }
-    if (after < before - tolerance) reasons.push(`REGRESSION:${key}:${before}->${after}`);
-    if (after > before + tolerance) improved = true;
+    const higher = higherIsBetter.has(key);
+    if (higher ? after < before - tolerance : after > before + tolerance) {
+      reasons.push(`REGRESSION:${key}:${before}->${after}`);
+    }
+    if (higher ? after > before + tolerance : after < before - tolerance) improved = true;
   }
   for (const [key, value] of Object.entries(candidate.metrics)) {
-    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 100) {
-      reasons.push(`METRIC_OUT_OF_RANGE:${key}`);
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+      reasons.push(`METRIC_INVALID:${key}`);
     }
   }
   return { improved, reasons };
@@ -191,6 +206,7 @@ export async function runRecursiveImprovementCycle(
         workspaceRef: workspace.workspaceRef,
       });
       if (checks.length === 0) reasons.push('VALIDATION_EVIDENCE_MISSING');
+      if (checks.some((check) => !check.name.trim() || !check.evidenceRef?.trim())) reasons.push('GATE_EVIDENCE_MISSING');
       if (checks.some((check) => !check.passed && check.critical)) {
         reasons.push('CRITICAL_GATE_FAILED');
       }
@@ -202,6 +218,7 @@ export async function runRecursiveImprovementCycle(
           candidateRevision,
           workspaceRef: workspace.workspaceRef,
         });
+        if (!benchmark.evidenceRef.trim()) reasons.push('BENCHMARK_EVIDENCE_MISSING');
         const comparison = compareMetrics(
           baseline,
           benchmark,
