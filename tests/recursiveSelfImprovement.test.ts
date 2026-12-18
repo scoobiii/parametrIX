@@ -112,7 +112,7 @@ describe('recursive self-improvement cycle', () => {
   it('does not claim improvement when all metrics are unchanged', async () => {
     const ports = adapters({
       benchmark: vi.fn(async () => ({
-        metrics: { task_success: 70, geometry_validity: 90, test_coverage: 80 },
+        metrics: { task_success: 70, geometry_validity: 90, test_coverage: 80, latency: 250 },
         evidenceRef: 'bench://same',
       })),
     });
