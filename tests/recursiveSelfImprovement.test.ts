@@ -228,4 +228,22 @@ describe('recursive self-improvement cycle', () => {
     expect(emptyResult.reasons).toContain('BASELINE_METRICS_MISSING');
   });
 
+
+  it('rejects invalid baseline metrics and continues without comparing them', async () => {
+    const ports = adapters();
+    const invalidBaseline = {
+      ...baseline,
+      metrics: { task_success: -1, geometry_validity: Number.NaN, test_coverage: 80, latency: 250 },
+    };
+    const result = await runRecursiveImprovementCycle(
+      { baseline: invalidBaseline, objective: 'Validate baseline integrity' },
+      ports
+    );
+
+    expect(result.decision).toBe('REJECTED');
+    expect(result.reasons).toContain('BASELINE_METRIC_INVALID:task_success');
+    expect(result.reasons).toContain('BASELINE_METRIC_INVALID:geometry_validity');
+    expect(ports.persist).toHaveBeenCalledWith(result);
+  });
+
 });
