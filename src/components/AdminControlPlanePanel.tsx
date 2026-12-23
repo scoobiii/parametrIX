@@ -19,6 +19,7 @@ import {
   Microscope, Network, RefreshCw, ShieldCheck, Thermometer, Wrench,
 } from 'lucide-react';
 import { DesignSystemFoundationsSection } from './DesignSystemFoundationsSection';
+import { HarnessCoreCoordinatorPanel } from './HarnessCoreCoordinatorPanel';
 
 type CheckState = 'idle' | 'checking' | 'pass' | 'fail' | 'unverified';
 type Probe = { label: string; state: CheckState; detail: string };
@@ -107,6 +108,8 @@ export function AdminControlPlanePanel() {
       </div>
 
       <DesignSystemFoundationsSection />
+
+      <HarnessCoreCoordinatorPanel />
 
       <section className="ds-inset-card rounded-2xl border border-amber-400/25 bg-amber-500/[0.05]">
         <div className="flex items-center gap-2 font-semibold text-amber-200"><LockKeyhole className="w-4 h-4" aria-hidden="true" /> Banco de dados · ambiente de testes</div>

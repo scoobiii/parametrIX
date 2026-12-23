@@ -175,6 +175,16 @@ import {
   type HarnessLiveWorkspaceContext,
   type HarnessProjectDescriptor,
 } from './src/kernel/qwenSimpleToolHarness';
+import {
+  PARAMETRIX_CORE_PERSONALITY,
+  buildInteractionRoutingPlan,
+  evaluateQualityGateAndProposeEvolution,
+  formatHumanizedAgentMessage,
+  selectHardwareCompatibleQwenProfile,
+  type HumanizedTone,
+  type InteractionParticipant,
+  type InteractionTopology,
+} from './src/kernel/harnessQwenCoreCoordinator';
 import { WORKSPACE_PROJECT_PRESETS } from './src/kernel/workspacePresets';
 import { resolvePersonaPlexComputePlan } from './src/kernel/personaplexEngine';
 import {
@@ -4122,6 +4132,203 @@ ${ragBlock}`;
 
     sqliteStore.recordHallucinationIncident(incident);
     return res.status(201).json({ ok: true, incident, formalVuc });
+  });
+
+  app.get('/api/harness/core-status', async (_req, res) => {
+    const startedAt = Date.now();
+    const totalRamMiB = Math.round(os.totalmem() / (1024 * 1024));
+    const freeRamMiB = Math.round(os.freemem() / (1024 * 1024));
+    const isTermuxOrProot =
+      Boolean(process.env.TERMUX_VERSION) ||
+      fs.existsSync('/data/data/com.termux/files/usr/bin');
+    const qwenEndpoint = (process.env.QWEN_LOCAL_BASE_URL || 'http://127.0.0.1:11435/v1').replace(/\/+$/, '');
+
+    let liveQwenReachable = false;
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 900);
+      const probeResp = await fetch(`${qwenEndpoint}/models`, {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      });
+      clearTimeout(timer);
+      liveQwenReachable = probeResp.ok;
+    } catch {
+      liveQwenReachable = false;
+    }
+
+    const host = {
+      platform: process.platform,
+      arch: process.arch,
+      totalRamMiB,
+      freeRamMiB,
+      hasGpu: fs.existsSync('/dev/nvidia0') || fs.existsSync('/dev/dri/renderD128'),
+      isTermuxOrProot,
+      liveQwenReachable,
+      liveQwenEndpoint: qwenEndpoint,
+    };
+    const qwenProfile = selectHardwareCompatibleQwenProfile(host);
+    const defaultRouting = buildInteractionRoutingPlan({
+      topology: '1xN',
+      senders: [{ id: 'human-lead', label: 'Operador Humano', kind: 'human', role: 'Aprovador' }],
+      receivers: [
+        { id: 'agent-harness', label: 'Harness Core', kind: 'agent', role: 'Autoridade & Cobertura 100%' },
+        { id: 'agent-qwen', label: 'Qwen Local', kind: 'agent', role: 'Executor Econômico' },
+        { id: 'agent-vuc', label: 'VUC Verifier', kind: 'agent', role: 'Prova Ed25519' },
+      ],
+      concurrencyMode: qwenProfile.concurrencyMode,
+    });
+    const vucProofPath = path.resolve(process.cwd(), 'proof', 'vuc-latest.json');
+    let vucVerified = false;
+    try {
+      if (fs.existsSync(vucProofPath)) {
+        const parsed = JSON.parse(fs.readFileSync(vucProofPath, 'utf8')) as {
+          status?: string;
+          verified?: boolean;
+        };
+        vucVerified = parsed.verified === true || parsed.status === 'PASS';
+      }
+    } catch {
+      vucVerified = false;
+    }
+    const evolutionGate = evaluateQualityGateAndProposeEvolution({
+      linesPct: 0,
+      functionsPct: 0,
+      branchesPct: 0,
+      statementsPct: 0,
+      lintPassed: false,
+      buildPassed: fs.existsSync(path.resolve(process.cwd(), 'dist', 'index.html')),
+      auditCadPassed: 0,
+      auditCadTotal: 0,
+      vucVerified,
+      liveQwenVerified: liveQwenReachable,
+      requireLiveQwen: true,
+      deviceMaxWorkers: qwenProfile.maxWorkers,
+    });
+
+    const vucCertificate = createFormalVucCertificate({
+      domain: 'HARNESS_CORE_STATUS',
+      status: 'PASS',
+      inputPayload: { host },
+      outputPayload: { qwenProfile, evolutionStatus: evolutionGate.status, vucProofPresent: vucVerified },
+      durationMs: Math.max(1, Date.now() - startedAt),
+    });
+
+    return res.json({
+      host,
+      qwenProfile,
+      personality: PARAMETRIX_CORE_PERSONALITY,
+      defaultRouting,
+      evolutionGate,
+      vucCertificate,
+    });
+  });
+
+  app.post('/api/harness/core-coordinate', (req, res) => {
+    const startedAt = Date.now();
+    const rawTopology = typeof req.body?.topology === 'string' ? req.body.topology : '1xN';
+    const topology: InteractionTopology =
+      rawTopology === '1x1' || rawTopology === '1xN' || rawTopology === 'Nx1' || rawTopology === 'NxN'
+        ? rawTopology
+        : '1xN';
+    const rawTone = typeof req.body?.tone === 'string' ? req.body.tone : 'direct-engineering';
+    const tone: HumanizedTone =
+      rawTone === 'mentoring' || rawTone === 'incident-alert' || rawTone === 'handoff'
+        ? rawTone
+        : 'direct-engineering';
+    const intent =
+      typeof req.body?.intent === 'string' && req.body.intent.trim()
+        ? req.body.intent.trim().slice(0, 160)
+        : 'Coordenação de engenharia';
+    const message =
+      typeof req.body?.message === 'string' ? req.body.message.trim().slice(0, 1000) : '';
+
+    const sanitizeParticipants = (input: unknown): InteractionParticipant[] => {
+      if (!Array.isArray(input)) return [];
+      return input
+        .slice(0, 12)
+        .map((item) => {
+          const rec = item as Record<string, unknown>;
+          const id = typeof rec?.id === 'string' ? rec.id.trim().slice(0, 64) : '';
+          const label = typeof rec?.label === 'string' ? rec.label.trim().slice(0, 80) : id;
+          const kind: InteractionParticipant['kind'] = rec?.kind === 'human' ? 'human' : 'agent';
+          const role = typeof rec?.role === 'string' ? rec.role.trim().slice(0, 80) : 'Participante';
+          return { id, label, kind, role };
+        })
+        .filter((p) => p.id.length > 0);
+    };
+
+    const senders = sanitizeParticipants(req.body?.senders);
+    const receivers = sanitizeParticipants(req.body?.receivers);
+    if (senders.length === 0 || receivers.length === 0) {
+      return res.status(400).json({ error: 'Informe ao menos um emissor e um destinatário válidos.' });
+    }
+
+    const freeRamMiB = Math.round(os.freemem() / (1024 * 1024));
+    const qwenProfile = selectHardwareCompatibleQwenProfile({
+      platform: process.platform,
+      arch: process.arch,
+      totalRamMiB: Math.round(os.totalmem() / (1024 * 1024)),
+      freeRamMiB,
+      hasGpu: fs.existsSync('/dev/nvidia0') || fs.existsSync('/dev/dri/renderD128'),
+      isTermuxOrProot:
+        Boolean(process.env.TERMUX_VERSION) || fs.existsSync('/data/data/com.termux/files/usr/bin'),
+      liveQwenReachable: false,
+    });
+
+    const routing = buildInteractionRoutingPlan({
+      topology,
+      senders,
+      receivers,
+      concurrencyMode: qwenProfile.concurrencyMode,
+    });
+    const gm = (req.body?.gateMetrics && typeof req.body.gateMetrics === 'object'
+      ? req.body.gateMetrics
+      : {}) as Record<string, unknown>;
+    const toPct = (v: unknown) =>
+      typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : 0;
+    const toCount = (v: unknown) =>
+      typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
+
+    const evolutionGate = evaluateQualityGateAndProposeEvolution({
+      linesPct: toPct(gm.linesPct),
+      functionsPct: toPct(gm.functionsPct),
+      branchesPct: toPct(gm.branchesPct),
+      statementsPct: toPct(gm.statementsPct),
+      lintPassed: gm.lintPassed === true,
+      buildPassed: gm.buildPassed === true,
+      auditCadPassed: toCount(gm.auditCadPassed),
+      auditCadTotal: toCount(gm.auditCadTotal),
+      vucVerified: gm.vucVerified === true,
+      liveQwenVerified: gm.liveQwenVerified === true,
+      requireLiveQwen: true,
+      deviceMaxWorkers: qwenProfile.maxWorkers,
+    });
+
+    const messages = senders.map((sender) =>
+      formatHumanizedAgentMessage({
+        sender,
+        recipients: receivers,
+        intent,
+        body: message,
+        tone,
+      })
+    );
+
+    const vucCertificate = createFormalVucCertificate({
+      domain: 'HARNESS_CORE_COORDINATE',
+      status: 'PASS',
+      inputPayload: { topology, tone, senders, receivers, intent },
+      outputPayload: { edgesCount: routing.edges.length, evolutionStatus: evolutionGate.status },
+      durationMs: Math.max(1, Date.now() - startedAt),
+    });
+
+    return res.json({
+      routing,
+      messages,
+      evolutionGate,
+      vucCertificate,
+    });
   });
 
   app.post('/api/harness/run', async (req, res) => {

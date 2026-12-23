@@ -88,6 +88,7 @@ export default defineConfig({
         'src/kernel/liveMcpAgents.ts',
         'src/kernel/platformOnboard.ts',
         'src/kernel/designSystemFoundations.ts',
+        'src/kernel/harnessQwenCoreCoordinator.ts',
       ],
       thresholds: {
         lines: 100,

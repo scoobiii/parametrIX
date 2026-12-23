@@ -54,12 +54,17 @@ describe('integracao MCP', () => {
     expect(j.error?.code).toBe(-32602);
   });
   it('JSON malformado nao derruba (4xx)', async () => {
-    const r = await fetch(`${URL}/api/mcp`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{x' });
+    const r = await fetch(`${URL}/api/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Connection: 'close' },
+      body: '{x',
+    });
     expect(r.status).toBeLessThan(500);
     expect((await rpc(list)).status).toBe(200);
   });
   it('/metrics local expone mcp_requests_total', async () => {
-    expect(await (await fetch(`${URL}/metrics`)).text()).toContain('mcp_requests_total');
+    const text = await (await fetch(`${URL}/metrics`, { headers: { Connection: 'close' } })).text();
+    expect(text).toContain('mcp_requests_total');
   });
   it('CD1 Vision & QField via MCP JSON-RPC 2.0 (state, ingest, anti-scraping zip, register, export)', async () => {
     const stateRes: any = await (await rpc({
