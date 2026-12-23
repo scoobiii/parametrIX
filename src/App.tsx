@@ -4284,7 +4284,7 @@ export default function App() {
       <header
         className={`${
           activeTab === 'viewport' ? 'hidden lg:flex' : 'flex'
-        } h-14 px-3 sm:px-6 border-b border-white/10 bg-[#0f141d] items-center justify-between gap-4 sm:gap-8 shrink-0 relative z-30`}
+        } h-14 m3-adaptive-container border-b border-white/10 bg-[#0f141d] items-center justify-between gap-4 sm:gap-8 shrink-0 relative z-30`}
       >
         <div className="flex items-center gap-2 min-w-0 shrink-0">
           <button

@@ -135,3 +135,233 @@ input[type='range'].cad-slider::-webkit-slider-thumb:hover {
 .scrollbar-none::-webkit-scrollbar {
   display: none;
 }
+
+/* ==========================================================================
+   Unified Design System Foundations
+   1. Apple HIG · 2. Google Material Design 3 · 3. Microsoft Fluent 2 (4px)
+   4. IBM Carbon (2–64px) · 5. Atlassian Design · 6. Ant Design (24-col grid)
+   ========================================================================== */
+:root {
+  /* 1. Apple Human Interface Guidelines */
+  --hig-touch-min: 44px;
+  --hig-touch-desktop: 40px;
+  --hig-radius-sm: 6px;
+  --hig-radius-md: 8px;
+  --hig-radius-lg: 12px;
+  --hig-radius-xl: 16px;
+  --hig-safe-top: env(safe-area-inset-top, 0px);
+  --hig-safe-right: env(safe-area-inset-right, 0px);
+  --hig-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --hig-safe-left: env(safe-area-inset-left, 0px);
+  --hig-transition-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --hig-transition-fast: 180ms;
+
+  /* 2. Google Material Design 3 Adaptive Window Defaults (Compact < 600px) */
+  --m3-margin: 16px;
+  --m3-gutter: 16px;
+  --m3-pane-gap: 16px;
+
+  /* 3. Microsoft Fluent 2 — 4px Base Spatial Rhythm */
+  --fluent-unit: 4px;
+  --fluent-space-none: 0px;
+  --fluent-space-xxs: 4px;
+  --fluent-space-xs: 8px;
+  --fluent-space-s: 12px;
+  --fluent-space-m: 16px;
+  --fluent-space-l: 20px;
+  --fluent-space-xl: 24px;
+  --fluent-space-xxl: 32px;
+  --fluent-space-xxxl: 48px;
+  --fluent-space-hero: 64px;
+
+  /* 4. IBM Carbon — Component Spacing Scale (2px to 64px) */
+  --carbon-spacing-01: 2px;
+  --carbon-spacing-02: 4px;
+  --carbon-spacing-03: 8px;
+  --carbon-spacing-04: 12px;
+  --carbon-spacing-05: 16px;
+  --carbon-spacing-06: 24px;
+  --carbon-spacing-07: 32px;
+  --carbon-spacing-08: 40px;
+  --carbon-spacing-09: 48px;
+  --carbon-spacing-10: 64px;
+
+  /* 5. Atlassian Design System — Project-Wide Semantic Spacing Tokens */
+  --ds-space-0: 0px;
+  --ds-space-025: 2px;
+  --ds-space-050: 4px;
+  --ds-space-075: 6px;
+  --ds-space-100: 8px;
+  --ds-space-150: 12px;
+  --ds-space-200: 16px;
+  --ds-space-250: 20px;
+  --ds-space-300: 24px;
+  --ds-space-400: 32px;
+  --ds-space-500: 40px;
+  --ds-space-600: 48px;
+  --ds-space-800: 64px;
+
+  /* 6. Ant Design — 24-Column Responsive Grid */
+  --ant-grid-columns: 24;
+  --ant-gutter-x: 12px;
+  --ant-gutter-y: 12px;
+}
+
+/* M3 Medium (600–839px) */
+@media (min-width: 600px) {
+  :root {
+    --m3-margin: 24px;
+    --m3-gutter: 16px;
+  }
+}
+
+/* Ant md (768–991px) */
+@media (min-width: 768px) {
+  :root {
+    --ant-gutter-x: 16px;
+    --ant-gutter-y: 16px;
+  }
+}
+
+/* M3 Expanded (840–1199px) */
+@media (min-width: 840px) {
+  :root {
+    --m3-margin: 24px;
+    --m3-gutter: 24px;
+    --m3-pane-gap: 24px;
+  }
+}
+
+/* M3 Large & Ant xl (1200–1599px) */
+@media (min-width: 1200px) {
+  :root {
+    --m3-margin: 24px;
+    --m3-gutter: 24px;
+    --ant-gutter-x: 24px;
+    --ant-gutter-y: 16px;
+  }
+}
+
+/* M3 Extra Large & Ant xxl (>= 1600px) */
+@media (min-width: 1600px) {
+  :root {
+    --m3-margin: 32px;
+    --m3-gutter: 24px;
+    --ant-gutter-x: 24px;
+    --ant-gutter-y: 24px;
+  }
+}
+
+/* Apple HIG focus-visible & touch targets */
+.hig-touch-target {
+  min-width: var(--hig-touch-min);
+  min-height: var(--hig-touch-min);
+}
+
+@media (min-width: 1024px) {
+  .hig-touch-target {
+    min-width: var(--hig-touch-desktop);
+    min-height: var(--hig-touch-desktop);
+  }
+}
+
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+.m3-adaptive-container {
+  padding-inline: var(--m3-margin);
+}
+
+.ds-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-200);
+}
+
+.ds-inset-card {
+  padding: var(--carbon-spacing-05);
+  border-radius: var(--hig-radius-lg);
+}
+
+/* Ant Design 24-Column Responsive Grid */
+.ant-grid-24 {
+  display: grid;
+  grid-template-columns: repeat(var(--ant-grid-columns), minmax(0, 1fr));
+  column-gap: var(--ant-gutter-x);
+  row-gap: var(--ant-gutter-y);
+}
+
+.ant-col-1 { grid-column: span 1 / span 1; }
+.ant-col-2 { grid-column: span 2 / span 2; }
+.ant-col-3 { grid-column: span 3 / span 3; }
+.ant-col-4 { grid-column: span 4 / span 4; }
+.ant-col-5 { grid-column: span 5 / span 5; }
+.ant-col-6 { grid-column: span 6 / span 6; }
+.ant-col-7 { grid-column: span 7 / span 7; }
+.ant-col-8 { grid-column: span 8 / span 8; }
+.ant-col-9 { grid-column: span 9 / span 9; }
+.ant-col-10 { grid-column: span 10 / span 10; }
+.ant-col-11 { grid-column: span 11 / span 11; }
+.ant-col-12 { grid-column: span 12 / span 12; }
+.ant-col-13 { grid-column: span 13 / span 13; }
+.ant-col-14 { grid-column: span 14 / span 14; }
+.ant-col-15 { grid-column: span 15 / span 15; }
+.ant-col-16 { grid-column: span 16 / span 16; }
+.ant-col-17 { grid-column: span 17 / span 17; }
+.ant-col-18 { grid-column: span 18 / span 18; }
+.ant-col-19 { grid-column: span 19 / span 19; }
+.ant-col-20 { grid-column: span 20 / span 20; }
+.ant-col-21 { grid-column: span 21 / span 21; }
+.ant-col-22 { grid-column: span 22 / span 22; }
+.ant-col-23 { grid-column: span 23 / span 23; }
+.ant-col-24 { grid-column: span 24 / span 24; }
+
+@media (min-width: 576px) {
+  .ant-col-sm-6 { grid-column: span 6 / span 6; }
+  .ant-col-sm-8 { grid-column: span 8 / span 8; }
+  .ant-col-sm-12 { grid-column: span 12 / span 12; }
+  .ant-col-sm-24 { grid-column: span 24 / span 24; }
+}
+
+@media (min-width: 768px) {
+  .ant-col-md-4 { grid-column: span 4 / span 4; }
+  .ant-col-md-6 { grid-column: span 6 / span 6; }
+  .ant-col-md-8 { grid-column: span 8 / span 8; }
+  .ant-col-md-12 { grid-column: span 12 / span 12; }
+  .ant-col-md-16 { grid-column: span 16 / span 16; }
+  .ant-col-md-20 { grid-column: span 20 / span 20; }
+  .ant-col-md-24 { grid-column: span 24 / span 24; }
+}
+
+@media (min-width: 992px) {
+  .ant-col-lg-4 { grid-column: span 4 / span 4; }
+  .ant-col-lg-6 { grid-column: span 6 / span 6; }
+  .ant-col-lg-8 { grid-column: span 8 / span 8; }
+  .ant-col-lg-12 { grid-column: span 12 / span 12; }
+  .ant-col-lg-16 { grid-column: span 16 / span 16; }
+  .ant-col-lg-20 { grid-column: span 20 / span 20; }
+  .ant-col-lg-24 { grid-column: span 24 / span 24; }
+}
+
+@media (min-width: 1200px) {
+  .ant-col-xl-4 { grid-column: span 4 / span 4; }
+  .ant-col-xl-6 { grid-column: span 6 / span 6; }
+  .ant-col-xl-8 { grid-column: span 8 / span 8; }
+  .ant-col-xl-12 { grid-column: span 12 / span 12; }
+  .ant-col-xl-16 { grid-column: span 16 / span 16; }
+  .ant-col-xl-20 { grid-column: span 20 / span 20; }
+  .ant-col-xl-24 { grid-column: span 24 / span 24; }
+}
+
+@media (min-width: 1600px) {
+  .ant-col-xxl-4 { grid-column: span 4 / span 4; }
+  .ant-col-xxl-6 { grid-column: span 6 / span 6; }
+  .ant-col-xxl-8 { grid-column: span 8 / span 8; }
+  .ant-col-xxl-12 { grid-column: span 12 / span 12; }
+  .ant-col-xxl-16 { grid-column: span 16 / span 16; }
+  .ant-col-xxl-20 { grid-column: span 20 / span 20; }
+  .ant-col-xxl-24 { grid-column: span 24 / span 24; }
+}
+

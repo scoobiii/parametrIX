@@ -66,6 +66,14 @@ describe('Harness Authority Guard & Hallucination Audit Registry', () => {
     expect(verbAssetIntent.wantsScrape).toBe(true);
     expect(verbAssetIntent.searchQuery).toContain('step');
 
+    const suspaIntent = detectExternalCadScrapeIntent(
+      'Escolha e baixe abra a melhor suspa rockshox do site grabcad'
+    );
+    expect(suspaIntent.wantsScrape).toBe(true);
+    expect(suspaIntent.wantsChooseBest).toBe(true);
+    expect(suspaIntent.wantsImportOrDeliver).toBe(true);
+    expect(suspaIntent.searchQuery).toBe('suspension fork rockshox');
+
     const plainIntent = detectExternalCadScrapeIntent('   ');
     expect(plainIntent.wantsScrape).toBe(false);
     expect(plainIntent.searchQuery).toBe('');
@@ -521,6 +529,50 @@ describe('External GrabCAD & DuckDuckGo CAD Scraper', () => {
     });
     expect(tracePureDdg.provenance).toBe('live-duckduckgo-index');
     expect(tracePureDdg.candidates).toHaveLength(2);
+    expect(tracePureDdg.chosenCandidate?.title).toContain('RockShox');
+
+    // Brand fidelity: RockShox fork must outrank SUSPA gas spring and hand-powered fan
+    const traceBrandFidelity = await scrapeExternalCadCatalog({
+      query: 'suspension fork rockshox',
+      maxCandidates: 3,
+      fetcher: async (url) => {
+        if (url.startsWith('https://grabcad.com/library?')) {
+          return { ok: false, status: 403, json: noopJson, text: async () => 'cf-browser-verification' };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: noopJson,
+          text: async () =>
+            `<a href="https://grabcad.com/library/lockable-gas-spring-suspa-1">Lockable Gas Spring Suspa</a>` +
+            `<a href="https://grabcad.com/library/hand-powered-fan-1">Free CAD Designs</a>` +
+            `<a href="https://grabcad.com/library/rockshox-boxxer-fork-1">RockShox BoXXer Downhill Fork</a>`,
+        };
+      },
+    });
+    expect(traceBrandFidelity.chosenCandidate?.url).toBe('https://grabcad.com/library/rockshox-boxxer-fork-1');
+
+    // Rejection gate: when zero candidates match requested brand, chosenCandidate MUST be null
+    const traceRejectIncompatible = await scrapeExternalCadCatalog({
+      query: 'suspension fork rockshox',
+      maxCandidates: 2,
+      fetcher: async (url) => {
+        if (url.startsWith('https://grabcad.com/library?')) {
+          return { ok: false, status: 403, json: noopJson, text: async () => 'cf-browser-verification' };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: noopJson,
+          text: async () =>
+            `<a href="https://grabcad.com/library/lockable-gas-spring-suspa-1">Lockable Gas Spring Suspa</a>` +
+            `<a href="https://grabcad.com/library/hand-powered-fan-1">Hand Powered Fan</a>`,
+        };
+      },
+    });
+    expect(traceRejectIncompatible.chosenCandidate).toBeNull();
+    expect(traceRejectIncompatible.candidates.every((c) => c.selected === false)).toBe(true);
+    expect(traceRejectIncompatible.diagnosticSummary).toContain('falso positivo');
 
     // Full network error -> protected catalog fallback + default error statuses
     const traceOffline = await scrapeExternalCadCatalog({

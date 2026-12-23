@@ -308,3 +308,8 @@ npm run start            # Servidor em produção (tsx server.ts)
 - [Metas e scorecard](./docs/management/UNIT-GOALS.md)
 
 As personas são agentes digitais fictícios. Metas são propostas; indicadores sem evidência permanecem UNVERIFIED. Aprovações de alto impacto permanecem humanas.
+
+## Fundações de Design System (6 Padrões Unificados)
+
+- [Apple HIG, Google Material Design 3, Microsoft Fluent 2 (4px), IBM Carbon (2–64px), Atlassian Design e Ant Design (grade 24 colunas)](docs/DESIGN_SYSTEM_FOUNDATIONS.md)
+- Implementado em `src/index.css` (tokens CSS + `.ant-grid-24` / `.ant-col-*`), `src/kernel/designSystemFoundations.ts` (100% cobertura V8) e no inspetor ao vivo `src/components/DesignSystemFoundationsSection.tsx` (aba **ADM**).

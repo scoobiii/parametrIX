@@ -87,6 +87,7 @@ export default defineConfig({
         'src/kernel/cd1VisionPipeline.ts',
         'src/kernel/liveMcpAgents.ts',
         'src/kernel/platformOnboard.ts',
+        'src/kernel/designSystemFoundations.ts',
       ],
       thresholds: {
         lines: 100,
