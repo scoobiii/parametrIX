@@ -94,6 +94,7 @@ import {
   type Cd1VisionState,
   type Cd1VisionToolSpec,
 } from './src/kernel/cd1VisionPipeline';
+import { fetchCd1OsmInfra } from './src/kernel/cd1OsmInfra';
 import {
   buildUnifiedParametrixLibrary,
   filterUnifiedParametrixLibrary,
@@ -1149,6 +1150,14 @@ async function startServer() {
       },
     },
     {
+      name: 'cd1_osm_infra_fetch',
+      category: 'CD1 Vision & QField GIS',
+      scope: 'server-stateless',
+      description:
+        'Baixa do OpenStreetMap (Overpass) o mapa e a infraestrutura mapeada no entorno do CD1 (prédios, vias, energia, telecom, dutos) em GeoJSON. ODbL; cobertura não garantida.',
+      inputSchema: { type: 'object', properties: { radiusM: { type: 'number', description: '100 a 2000 m (padrão 800)' } } },
+    },
+    {
       name: 'parametrix_library_list',
       category: 'Biblioteca ParametrIX Unificada',
       scope: 'server-stateless',
@@ -2189,6 +2198,14 @@ ${allBrowserToolsMd}
           return rpcOk({
             content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
             structuredContent: payload,
+          });
+        }
+
+        if (toolName === 'cd1_osm_infra_fetch') {
+          const geojson = await fetchCd1OsmInfra(Number(args?.radiusM ?? 800));
+          return rpcOk({
+            content: [{ type: 'text', text: JSON.stringify(geojson) }],
+            structuredContent: geojson,
           });
         }
 
