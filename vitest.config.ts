@@ -85,6 +85,7 @@ export default defineConfig({
         'src/server/externalScraper.ts',
         'src/kernel/cd1GpaHvacSurvey.ts',
         'src/kernel/cd1VisionPipeline.ts',
+        'src/kernel/cd1OsmInfra.ts',
         'src/kernel/liveMcpAgents.ts',
         'src/kernel/platformOnboard.ts',
         'src/kernel/designSystemFoundations.ts',
